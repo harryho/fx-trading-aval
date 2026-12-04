@@ -1,0 +1,17 @@
+# fx-trading-avalonia — .gitignore
+
+# .NET build artefacts
+bin/
+obj/
+*.user
+*.suo
+.vs/
+TestResults/
+coveragereport/
+*.binlog
+artifacts/
+publish/
+
+# OS noise
+.DS_Store
+Thumbs.db
