@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Fxpa.Core\Fxpa.Core.csproj" />
+    <ProjectReference Include="..\..\src\Fxpa.Render\Fxpa.Render.csproj" />
   </ItemGroup>
 
 </Project>
