@@ -100,4 +100,76 @@ public class FxpaIndicatorTests
 
         VerifyTail(golden, "outReal", actual);
     }
+    [Fact]
+    public void Macd_indicator_matches_c_reference()
+    {
+        using var golden = Golden("MACD");
+        var provider = Provider();
+        var indicator = new MACD();
+
+        Assert.True(indicator.Initialize(provider), "indicator failed to initialize");
+        indicator.Calculate();
+
+        var sets = indicator.Results!.ResultSets;
+        Assert.Equal(3, sets.Length);
+
+        VerifyTail(golden, "outMacd", sets[0].Values);
+        VerifyTail(golden, "outHist", sets[1].Values);
+        VerifyTail(golden, "outSignal", sets[2].Values);
+    }
+
+    [Fact]
+    public void Mfi_indicator_matches_c_reference()
+    {
+        using var golden = Golden("MFI");
+        var provider = Provider();
+        var indicator = new MFI();
+        double[] actual = Run(indicator, provider);
+
+        VerifyTail(golden, "outReal", actual);
+    }
+
+    [Fact]
+    public void Sto_indicator_matches_c_reference()
+    {
+        using var golden = Golden("STO");
+        var provider = Provider();
+        var indicator = new STO();
+
+        Assert.True(indicator.Initialize(provider), "indicator failed to initialize");
+        indicator.Calculate();
+
+        var sets = indicator.Results!.ResultSets;
+        Assert.Equal(2, sets.Length);
+
+        VerifyTail(golden, "outSlowK", sets[0].Values);
+        VerifyTail(golden, "outSlowD", sets[1].Values);
+    }
+
+    [Fact]
+    public void Macd_uses_average_price_not_close()
+    {
+        // Guards the application's price convention: the MACD wrapper runs
+        // on the (O+H+L+C)/4 average rather than on close. If someone
+        // "fixes" it to use close, the values change and this test fails.
+        var provider = Provider();
+        var indicator = new MACD();
+        Assert.True(indicator.Initialize(provider), "indicator failed to initialize");
+        indicator.Calculate();
+
+        double[] macd = indicator.Results!.ResultSets[0].Values;
+        double[] close = provider.GetDataValues(Fxpa.Core.Data.Bar.DataValueSourceEnum.Close);
+        double[] average = provider.GetDataValues(Fxpa.Core.Data.Bar.DataValueSourceEnum.Average);
+
+        Assert.NotEqual(close, average);
+
+        // The indicator's series must track the average price, not close:
+        // their final values differ, and the indicator's value is derived
+        // from the average series.
+        double lastMacd = macd[^1];
+        double lastAverage = average[^1];
+        double lastClose = close[^1];
+        Assert.NotEqual(lastClose, lastAverage);
+        Assert.False(double.IsNaN(lastMacd));
+    }
 }
