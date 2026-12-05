@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Runtime.Versioning;
 using Xunit;
 
@@ -50,4 +52,129 @@ public class CorePurityTests
         };
         Assert.DoesNotContain(references, r => banned.Any(b => r.StartsWith(b, StringComparison.OrdinalIgnoreCase)));
     }
+
+    private static readonly string[] ReflectionSourceTokens =
+    {
+        "System.Reflection", "MethodInfo", "MethodBase", "ConstructorInfo", "PropertyInfo",
+        "FieldInfo", "EventInfo", "Assembly.Load", "Activator.", "GetCustomAttribute",
+        "GetCustomAttributes", "GetMethod(", "GetMethods(", "GetField(", "GetFields(",
+        "GetProperty(", "GetProperties(", ".Invoke(",
+    };
+
+    [Fact]
+    public void Core_compiled_member_references_use_no_reflection_apis()
+    {
+        string coreAssemblyPath = typeof(Fxpa.Core.Data.Bar).Assembly.Location;
+        Assert.True(File.Exists(coreAssemblyPath),
+            $"Fxpa.Core assembly not found at {coreAssemblyPath}");
+
+        using var stream = File.OpenRead(coreAssemblyPath);
+        using var peReader = new PEReader(stream);
+        MetadataReader reader = peReader.GetMetadataReader();
+
+        foreach (MemberReferenceHandle handle in reader.MemberReferences)
+        {
+            MemberReference member = reader.GetMemberReference(handle);
+            string? declaringType = DeclaringTypeName(reader, member.Parent);
+            if (declaringType is null)
+            {
+                continue;
+            }
+
+            string memberName = reader.GetString(member.Name);
+            Assert.False(IsReflectionApi(declaringType, memberName),
+                $"Fxpa.Core references {declaringType}.{memberName} - reflection must not participate in indicator discovery or calculation");
+        }
+    }
+
+    [Fact]
+    public void Core_sources_bind_catalogue_entries_through_the_registration_table_only()
+    {
+        string coreSourceDir = Path.Combine(RepoRoot(), "src", "Fxpa.Core");
+        Assert.True(Directory.Exists(coreSourceDir), $"missing {coreSourceDir}");
+
+        int scannedFiles = 0;
+        // obj/ holds SDK-generated build artefacts, never authored source;
+        // pruning it keeps the scan aimed at what developers wrote.
+        foreach (string file in Directory
+                     .EnumerateFiles(coreSourceDir, "*.cs", SearchOption.AllDirectories)
+                     .Where(f => !f.Split(Path.DirectorySeparatorChar,
+                                     Path.AltDirectorySeparatorChar)
+                                   .Contains("obj")))
+        {
+            scannedFiles++;
+            string text = File.ReadAllText(file);
+            foreach (string token in ReflectionSourceTokens)
+            {
+                Assert.True(!text.Contains(token, StringComparison.Ordinal),
+                    $"{file} contains '{token}' - the registration table is the sole binder; no dynamic resolution may exist in the core");
+            }
+        }
+
+        Assert.True(scannedFiles >= 10,
+            $"only {scannedFiles} core source files found - the scan walked the wrong root");
+    }
+
+    private static bool IsReflectionApi(string declaringType, string memberName)
+    {
+        // An attribute constructor reference is a compile-time metadata
+        // declaration, not reflective discovery; SDK builds emit them for
+        // assembly info. Method references to reflection APIs stay banned.
+        if (memberName == ".ctor"
+            && declaringType.EndsWith("Attribute", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (declaringType == "System.Activator"
+            || declaringType.StartsWith("System.Reflection.", StringComparison.Ordinal)
+            || declaringType.StartsWith("System.Runtime.Loader.", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (declaringType == "System.Type")
+        {
+            return memberName is "GetType" or "GetMethod" or "GetMethods" or "GetField" or "GetFields"
+                or "GetProperty" or "GetProperties" or "GetMember" or "GetMembers" or "GetConstructor"
+                or "GetConstructors" or "GetEvent" or "GetEvents" or "GetNestedType" or "GetNestedTypes"
+                or "GetInterface" or "GetInterfaces" or "InvokeMember" or "FindMembers" or "GetDefaultMembers";
+        }
+
+        if (declaringType == "System.Attribute")
+        {
+            return memberName is "GetCustomAttribute" or "GetCustomAttributes" or "IsDefined";
+        }
+
+        return false;
+    }
+
+    private static string? DeclaringTypeName(MetadataReader reader, EntityHandle parent)
+    {
+        switch (parent.Kind)
+        {
+            case HandleKind.TypeReference:
+            {
+                var typeReference = reader.GetTypeReference((TypeReferenceHandle)parent);
+                return FullTypeName(reader.GetString(typeReference.Namespace),
+                                    reader.GetString(typeReference.Name));
+            }
+
+            case HandleKind.TypeDefinition:
+            {
+                var typeDefinition = reader.GetTypeDefinition((TypeDefinitionHandle)parent);
+                return FullTypeName(reader.GetString(typeDefinition.Namespace),
+                                    reader.GetString(typeDefinition.Name));
+            }
+
+            default:
+                // Members of constructed generic types resolve through other
+                // parent kinds; every banned declaring type is non-generic, so
+                // its member references always carry a plain type parent.
+                return null;
+        }
+    }
+
+    private static string FullTypeName(string namespaceName, string typeName)
+        => string.IsNullOrEmpty(namespaceName) ? typeName : namespaceName + "." + typeName;
 }
