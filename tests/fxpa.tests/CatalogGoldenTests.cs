@@ -173,4 +173,112 @@ public class CatalogGoldenTests
             out int begIdx, out int nbElement, new[] { outReal });
         Verify(golden, ret, begIdx, nbElement, new Dictionary<string, double[]> { ["outReal"] = outReal });
     }
+    [Fact]
+    public void Macd_matches_c_reference()
+    {
+        var inputs = LoadInputs();
+        using var golden = Golden("MACD");
+        double[] outMacd = new double[inputs.Count];
+        double[] outSignal = new double[inputs.Count];
+        double[] outHist = new double[inputs.Count];
+        var ret = IndicatorCatalog.Compute("Macd", new[] { inputs.Close }, new object[] { 12, 26, 9 },
+            out int begIdx, out int nbElement, new[] { outMacd, outSignal, outHist });
+        Verify(golden, ret, begIdx, nbElement, new Dictionary<string, double[]>
+        {
+            ["outMacd"] = outMacd,
+            ["outSignal"] = outSignal,
+            ["outHist"] = outHist,
+        });
+    }
+
+    [Fact]
+    public void Bbands_matches_c_reference()
+    {
+        var inputs = LoadInputs();
+        using var golden = Golden("BBANDS");
+        double[] outUpper = new double[inputs.Count];
+        double[] outMiddle = new double[inputs.Count];
+        double[] outLower = new double[inputs.Count];
+        var ret = IndicatorCatalog.Compute("Bbands", new[] { inputs.Close },
+            new object[] { 20, 2.0, 2.0, Core.MAType.Sma },
+            out int begIdx, out int nbElement, new[] { outUpper, outMiddle, outLower });
+        Verify(golden, ret, begIdx, nbElement, new Dictionary<string, double[]>
+        {
+            ["outUpper"] = outUpper,
+            ["outMiddle"] = outMiddle,
+            ["outLower"] = outLower,
+        });
+    }
+
+    [Fact]
+    public void Atr_matches_c_reference()
+    {
+        var inputs = LoadInputs();
+        using var golden = Golden("ATR");
+        double[] outReal = new double[inputs.Count];
+        var ret = IndicatorCatalog.Compute("Atr", new[] { inputs.High, inputs.Low, inputs.Close }, new object[] { 14 },
+            out int begIdx, out int nbElement, new[] { outReal });
+        Verify(golden, ret, begIdx, nbElement, new Dictionary<string, double[]> { ["outReal"] = outReal });
+    }
+
+    [Fact]
+    public void Adx_matches_c_reference()
+    {
+        var inputs = LoadInputs();
+        using var golden = Golden("ADX");
+        double[] outReal = new double[inputs.Count];
+        var ret = IndicatorCatalog.Compute("Adx", new[] { inputs.High, inputs.Low, inputs.Close }, new object[] { 14 },
+            out int begIdx, out int nbElement, new[] { outReal });
+        Verify(golden, ret, begIdx, nbElement, new Dictionary<string, double[]> { ["outReal"] = outReal });
+    }
+
+    [Fact]
+    public void Cci_matches_c_reference()
+    {
+        var inputs = LoadInputs();
+        using var golden = Golden("CCI");
+        double[] outReal = new double[inputs.Count];
+        var ret = IndicatorCatalog.Compute("Cci", new[] { inputs.High, inputs.Low, inputs.Close }, new object[] { 14 },
+            out int begIdx, out int nbElement, new[] { outReal });
+        Verify(golden, ret, begIdx, nbElement, new Dictionary<string, double[]> { ["outReal"] = outReal });
+    }
+
+    [Fact]
+    public void Willr_matches_c_reference()
+    {
+        var inputs = LoadInputs();
+        using var golden = Golden("WILLR");
+        double[] outReal = new double[inputs.Count];
+        var ret = IndicatorCatalog.Compute("WillR", new[] { inputs.High, inputs.Low, inputs.Close }, new object[] { 14 },
+            out int begIdx, out int nbElement, new[] { outReal });
+        Verify(golden, ret, begIdx, nbElement, new Dictionary<string, double[]> { ["outReal"] = outReal });
+    }
+
+    [Fact]
+    public void Stoch_matches_c_reference()
+    {
+        var inputs = LoadInputs();
+        using var golden = Golden("STOCH");
+        double[] outSlowK = new double[inputs.Count];
+        double[] outSlowD = new double[inputs.Count];
+        var ret = IndicatorCatalog.Compute("Stoch", new[] { inputs.High, inputs.Low, inputs.Close },
+            new object[] { 14, 3, Core.MAType.Sma, 3, Core.MAType.Sma },
+            out int begIdx, out int nbElement, new[] { outSlowK, outSlowD });
+        Verify(golden, ret, begIdx, nbElement, new Dictionary<string, double[]>
+        {
+            ["outSlowK"] = outSlowK,
+            ["outSlowD"] = outSlowD,
+        });
+    }
+
+    [Fact]
+    public void Obv_matches_c_reference()
+    {
+        var inputs = LoadInputs();
+        using var golden = Golden("OBV");
+        double[] outReal = new double[inputs.Count];
+        var ret = IndicatorCatalog.Compute("Obv", new[] { inputs.Close, inputs.Volume }, Array.Empty<object>(),
+            out int begIdx, out int nbElement, new[] { outReal });
+        Verify(golden, ret, begIdx, nbElement, new Dictionary<string, double[]> { ["outReal"] = outReal });
+    }
 }
