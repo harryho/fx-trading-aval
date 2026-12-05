@@ -7,4 +7,8 @@
     <LangVersion>latest</LangVersion>
   </PropertyGroup>
 
+  <ItemGroup>
+    <Reference Include="..\lib\TA-Lib-Core.dll" />
+  </ItemGroup>
+
 </Project>
