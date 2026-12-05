@@ -19,6 +19,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Content Include="..\golden\Golden\inputs.json" CopyToOutputDirectory="PreserveNewest" LinkBase="golden\" />
+    <Content Include="..\golden\Golden\**\*.json" CopyToOutputDirectory="PreserveNewest" LinkBase="golden\" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Reference Include="..\..\src\lib\TA-Lib-Core.dll" />
     <ProjectReference Include="..\..\src\Fxpa.Core\Fxpa.Core.csproj" />
     <ProjectReference Include="..\..\src\Fxpa.Render\Fxpa.Render.csproj" />
