@@ -57,7 +57,7 @@ internal static class Program
         string pngPath = Path.Combine(Path.GetTempPath(), "fxpa-avalonia-smoke.png");
         using (var stream = File.Create(pngPath))
         {
-            target.Save(stream);
+            target.Save(stream, new PngBitmapEncoderOptions());
         }
 
         bool nonBlank = IsNonBlank(pngPath);

@@ -150,8 +150,10 @@ public class FxpaIndicatorTests
     public void Macd_uses_average_price_not_close()
     {
         // Guards the application's price convention: the MACD wrapper runs
-        // on the (O+H+L+C)/4 average rather than on close. If someone
-        // "fixes" it to use close, the values change and this test fails.
+        // on the (O+H+L+C)/4 average rather than on close. What this test
+        // shows is that the average series and the close series are not
+        // the same series; the proof that the indicator reads the average
+        // is Macd_indicator_matches_c_reference, against the C reference.
         var provider = Provider();
         var indicator = new MACD();
         Assert.True(indicator.Initialize(provider), "indicator failed to initialize");
@@ -163,9 +165,8 @@ public class FxpaIndicatorTests
 
         Assert.NotEqual(close, average);
 
-        // The indicator's series must track the average price, not close:
-        // their final values differ, and the indicator's value is derived
-        // from the average series.
+        // The two series end on different values, and the indicator
+        // produced a value of its own.
         double lastMacd = macd[^1];
         double lastAverage = average[^1];
         double lastClose = close[^1];

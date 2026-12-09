@@ -62,7 +62,7 @@ public class IndicatorCatalogTests
     public void Inactive_source_registrations_are_not_ported()
     {
         Assert.False(IndicatorCatalog.IsRegistered("FxpaRsi"));
-        Assert.False(IndicatorCatalog.Entries.Any(e => e.DisplayName == "FXPA Relative Strength Index"));
+        Assert.DoesNotContain(IndicatorCatalog.Entries, e => e.DisplayName == "FXPA Relative Strength Index");
         Assert.False(IndicatorCatalog.IsRegistered("MovingAverageVariablePeriod"));
     }
 }

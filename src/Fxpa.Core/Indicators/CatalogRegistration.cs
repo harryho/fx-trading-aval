@@ -20,6 +20,9 @@ namespace Fxpa.Core.Indicators
     /// </summary>
     internal static class CatalogRegistration
     {
+        // The catalogue must be populated before any consumer can call it,
+        // and a leaf library cannot ask its consumers to register it.
+#pragma warning disable CA2255
         [ModuleInitializer]
         internal static void Initialize()
         {
@@ -120,6 +123,7 @@ namespace Fxpa.Core.Indicators
             Add("WillR", "Williams' %R", null, null, null, null, new object[] { 14 }, (int s, int e, double[][] ins, object[] ps, out int b, out int n, double[][] outs) => Core.WillR(s, e, ins[0], ins[1], ins[2], (int)ps[0], out b, out n, outs[0]));
             Add("Wma", "Weighted Moving Average", null, null, Dv.Close, null, new object[] { 14 }, (int s, int e, double[][] ins, object[] ps, out int b, out int n, double[][] outs) => Core.Wma(s, e, ins[0], (int)ps[0], out b, out n, outs[0]));
         }
+#pragma warning restore CA2255
 
         private static void Add(string function, string displayName, bool? isTradeable, bool? isScaledToQuotes,
             Dv? realSource, Dv? real1Source, object[] parameters, CatalogCompute compute)

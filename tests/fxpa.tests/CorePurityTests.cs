@@ -59,6 +59,7 @@ public class CorePurityTests
         "FieldInfo", "EventInfo", "Assembly.Load", "Activator.", "GetCustomAttribute",
         "GetCustomAttributes", "GetMethod(", "GetMethods(", "GetField(", "GetFields(",
         "GetProperty(", "GetProperties(", ".Invoke(",
+        "dynamic", "CallSite", "Microsoft.CSharp",
     };
 
     [Fact]
@@ -128,7 +129,8 @@ public class CorePurityTests
 
         if (declaringType == "System.Activator"
             || declaringType.StartsWith("System.Reflection.", StringComparison.Ordinal)
-            || declaringType.StartsWith("System.Runtime.Loader.", StringComparison.Ordinal))
+            || declaringType.StartsWith("System.Runtime.Loader.", StringComparison.Ordinal)
+            || declaringType.StartsWith("Microsoft.CSharp.RuntimeBinder.", StringComparison.Ordinal))
         {
             return true;
         }
