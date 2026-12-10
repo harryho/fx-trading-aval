@@ -6,4 +6,6 @@ public record RenderOptions(
     int FirstBar = 1000,
     int BarCount = 100,
     float BarWidth = 6f,
-    float ItemMargin = 2f);
+    float ItemMargin = 2f,
+    float FontSize = 8f,
+    int SubPaneHeight = 0);

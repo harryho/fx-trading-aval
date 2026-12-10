@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using Fxpa.Core.Charting;
 using Fxpa.Core.Data;
 using SkiaSharp;
@@ -5,90 +7,166 @@ using SkiaSharp;
 namespace Fxpa.Render;
 
 /// <summary>
-/// Renders candles, grid and axis labels to an SkiaSharp bitmap with no
-/// display attached. Every pixel coordinate comes from the core's
-/// ChartTransform; this class owns colours, strokes and label formatting
-/// only.
+/// Renders the chart surface to an SkiaSharp bitmap with no display
+/// attached. Every coordinate comes from the core's drawing model; this
+/// class owns the colours, the strokes and the text, and no arithmetic of
+/// its own.
 /// </summary>
 public static class HeadlessChartRenderer
 {
-    private const float LeftMargin = 50f;
-    private const float TopMargin = 30f;
-    private const float BottomMargin = 30f;
-
     private static readonly SKColor Background = SKColors.White;
-    private static readonly SKColor Grid = SKColors.LightGray;
+    private static readonly SKColor Grid = new(0x69, 0x69, 0x69);
+    private static readonly SKColor RisingOutline = SKColors.Red;
+    private static readonly SKColor FallingOutline = new(0x32, 0xCD, 0x32);
+    private static readonly SKColor BarFill = new(0x00, 0x80, 0x00);
+    private static readonly SKColor Volume = new(0xDC, 0xDC, 0xDC);
     private static readonly SKColor Label = SKColors.Black;
-    private static readonly SKColor UpCandle = new(0, 128, 0);
-    private static readonly SKColor DownCandle = new(255, 0, 0);
 
     public static SKBitmap Render(IReadOnlyList<Bar> bars, RenderOptions options)
     {
-        var slice = new List<Bar>();
-        for (int i = options.FirstBar; i < options.FirstBar + options.BarCount && i < bars.Count; i++)
-        {
-            slice.Add(bars[i]);
-        }
-
-        float yMin = float.MaxValue;
-        float yMax = float.MinValue;
-        var highs = new ValueSeries("high", slice.Select(b => (float)b.High).ToArray());
-        var lows = new ValueSeries("low", slice.Select(b => (float)b.Low).ToArray());
-        ChartScale.GetSingleSeriesMinMax(highs, null, null, ref yMin, ref yMax);
-        ChartScale.GetSingleSeriesMinMax(lows, null, null, ref yMin, ref yMax);
-
-        float step = options.BarWidth + options.ItemMargin;
-        float yScale = (options.Height - TopMargin - BottomMargin) / (yMax - yMin);
-        var transform = new ChartTransform();
-        transform.ScaleDrawingSpaceTransform(step, yScale);
-        // With the flipped Y (scale -yScale), this translate puts yMax at
-        // TopMargin pixels from the top and yMin just above the label strip.
-        // Append is required: at the default order the translate composes
-        // inside the zoom and its pixel offsets are re-scaled off-canvas.
-        transform.TranslateDrawingSpaceTransform(LeftMargin, TopMargin + yMax * yScale, TransformOrder.Append);
-
         var bitmap = new SKBitmap(options.Width, options.Height);
         using var canvas = new SKCanvas(bitmap);
         canvas.Clear(Background);
-        using var gridPaint = new SKPaint { Color = Grid, StrokeWidth = 1f, IsAntialias = false };
+
+        using var font = new SKFont(SKTypeface.Default, options.FontSize);
+        int sampleWidth = (int)Math.Ceiling(font.MeasureText(AxisLayout.SampleString));
+
+        var request = new ChartSurfaceRequest
+        {
+            Bars = bars,
+            FirstBar = options.FirstBar,
+            BarCount = options.BarCount,
+            OriginIndex = options.FirstBar,
+            PixelWidth = options.Width,
+            PixelHeight = options.Height,
+            SubPaneHeight = options.SubPaneHeight,
+            MeasuredSampleWidth = sampleWidth,
+            ShowAxisLabels = true,
+        };
+
+        var chart = new ChartModel(new ChartPaneModel("main", isMain: true));
+
+        // The item metrics are the request's, not the pane model's defaults:
+        // the panes' series are drawn with this pitch.
+        chart.MainPane.ItemWidth = options.BarWidth;
+        chart.MainPane.ItemMargin = options.ItemMargin;
+
+        ChartSurface surface = new ChartSurfaceBuilder(chart).Build(request);
+
+        using var gridPaint = new SKPaint
+        {
+            Color = Grid,
+            StrokeWidth = 1f,
+            IsAntialias = false,
+            Style = SKPaintStyle.Stroke,
+            PathEffect = SKPathEffect.CreateDash(new float[] { 3f, 3f }, 0f),
+        };
+        using var risingPaint = new SKPaint { Color = RisingOutline, StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
+        using var fallingPaint = new SKPaint { Color = FallingOutline, StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
+        using var fillPaint = new SKPaint { Color = BarFill, IsAntialias = false, Style = SKPaintStyle.Fill };
+        using var volumePaint = new SKPaint { Color = Volume, StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
         using var labelPaint = new SKPaint { Color = Label, IsAntialias = true };
-        using var font = new SKFont(SKTypeface.Default, 12f);
 
-        // Grid: one vertical line + time label every 10 bars.
-        for (int i = 0; i < slice.Count; i += 10)
+        foreach (PaneSurface pane in surface.Panes)
         {
-            Pt top = transform.DrawingSpaceToActualSpace(new Pt(i, (float)yMax), true);
-            Pt bottom = transform.DrawingSpaceToActualSpace(new Pt(i, (float)yMin), true);
-            canvas.DrawLine(top.X, top.Y, bottom.X, bottom.Y, gridPaint);
-            canvas.DrawText(slice[i].Time.ToString("dd HH:mm"), top.X - 20f, options.Height - 8f, font, labelPaint);
-        }
-
-        // Grid: five horizontal lines + price labels.
-        for (int t = 0; t <= 4; t++)
-        {
-            float price = yMin + (yMax - yMin) * t / 4f;
-            Pt left = transform.DrawingSpaceToActualSpace(new Pt(0f, price), true);
-            canvas.DrawLine(LeftMargin, left.Y, options.Width - 10f, left.Y, gridPaint);
-            canvas.DrawText(price.ToString("0.0000"), 2f, left.Y + 4f, font, labelPaint);
-        }
-
-        // Candles: wick high->low, body open->close.
-        using var upPaint = new SKPaint { Color = UpCandle, IsAntialias = false };
-        using var downPaint = new SKPaint { Color = DownCandle, IsAntialias = false };
-        for (int i = 0; i < slice.Count; i++)
-        {
-            Bar bar = slice[i];
-            SKPaint paint = bar.Close >= bar.Open ? upPaint : downPaint;
-            Pt high = transform.DrawingSpaceToActualSpace(new Pt(i, (float)bar.High), true);
-            Pt low = transform.DrawingSpaceToActualSpace(new Pt(i, (float)bar.Low), true);
-            Pt open = transform.DrawingSpaceToActualSpace(new Pt(i, (float)bar.Open), true);
-            Pt close = transform.DrawingSpaceToActualSpace(new Pt(i, (float)bar.Close), true);
-            canvas.DrawLine(high.X, high.Y, low.X, low.Y, paint);
-            float top = Math.Min(open.Y, close.Y);
-            canvas.DrawRect(open.X - options.BarWidth / 2f, top, options.BarWidth,
-                Math.Abs(close.Y - open.Y), paint);
+            DrawGrid(canvas, pane, gridPaint);
+            DrawAxis(canvas, pane, font, labelPaint);
+            DrawSeries(canvas, pane, risingPaint, fallingPaint, fillPaint, volumePaint);
         }
 
         return bitmap;
+    }
+
+    private static void DrawGrid(SKCanvas canvas, PaneSurface pane, SKPaint gridPaint)
+    {
+        foreach (GridLine line in pane.GridLines)
+        {
+            Pt from = DrawingSpace.ToPixels(pane.Transform, new Pt(line.X1, line.Y1));
+            Pt to = DrawingSpace.ToPixels(pane.Transform, new Pt(line.X2, line.Y2));
+            canvas.DrawLine(from.X, from.Y, to.X, to.Y, gridPaint);
+        }
+    }
+
+    private static void DrawAxis(SKCanvas canvas, PaneSurface pane, SKFont font, SKPaint labelPaint)
+    {
+        // The labels are placed with the string's top-left corner on the point;
+        // Skia draws from the baseline and the ascent is negative, so the
+        // baseline sits one ascent below the point - a text concern, and the
+        // only offset the render layer adds.
+        float ascent = font.Metrics.Ascent;
+
+        foreach (XAxisTick tick in pane.XTicks)
+        {
+            canvas.DrawLine(tick.PixelX, pane.PlotArea.Bottom, tick.PixelX, tick.TickBottomY, labelPaint);
+            if (tick.Label.Length > 0)
+            {
+                canvas.DrawText(tick.Label, tick.PixelX, tick.LabelY - ascent, SKTextAlign.Left, font, labelPaint);
+            }
+        }
+
+        foreach (YAxisLabel label in pane.YLabels)
+        {
+            canvas.DrawLine(label.TickLeftX, label.LabelY, label.TickRightX, label.LabelY, labelPaint);
+            canvas.DrawText(label.Text, label.LabelX, label.LabelY - ascent, SKTextAlign.Left, font, labelPaint);
+        }
+    }
+
+    private static void DrawSeries(
+        SKCanvas canvas,
+        PaneSurface pane,
+        SKPaint risingPaint,
+        SKPaint fallingPaint,
+        SKPaint fillPaint,
+        SKPaint volumePaint)
+    {
+        canvas.Save();
+        canvas.ClipRect(
+            new SKRect(pane.PlotArea.X, pane.PlotArea.Y, pane.PlotArea.Right, pane.PlotArea.Bottom),
+            SKClipOperation.Intersect,
+            false);
+
+        foreach (VolumeMark mark in pane.VolumeMarks)
+        {
+            Pt from = DrawingSpace.ToPixels(pane.Transform, new Pt(mark.X, mark.BottomPrice));
+            Pt to = DrawingSpace.ToPixels(pane.Transform, new Pt(mark.X, mark.TopPrice));
+            canvas.DrawLine(from.X, from.Y, to.X, to.Y, volumePaint);
+        }
+
+        foreach (CandleShape candle in pane.Candles)
+        {
+            SKPaint outline = candle.Direction == BarDirection.Rising ? risingPaint : fallingPaint;
+
+            PixelRect body = DrawingSpace.ToPixels(
+                pane.Transform,
+                new RectF(candle.BodyLeft, candle.BodyAnchorPrice, candle.BodyWidth, candle.BodyHeight));
+            var rect = new SKRect(body.X, body.Y, body.Right, body.Bottom);
+
+            if (candle.FillsBody)
+            {
+                canvas.DrawRect(rect, fillPaint);
+            }
+
+            if (candle.DrawsBodyOutline)
+            {
+                canvas.DrawRect(rect, outline);
+            }
+
+            Pt lowerFrom = DrawingSpace.ToPixels(pane.Transform, new Pt(candle.ShadowX, candle.LowerShadowFromPrice));
+            Pt lowerTo = DrawingSpace.ToPixels(pane.Transform, new Pt(candle.ShadowX, candle.LowerShadowToPrice));
+            canvas.DrawLine(lowerFrom.X, lowerFrom.Y, lowerTo.X, lowerTo.Y, outline);
+
+            Pt upperFrom = DrawingSpace.ToPixels(pane.Transform, new Pt(candle.ShadowX, candle.UpperShadowFromPrice));
+            Pt upperTo = DrawingSpace.ToPixels(pane.Transform, new Pt(candle.ShadowX, candle.UpperShadowToPrice));
+            canvas.DrawLine(upperFrom.X, upperFrom.Y, upperTo.X, upperTo.Y, outline);
+
+            if (candle.DrawsOpenCloseLine)
+            {
+                Pt lineFrom = DrawingSpace.ToPixels(pane.Transform, new Pt(candle.BodyLeft, candle.OpenCloseLineY));
+                Pt lineTo = DrawingSpace.ToPixels(pane.Transform, new Pt(candle.BodyLeft + candle.BodyWidth, candle.OpenCloseLineY));
+                canvas.DrawLine(lineFrom.X, lineFrom.Y, lineTo.X, lineTo.Y, outline);
+            }
+        }
+
+        canvas.Restore();
     }
 }
