@@ -2,10 +2,13 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using Fxpa.Core.Charting;
 using Fxpa.Core.Data;
+using Fxpa.Core.Indicators;
 using Fxpa.Render;
 using SkiaSharp;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace fxpa.tests;
 
@@ -19,6 +22,13 @@ namespace fxpa.tests;
 /// </summary>
 public class HeadlessChartSmokeTests
 {
+    private readonly ITestOutputHelper _output;
+
+    public HeadlessChartSmokeTests(ITestOutputHelper output)
+    {
+        _output = output;
+    }
+
     private static string RepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
@@ -88,5 +98,101 @@ public class HeadlessChartSmokeTests
         Assert.True(File.Exists(goldenPath),
             "golden image missing - run once with FXPA_UPDATE_GOLDEN=1 and commit it");
         Assert.Equal(Sha256(File.ReadAllBytes(goldenPath)), Sha256(firstPng));
+    }
+
+    /// <summary>
+    /// Asserts the surface's non-blank floor and its pinned image, and
+    /// reports the measurement the floor was calibrated against.
+    /// </summary>
+    private string AssertPinnedGolden(string goldenName, SKBitmap bitmap)
+    {
+        int colours = DistinctColourCount(bitmap);
+        double nonBackground = NonBackgroundRatio(bitmap);
+
+        Assert.True(colours >= 3, $"only {colours} distinct colours - render is blank or degenerate");
+        Assert.True(nonBackground >= 0.01,
+            $"non-background pixel ratio {nonBackground:P2} is below the 1% floor");
+
+        byte[] png = PngBytes(bitmap);
+        string goldenPath = Path.Combine(RepoRoot(), "tests", "golden", goldenName);
+        if (Environment.GetEnvironmentVariable("FXPA_UPDATE_GOLDEN") == "1")
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(goldenPath)!);
+            File.WriteAllBytes(goldenPath, png);
+            string written = $"written {goldenName} colours={colours} nonBackground={nonBackground:P2} sha256={Sha256(png)}";
+            _output.WriteLine(written);
+            return written;
+        }
+
+        Assert.True(File.Exists(goldenPath),
+            $"golden image missing - run once with FXPA_UPDATE_GOLDEN=1 and commit it: {goldenPath}");
+        Assert.Equal(Sha256(File.ReadAllBytes(goldenPath)), Sha256(png));
+
+        string measured = $"colours={colours} nonBackground={nonBackground:P2} sha256={Sha256(png)}";
+        _output.WriteLine(measured);
+        return measured;
+    }
+
+    [Fact]
+    public void Renders_the_bundled_slice_with_candles_axes_grid_two_panes_and_an_overlay()
+    {
+        CdlLoader.Load(Path.Combine(AppContext.BaseDirectory, "Data", "GBPUSD.cdl"), out var bars);
+        Assert.True(bars.Count > 1099, $"the fixture holds only {bars.Count} bars");
+
+        var slice = bars.Skip(1000).Take(100).ToList();
+        double[] closes = slice.Select(b => b.Close).ToArray();
+        double[][] inputs = { closes };
+        double[][] outputs = { new double[closes.Length] };
+        int begIdx;
+        int nbElement;
+        IndicatorCatalog.Compute("Ema", inputs, new object[] { 12 },
+            out begIdx, out nbElement, outputs);
+
+        // The binding rule: the catalogue's values come back compacted at
+        // index zero, so they are put back on their own bars before the
+        // overlay binds them. Over this slice the catalogue reports
+        // begIdx = 11 and nbElement = 89, so the overlay is missing on
+        // [0, 11) and carries the values on [11, 100).
+        double[] ema = IndicatorBinding.Expand(outputs[0], begIdx, nbElement, closes.Length);
+
+        var options = new RenderOptions
+        {
+            Width = 1024,
+            Height = 640,
+            FirstBar = 1000,
+            BarCount = 100,
+            SubPaneHeight = 200,
+            Overlays = new[] { new OverlaySeries("ema", ema) },
+        };
+
+        using SKBitmap first = HeadlessChartRenderer.Render(bars, options);
+        using SKBitmap second = HeadlessChartRenderer.Render(bars, options);
+
+        string measurement = AssertPinnedGolden("M2-golden-a.png", first);
+        _output.WriteLine("M2-golden-a " + measurement);
+
+        Assert.Equal(Sha256(PngBytes(first)), Sha256(PngBytes(second)));
+    }
+
+    [Fact]
+    public void Renders_the_synthetic_volume_bearing_set()
+    {
+        List<Bar> bars = SyntheticVolumeBars.Bars();
+
+        var options = new RenderOptions
+        {
+            Width = 1024,
+            Height = 640,
+            FirstBar = 0,
+            BarCount = SyntheticVolumeBars.Count,
+        };
+
+        using SKBitmap first = HeadlessChartRenderer.Render(bars, options);
+        using SKBitmap second = HeadlessChartRenderer.Render(bars, options);
+
+        string measurement = AssertPinnedGolden("M2-golden-b.png", first);
+        _output.WriteLine("M2-golden-b " + measurement);
+
+        Assert.Equal(Sha256(PngBytes(first)), Sha256(PngBytes(second)));
     }
 }
