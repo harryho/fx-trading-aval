@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -114,6 +115,30 @@ public class CorePurityTests
 
         Assert.True(scannedFiles >= 10,
             $"only {scannedFiles} core source files found - the scan walked the wrong root");
+    }
+
+    [Fact]
+    public void No_avalonia_carrying_project_references_the_render_project()
+    {
+        // A host carrying Avalonia and referencing the render project
+        // would put two managed SkiaSharp pins and two native libraries in
+        // one output - the same-filename native collision, at runtime.
+        var checkedProjects = new List<string>();
+        foreach (string csproj in Directory.EnumerateFiles(
+                     Path.Combine(RepoRoot(), "src"), "*.csproj", SearchOption.AllDirectories))
+        {
+            string text = File.ReadAllText(csproj);
+            if (!text.Contains("Include=\"Avalonia", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            checkedProjects.Add(csproj);
+            Assert.False(text.Contains("Fxpa.Render", StringComparison.Ordinal),
+                $"{csproj} carries Avalonia and references the render project - the two SkiaSharp pins would meet in one output");
+        }
+
+        Assert.Contains(checkedProjects, p => p.EndsWith("Fxpa.App.csproj", StringComparison.Ordinal));
     }
 
     private static bool IsReflectionApi(string declaringType, string memberName)

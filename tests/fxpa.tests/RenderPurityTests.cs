@@ -68,4 +68,22 @@ public class RenderPurityTests
         string nativePath = Path.Combine(AppContext.BaseDirectory, "runtimes", "linux-x64", "native", "libSkiaSharp.so");
         Assert.True(File.Exists(nativePath), $"missing {nativePath}");
     }
+
+    [Fact]
+    public void No_test_project_adds_a_native_asset_package_directly()
+    {
+        // The render project owns the SkiaSharp managed pin and the Linux
+        // natives; the test host inherits them transitively.
+        var checkedProjects = new List<string>();
+        foreach (string csproj in Directory.EnumerateFiles(
+                     Path.Combine(RepoRoot(), "tests"), "*.csproj", SearchOption.AllDirectories))
+        {
+            string text = File.ReadAllText(csproj);
+            Assert.False(text.Contains("SkiaSharp.NativeAssets", StringComparison.Ordinal),
+                $"{csproj} adds a native-asset package directly - the render project owns them");
+            checkedProjects.Add(csproj);
+        }
+
+        Assert.Contains(checkedProjects, p => p.EndsWith("fxpa.tests.csproj", StringComparison.Ordinal));
+    }
 }
