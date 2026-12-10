@@ -22,6 +22,21 @@ public static class HeadlessChartRenderer
     private static readonly SKColor Volume = new(0xDC, 0xDC, 0xDC);
     private static readonly SKColor Label = SKColors.Black;
 
+    private static readonly SKColor[] OverlayColours =
+    {
+        new(0x1F, 0x77, 0xB4),
+        new(0xFF, 0x7F, 0x0E),
+        new(0x2C, 0xA0, 0x2C),
+        new(0x94, 0x67, 0xBD),
+    };
+
+    /// <summary>
+    /// The colour the result set at the given index is drawn in. Every
+    /// result set keeps its own colour.
+    /// </summary>
+    public static SKColor OverlayColour(int overlayIndex)
+        => OverlayColours[overlayIndex % OverlayColours.Length];
+
     public static SKBitmap Render(IReadOnlyList<Bar> bars, RenderOptions options)
     {
         var bitmap = new SKBitmap(options.Width, options.Height);
@@ -42,6 +57,7 @@ public static class HeadlessChartRenderer
             SubPaneHeight = options.SubPaneHeight,
             MeasuredSampleWidth = sampleWidth,
             ShowAxisLabels = true,
+            Overlays = options.Overlays,
         };
 
         var chart = new ChartModel(new ChartPaneModel("main", isMain: true));
@@ -67,11 +83,14 @@ public static class HeadlessChartRenderer
         using var volumePaint = new SKPaint { Color = Volume, StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
         using var labelPaint = new SKPaint { Color = Label, IsAntialias = true };
 
+        int overlayIndex = -1;
         foreach (PaneSurface pane in surface.Panes)
         {
+            overlayIndex++;
             DrawGrid(canvas, pane, gridPaint);
             DrawAxis(canvas, pane, font, labelPaint);
             DrawSeries(canvas, pane, risingPaint, fallingPaint, fillPaint, volumePaint);
+            DrawOverlay(canvas, pane, overlayIndex, labelPaint);
         }
 
         return bitmap;
@@ -165,6 +184,32 @@ public static class HeadlessChartRenderer
                 Pt lineTo = DrawingSpace.ToPixels(pane.Transform, new Pt(candle.BodyLeft + candle.BodyWidth, candle.OpenCloseLineY));
                 canvas.DrawLine(lineFrom.X, lineFrom.Y, lineTo.X, lineTo.Y, outline);
             }
+        }
+
+        canvas.Restore();
+    }
+
+    private static void DrawOverlay(SKCanvas canvas, PaneSurface pane, int paneIndex, SKPaint labelPaint)
+    {
+        if (paneIndex <= 0)
+        {
+            return;
+        }
+
+        SKColor colour = OverlayColour(paneIndex - 1);
+        using var overlayPaint = new SKPaint { Color = colour, StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
+
+        canvas.Save();
+        canvas.ClipRect(
+            new SKRect(pane.PlotArea.X, pane.PlotArea.Y, pane.PlotArea.Right, pane.PlotArea.Bottom),
+            SKClipOperation.Intersect,
+            false);
+
+        foreach (LineSegment segment in pane.OverlayLines)
+        {
+            Pt from = DrawingSpace.ToPixels(pane.Transform, new Pt(segment.X1, segment.Y1));
+            Pt to = DrawingSpace.ToPixels(pane.Transform, new Pt(segment.X2, segment.Y2));
+            canvas.DrawLine(from.X, from.Y, to.X, to.Y, overlayPaint);
         }
 
         canvas.Restore();

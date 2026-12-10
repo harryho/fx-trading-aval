@@ -1,3 +1,7 @@
+using System;
+using System.Collections.Generic;
+using Fxpa.Core.Charting;
+
 namespace Fxpa.Render;
 
 public record RenderOptions(
@@ -8,4 +12,7 @@ public record RenderOptions(
     float BarWidth = 6f,
     float ItemMargin = 2f,
     float FontSize = 8f,
-    int SubPaneHeight = 0);
+    int SubPaneHeight = 0)
+{
+    public IReadOnlyList<OverlaySeries> Overlays { get; init; } = Array.Empty<OverlaySeries>();
+}

@@ -78,6 +78,11 @@ public sealed class ChartSurfaceBuilder
         var panes = new List<PaneSurface>();
         panes.Add(BuildPricePane(request));
 
+        foreach (OverlaySeries overlay in request.Overlays)
+        {
+            panes.Add(BuildOverlayPane(request, overlay));
+        }
+
         return new ChartSurface(panes);
     }
 
@@ -170,6 +175,82 @@ public sealed class ChartSurfaceBuilder
                 limit, clip, AxisLayout.GridVerticalSpacingInItems, pitch, labelSpacing),
             AxisLayout.BuildXAxisTicks(
                 limit, pitch, AxisLayout.XAxisLabelSpacingInItems, times, transform, plotArea,
+                request.OriginIndex),
+            AxisLayout.BuildYAxisLabels(
+                limit, labelSpacing, leftMargin, request.MeasuredSampleWidth, transform, plotArea));
+    }
+
+    private PaneSurface BuildOverlayPane(ChartSurfaceRequest request, OverlaySeries overlay)
+    {
+        if (request.SubPaneHeight <= 0)
+        {
+            throw new ArgumentException(
+                "an overlay needs a sub pane height - it is what gives the overlay its own vertical scale",
+                nameof(request));
+        }
+
+        ChartPaneModel main = _chart.MainPane;
+        ChartPaneModel pane = _chart.AddSubPane(overlay.Name);
+
+        // The left margin is the measured width of the fixed sample string
+        // plus five.
+        pane.LeftMargin = AxisLayout.ComputeLeftMargin(request.MeasuredSampleWidth);
+
+        float[] values = new float[overlay.Values.Length];
+        for (int i = 0; i < overlay.Values.Length; i++)
+        {
+            values[i] = (float)overlay.Values[i];
+        }
+
+        float yMin = float.MaxValue;
+        float yMax = float.MinValue;
+        var series = new ValueSeries(overlay.Name, values);
+        ChartScale.GetSingleSeriesMinMax(series, null, null, ref yMin, ref yMax);
+
+        float pitch = pane.ItemWidth + pane.ItemMargin;
+        int leftMargin = _chart.SharedLeftMargin;
+        int topMargin = AxisLayout.TopMarginFor(request.ShowSeriesLabels);
+        int bottomMargin = AxisLayout.BottomMarginFor(request.ShowAxisLabels);
+        int paneTop = request.PixelHeight - request.SubPaneHeight;
+
+        var plotArea = new PixelRect(
+            leftMargin,
+            paneTop + topMargin,
+            request.PixelWidth - leftMargin,
+            request.SubPaneHeight - topMargin - bottomMargin);
+
+        float yScale = plotArea.Height / (yMax - yMin);
+
+        // The drawing space's X is already in pixels - the item pitch is
+        // baked into the geometry, as in the source - so only the vertical
+        // scale is applied here, exactly as the source's own drawing space
+        // flips the Y and scales nothing else.
+        var transform = new ChartTransform();
+        transform.ScaleDrawingSpaceTransform(1f, yScale);
+        transform.TranslateDrawingSpaceTransform(
+            leftMargin, plotArea.Y + yMax * yScale, TransformOrder.Append);
+        pane.Transform = transform;
+
+        // The sub pane follows the main pane's horizontal scale and
+        // translation; its own vertical scale stays its own.
+        pane.SynchronizeXAxisWith(main);
+
+        var limit = new RectF(0f, yMin, values.Length * pitch, yMax - yMin);
+        RectF clip = ClipRectangle(transform, plotArea, pitch);
+        float labelSpacing = PriceLadder.ComputeLabelSpacing(limit.Height);
+
+        return new PaneSurface(
+            pane.Name,
+            plotArea,
+            clip,
+            transform,
+            Array.Empty<CandleShape>(),
+            Array.Empty<VolumeMark>(),
+            SeriesPrimitives.BuildLine(values, clip, 0f, 1, pane.ItemWidth, pane.ItemMargin),
+            AxisLayout.BuildGridLines(
+                limit, clip, AxisLayout.GridVerticalSpacingInItems, pitch, labelSpacing),
+            AxisLayout.BuildXAxisTicks(
+                limit, pitch, AxisLayout.XAxisLabelSpacingInItems, null, transform, plotArea,
                 request.OriginIndex),
             AxisLayout.BuildYAxisLabels(
                 limit, labelSpacing, leftMargin, request.MeasuredSampleWidth, transform, plotArea));
