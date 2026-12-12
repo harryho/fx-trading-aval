@@ -84,6 +84,65 @@ public sealed class ChartViewState
     }
 
     /// <summary>
+    /// Pans by a pixel-space drag delta, then clamps the view to the
+    /// display limit on all four sides when the limit applies. The drag
+    /// delta stays a pixel offset whatever the zoom is.
+    /// </summary>
+    public void Pan(Pt dragVector, bool applySpaceLimit)
+    {
+        ViewPan += dragVector.X;
+        ViewPanY += dragVector.Y;
+
+        if (!applySpaceLimit)
+        {
+            return;
+        }
+
+        RectF screen = DrawingSpaceWindow();
+        RectF limit = DisplayLimit;
+        float pixelPerDrawingX = ViewZoom;
+        float pixelPerDrawingY = ViewZoomY * PriceScale;
+
+        if (screen.X < limit.X)
+        {
+            ViewPan += (-limit.X + screen.X) * pixelPerDrawingX;
+        }
+        else if (screen.X + screen.Width > limit.X + limit.Width)
+        {
+            if (screen.Width < limit.Width)
+            {
+                ViewPan += (screen.X + screen.Width - limit.X - limit.Width) * pixelPerDrawingX;
+            }
+            else if (dragVector.X < 0)
+            {
+                // The window already fills the limit and the drag points
+                // against it: undo the translation that was just made.
+                ViewPan += -dragVector.X;
+            }
+        }
+
+        if (screen.Y + screen.Height > limit.Y + limit.Height)
+        {
+            // The source's corrections are drawing-space translates; the Y
+            // flip turns a translate by d into a pixel offset of -d.
+            ViewPanY += -(-limit.Y - limit.Height + screen.Y + screen.Height) * pixelPerDrawingY;
+        }
+        else if (screen.Y < limit.Y)
+        {
+            if (screen.Height < limit.Height)
+            {
+                ViewPanY += -(screen.Y - limit.Y) * pixelPerDrawingY;
+            }
+            else if (dragVector.Y > 0)
+            {
+                // The window already fills the limit and the drag points
+                // against it: undo the translation that was just made.
+                ViewPanY += -dragVector.Y;
+            }
+        }
+    }
+
+    /// <summary>
     /// The drawing-space rectangle the plot area currently shows: the
     /// inverse of the composed mapping over the plot area.
     /// </summary>
