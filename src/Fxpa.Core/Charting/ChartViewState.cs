@@ -179,6 +179,12 @@ public sealed class ChartViewState
     }
 
     /// <summary>
+    /// Turns the crosshair's visibility over. The double-click path and the
+    /// menu item both land here, so the two always agree.
+    /// </summary>
+    public void ToggleCrosshair() => CrosshairVisible = !CrosshairVisible;
+
+    /// <summary>
     /// The drawing-space rectangle the plot area currently shows: the
     /// inverse of the composed mapping over the plot area.
     /// </summary>
