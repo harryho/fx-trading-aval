@@ -25,8 +25,8 @@ public sealed record PaneSurface(
     IReadOnlyList<XAxisTick> XTicks,
     IReadOnlyList<YAxisLabel> YLabels);
 
-/// <summary>What a chart draws: its panes.</summary>
-public sealed record ChartSurface(IReadOnlyList<PaneSurface> Panes);
+/// <summary>What a chart draws: its panes and the price pane's drawing-space display limit.</summary>
+public sealed record ChartSurface(IReadOnlyList<PaneSurface> Panes, RectF DrawingSpaceDisplayLimit);
 
 /// <summary>What a chart is asked to draw.</summary>
 public sealed record ChartSurfaceRequest
@@ -87,6 +87,7 @@ public sealed record ChartSurfaceRequest
 public sealed class ChartSurfaceBuilder
 {
     private readonly ChartModel _chart;
+    private RectF _displayLimit;
 
     public ChartSurfaceBuilder(ChartModel chart)
     {
@@ -103,7 +104,7 @@ public sealed class ChartSurfaceBuilder
             panes.Add(BuildOverlayPane(request, overlay));
         }
 
-        return new ChartSurface(panes);
+        return new ChartSurface(panes, _displayLimit);
     }
 
     private PaneSurface BuildPricePane(ChartSurfaceRequest request)
@@ -152,6 +153,7 @@ public sealed class ChartSurfaceBuilder
         pane.Transform = transform;
 
         var limit = new RectF(0f, yMin, slice.Count * pitch, yMax - yMin);
+        _displayLimit = limit;
         RectF clip = ClipRectangle(transform, plotArea, pitch);
         float labelSpacing = PriceLadder.ComputeLabelSpacing(limit.Height);
 

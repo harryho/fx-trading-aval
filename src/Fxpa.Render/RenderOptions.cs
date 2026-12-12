@@ -15,4 +15,16 @@ public record RenderOptions(
     int SubPaneHeight = 0)
 {
     public IReadOnlyList<OverlaySeries> Overlays { get; init; } = Array.Empty<OverlaySeries>();
+
+    public float ViewZoom { get; init; } = 1f;
+
+    public float ViewPan { get; init; }
+
+    public float ViewZoomY { get; init; } = 1f;
+
+    public float ViewPanY { get; init; }
+
+    public bool CrosshairVisible { get; init; }
+
+    public Pt CrosshairPosition { get; init; }
 }

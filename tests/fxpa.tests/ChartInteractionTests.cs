@@ -144,4 +144,23 @@ public class ChartInteractionTests
             Assert.Equal(expectedX, actualX, 4);
         }
     }
+
+    [Fact]
+    public void The_pointer_back_maps_to_the_drawing_point_the_forward_mapping_ate()
+    {
+        ChartViewState state = State();
+        state.Zoom(new Pt(200f, 0f), 1.5f);
+        state.ZoomVertical(new Pt(0f, 50f), 2f);
+
+        Pt drawing = new(137f, 60f);
+        float pixelX = state.PlotArea.X + state.ViewPan + state.ViewZoom * drawing.X;
+        float pixelY = state.PlotArea.Y
+            + state.PriceScale * state.DisplayLimit.Top
+            + state.ViewPanY
+            - state.ViewZoomY * state.PriceScale * drawing.Y;
+
+        Pt back = state.DrawingPointAt(new Pt(pixelX, pixelY));
+        Assert.Equal(drawing.X, back.X, 3);
+        Assert.Equal(drawing.Y, back.Y, 3);
+    }
 }

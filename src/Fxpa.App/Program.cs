@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
-using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Fxpa.Core.Data;
 using SkiaSharp;
 
 namespace Fxpa.App;
@@ -33,25 +35,23 @@ internal static class Program
 
         builder.SetupWithoutStarting();
 
+        var chart = new FxpaChart { Bars = SmokeBars() };
         var window = new Window
         {
-            Width = 200,
-            Height = 150,
-            Content = new StackPanel
-            {
-                Children =
-                {
-                    new TextBlock { Text = "FXPA", FontSize = 24 },
-                    new Border { Width = 100, Height = 100, Background = Brushes.Red },
-                },
-            },
+            Width = 640,
+            Height = 480,
+            Content = chart,
         };
         window.Show();
 
         string backend = window.PlatformImpl?.GetType().FullName ?? "unknown";
         Console.WriteLine($"avalonia-smoke backend={backend}");
+        if (!windowed)
+        {
+            Console.WriteLine("avalonia-smoke windowed=not-exercised-on-this-host");
+        }
 
-        using var target = new RenderTargetBitmap(new PixelSize(200, 150), new Vector(96, 96));
+        using var target = new RenderTargetBitmap(new PixelSize(640, 480), new Vector(96, 96));
         target.Render(window);
 
         string pngPath = Path.Combine(Path.GetTempPath(), "fxpa-avalonia-smoke.png");
@@ -63,6 +63,23 @@ internal static class Program
         bool nonBlank = IsNonBlank(pngPath);
         Console.WriteLine($"avalonia-smoke render-pass={(nonBlank ? "ok" : "BLANK")} png={pngPath}");
         return nonBlank ? 0 : 3;
+    }
+
+    private static List<Bar> SmokeBars()
+    {
+        var bars = new List<Bar>();
+        var start = new DateTime(2010, 12, 27, 14, 40, 0);
+        for (int i = 0; i < 120; i++)
+        {
+            double open = 1.1000d + 0.0200d * Math.Sin(i * Math.PI / 24d);
+            double close = open + 0.0008d * Math.Cos(i * Math.PI / 12d);
+            bars.Add(new Bar(start.AddMinutes(i), open,
+                Math.Max(open, close) + 0.0010d,
+                Math.Min(open, close) - 0.0010d,
+                close, 0d));
+        }
+
+        return bars;
     }
 
     private static bool IsNonBlank(string pngPath)

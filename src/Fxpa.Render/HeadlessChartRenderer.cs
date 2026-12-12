@@ -46,6 +46,12 @@ public static class HeadlessChartRenderer
     {
         var bitmap = new SKBitmap(options.Width, options.Height);
         using var canvas = new SKCanvas(bitmap);
+        Render(canvas, bars, options);
+        return bitmap;
+    }
+
+    public static ChartSurface Render(SKCanvas canvas, IReadOnlyList<Bar> bars, RenderOptions options)
+    {
         canvas.Clear(Background);
 
         using var font = new SKFont(SKTypeface.Default, options.FontSize);
@@ -63,6 +69,10 @@ public static class HeadlessChartRenderer
             MeasuredSampleWidth = sampleWidth,
             ShowAxisLabels = true,
             Overlays = options.Overlays,
+            ViewZoom = options.ViewZoom,
+            ViewPan = options.ViewPan,
+            ViewZoomY = options.ViewZoomY,
+            ViewPanY = options.ViewPanY,
         };
 
         var chart = new ChartModel(new ChartPaneModel("main", isMain: true));
@@ -98,7 +108,12 @@ public static class HeadlessChartRenderer
             DrawOverlay(canvas, pane, overlayIndex, labelPaint);
         }
 
-        return bitmap;
+        if (options.CrosshairVisible)
+        {
+            DrawCrosshair(canvas, surface.Panes[0], options.CrosshairPosition);
+        }
+
+        return surface;
     }
 
     private static void DrawGrid(SKCanvas canvas, PaneSurface pane, SKPaint gridPaint)
@@ -218,5 +233,21 @@ public static class HeadlessChartRenderer
         }
 
         canvas.Restore();
+    }
+
+    private static void DrawCrosshair(SKCanvas canvas, PaneSurface pane, Pt position)
+    {
+        // The crosshair is drawn from the view state through the same
+        // transform the bars take, so it can never disagree with them.
+        Pt pixel = DrawingSpace.ToPixels(pane.Transform, position);
+        using var crosshairPaint = new SKPaint
+        {
+            Color = Label,
+            StrokeWidth = 1f,
+            IsAntialias = false,
+            Style = SKPaintStyle.Stroke,
+        };
+        canvas.DrawLine(pane.PlotArea.X, pixel.Y, pane.PlotArea.Right, pixel.Y, crosshairPaint);
+        canvas.DrawLine(pixel.X, pane.PlotArea.Y, pixel.X, pane.PlotArea.Bottom, crosshairPaint);
     }
 }
