@@ -168,6 +168,42 @@ public class CorePurityTests
         return csprojText[versionStart..versionEnd];
     }
 
+    [Fact]
+    public void The_chart_view_state_and_its_rules_live_in_the_core()
+    {
+        // The control is an adapter: it calls the core's rules and must not
+        // reach into the transform arithmetic itself.
+        var stateType = typeof(Fxpa.Core.Charting.ChartViewState);
+        string[] rules =
+        {
+            nameof(Fxpa.Core.Charting.ChartViewState.Zoom),
+            nameof(Fxpa.Core.Charting.ChartViewState.Pan),
+            nameof(Fxpa.Core.Charting.ChartViewState.FitToScreen),
+            nameof(Fxpa.Core.Charting.ChartViewState.ToggleCrosshair),
+            nameof(Fxpa.Core.Charting.ChartViewState.SetAppearanceScheme),
+            nameof(Fxpa.Core.Charting.ChartViewState.DrawingPointAt),
+        };
+        foreach (string rule in rules)
+        {
+            Assert.NotNull(stateType.GetMethod(rule));
+        }
+
+        foreach (string file in Directory.EnumerateFiles(
+                     Path.Combine(RepoRoot(), "src", "Fxpa.App"), "*.cs", SearchOption.AllDirectories))
+        {
+            string text = File.ReadAllText(file);
+            Assert.True(
+                !text.Contains("Matrix2x3", StringComparison.Ordinal)
+                && !text.Contains("DrawingSpaceToActualSpace", StringComparison.Ordinal)
+                && !text.Contains("ActualSpaceToDrawingSpace", StringComparison.Ordinal)
+                && !text.Contains("ScaleDrawingSpaceTransform", StringComparison.Ordinal)
+                && !text.Contains("TranslateDrawingSpaceTransform", StringComparison.Ordinal)
+                && !text.Contains("TransformOrder", StringComparison.Ordinal)
+                && !text.Contains("DrawingSpace.", StringComparison.Ordinal),
+                $"{file} reaches into the chart's transform arithmetic - the view rules live in the core");
+        }
+    }
+
     private static bool IsReflectionApi(string declaringType, string memberName)
     {
         // An attribute constructor reference is a compile-time metadata
