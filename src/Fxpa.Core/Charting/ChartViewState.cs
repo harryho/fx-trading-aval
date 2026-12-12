@@ -33,6 +33,11 @@ public sealed class ChartViewState
 
     public Pt CrosshairPosition { get; set; }
 
+    public AppearanceScheme Scheme { get; private set; } = AppearanceScheme.DarkNatural;
+
+    public SchemeAppearance Appearance { get; private set; }
+        = AppearanceSchemes.AppearanceFor(AppearanceScheme.DarkNatural);
+
     public float ItemWidth { get; set; } = 6f;
 
     public float ItemMargin { get; set; } = 2f;
@@ -183,6 +188,20 @@ public sealed class ChartViewState
     /// menu item both land here, so the two always agree.
     /// </summary>
     public void ToggleCrosshair() => CrosshairVisible = !CrosshairVisible;
+
+    /// <summary>
+    /// Applies one of the presets. The custom preset changes nothing.
+    /// </summary>
+    public void SetAppearanceScheme(AppearanceScheme scheme)
+    {
+        if (scheme == AppearanceScheme.Custom)
+        {
+            return;
+        }
+
+        Scheme = scheme;
+        Appearance = AppearanceSchemes.AppearanceFor(scheme);
+    }
 
     /// <summary>
     /// The drawing-space rectangle the plot area currently shows: the
