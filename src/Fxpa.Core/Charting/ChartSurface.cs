@@ -53,6 +53,26 @@ public sealed record ChartSurfaceRequest
     /// </summary>
     public int MeasuredSampleWidth { get; init; }
 
+    /// <summary>
+    /// The view's horizontal zoom, applied to the drawing coordinates.
+    /// </summary>
+    public float ViewZoom { get; init; } = 1f;
+
+    /// <summary>
+    /// The view's horizontal pan, a pixel offset applied last.
+    /// </summary>
+    public float ViewPan { get; init; }
+
+    /// <summary>
+    /// The view's vertical zoom, applied to the drawing coordinates.
+    /// </summary>
+    public float ViewZoomY { get; init; } = 1f;
+
+    /// <summary>
+    /// The view's vertical pan, a pixel offset applied last.
+    /// </summary>
+    public float ViewPanY { get; init; }
+
     public bool ShowAxisLabels { get; init; } = true;
 
     public bool ShowSeriesLabels { get; init; }
@@ -124,6 +144,11 @@ public sealed class ChartSurfaceBuilder
         transform.ScaleDrawingSpaceTransform(1f, yScale);
         transform.TranslateDrawingSpaceTransform(
             leftMargin, topMargin + yMax * yScale, TransformOrder.Append);
+
+        // The view's pan is a pixel offset and its zoom scales the drawing
+        // coordinates: pixel = pan + zoom x bar.
+        transform.TranslateDrawingSpaceTransform(request.ViewPan, request.ViewPanY, TransformOrder.Append);
+        transform.ScaleDrawingSpaceTransform(request.ViewZoom, request.ViewZoomY, TransformOrder.Prepend);
         pane.Transform = transform;
 
         var limit = new RectF(0f, yMin, slice.Count * pitch, yMax - yMin);
@@ -231,6 +256,11 @@ public sealed class ChartSurfaceBuilder
         transform.ScaleDrawingSpaceTransform(1f, yScale);
         transform.TranslateDrawingSpaceTransform(
             leftMargin, plotArea.Y + yMax * yScale, TransformOrder.Append);
+
+        // The view's pan is a pixel offset and its zoom scales the drawing
+        // coordinates: pixel = pan + zoom x bar.
+        transform.TranslateDrawingSpaceTransform(request.ViewPan, request.ViewPanY, TransformOrder.Append);
+        transform.ScaleDrawingSpaceTransform(request.ViewZoom, request.ViewZoomY, TransformOrder.Prepend);
         pane.Transform = transform;
 
         // The sub pane follows the main pane's horizontal scale and

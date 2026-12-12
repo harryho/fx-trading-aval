@@ -1,0 +1,114 @@
+using System;
+
+namespace Fxpa.Core.Charting;
+
+/// <summary>
+/// The chart's view state: the transform factors, the display limit, the
+/// plot area, the crosshair and the appearance scheme, plus the rules that
+/// change them. A host maps its input events onto these rules and owns no
+/// chart arithmetic of its own. The mapping composes as
+/// pixel = pan + zoom x bar: the pan is a pixel offset and the zoom
+/// multiplies the drawing-space coordinates, so a zoom never re-scales a
+/// pan and a pan never re-scales a zoom.
+/// </summary>
+public sealed class ChartViewState
+{
+    public float ViewZoom { get; private set; } = 1f;
+
+    public float ViewPan { get; private set; }
+
+    public float ViewZoomY { get; private set; } = 1f;
+
+    public float ViewPanY { get; private set; }
+
+    public RectF DisplayLimit { get; set; }
+
+    public PixelRect PlotArea { get; set; }
+
+    public bool ZoomLimitEnabled { get; set; } = true;
+
+    public bool LimitedView { get; set; } = true;
+
+    public bool CrosshairVisible { get; set; }
+
+    public Pt CrosshairPosition { get; set; }
+
+    public float ItemWidth { get; set; } = 6f;
+
+    public float ItemMargin { get; set; } = 2f;
+
+    public float Pitch => ItemWidth + ItemMargin;
+
+    /// <summary>
+    /// The vertical scale the builder's automatic price fit uses: the plot
+    /// area's height over the display limit's height.
+    /// </summary>
+    public float PriceScale
+    {
+        get
+        {
+            float height = DisplayLimit.Height;
+            return height == 0f || float.IsNaN(height) || float.IsInfinity(height)
+                ? 1f
+                : PlotArea.Height / height;
+        }
+    }
+
+    /// <summary>
+    /// Zooms about a drawing-space centre by the factor, keeping the
+    /// centre's pixel position fixed. The bar's pixel width may not fall
+    /// below one pixel; zooming in is unbounded. A zoom that would cross
+    /// the floor stops there and nothing shifts: the scale rests at the
+    /// floor with the centre's pixel exactly where it was.
+    /// </summary>
+    public void Zoom(Pt centre, float factor)
+    {
+        float zNew = ViewZoom * factor;
+        if (ZoomLimitEnabled && zNew * Pitch < 1f)
+        {
+            zNew = 1f / Pitch;
+        }
+
+        ViewPan += (ViewZoom - zNew) * centre.X;
+        ViewZoom = zNew;
+    }
+
+    /// <summary>
+    /// Zooms the vertical scale about a drawing-space centre by the
+    /// factor, keeping the centre's pixel position fixed.
+    /// </summary>
+    public void ZoomVertical(Pt centre, float factor)
+    {
+        ViewPanY -= ViewZoomY * PriceScale * centre.Y * (1f - factor);
+        ViewZoomY *= factor;
+    }
+
+    /// <summary>
+    /// The drawing-space rectangle the plot area currently shows: the
+    /// inverse of the composed mapping over the plot area.
+    /// </summary>
+    public RectF DrawingSpaceWindow()
+    {
+        float left = -ViewPan / ViewZoom;
+        float width = PlotArea.Width / ViewZoom;
+        float top = (PriceScale * DisplayLimit.Top + ViewPanY) / (ViewZoomY * PriceScale);
+        float bottom = (PriceScale * DisplayLimit.Top + ViewPanY - PlotArea.Height)
+                       / (ViewZoomY * PriceScale);
+        return new RectF(left, bottom, width, top - bottom);
+    }
+
+    /// <summary>
+    /// Holds the horizontal scale at the floor of one pixel per bar. The
+    /// fit re-derives the pan offset from the clamped scale by its
+    /// placement, so the offset needs no compensation here.
+    /// </summary>
+    private void EnforceHorizontalFloor()
+    {
+        if (!ZoomLimitEnabled || ViewZoom * Pitch >= 1f)
+        {
+            return;
+        }
+
+        ViewZoom = 1f / Pitch;
+    }
+}
