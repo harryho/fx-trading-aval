@@ -143,6 +143,42 @@ public sealed class ChartViewState
     }
 
     /// <summary>
+    /// Scales the chosen rectangle of the drawing space to fill the plot
+    /// area on the requested axes and places it there. The default
+    /// rectangle is the display limit. A rectangle that is empty, infinite
+    /// or not-a-number stops the operation without changing the view.
+    /// </summary>
+    public void FitToScreen(bool horizontal, bool vertical, RectF? fittingRectangle = null)
+    {
+        RectF rectangle = fittingRectangle ?? DisplayLimit;
+        if (rectangle.Width == 0f || rectangle.Height == 0f
+            || float.IsInfinity(rectangle.Width) || float.IsNaN(rectangle.Width)
+            || float.IsInfinity(rectangle.Height) || float.IsNaN(rectangle.Height))
+        {
+            return;
+        }
+
+        if (vertical)
+        {
+            ViewZoomY = PlotArea.Height / (PriceScale * rectangle.Height);
+            ViewPanY = PlotArea.Bottom - (PlotArea.Y + PriceScale * DisplayLimit.Top)
+                       + ViewZoomY * PriceScale * rectangle.Y;
+        }
+
+        if (horizontal)
+        {
+            ViewZoom = PlotArea.Width / rectangle.Width;
+            EnforceHorizontalFloor();
+
+            // The placement puts the rectangle's left edge at the plot
+            // area's left edge; the floor's pixel-space compensation is
+            // absorbed by this placement, so the rectangle still starts
+            // exactly there.
+            ViewPan = -ViewZoom * rectangle.X;
+        }
+    }
+
+    /// <summary>
     /// The drawing-space rectangle the plot area currently shows: the
     /// inverse of the composed mapping over the plot area.
     /// </summary>
