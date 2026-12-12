@@ -141,7 +141,9 @@ public sealed class ChartSurfaceBuilder
         for (int i = 0; i < slice.Count; i++)
         {
             Bar bar = slice[i];
-            bool isHigherPrev = i > 0 && bar.Open > slice[i - 1].Close;
+            int absoluteIndex = request.OriginIndex + i;
+            bool isHigherPrev = absoluteIndex > 0
+                && bar.Open > request.Bars[absoluteIndex - 1].Close;
 
             CandleShape? shape = CandleGeometry.TryBuild(
                 bar, i, isHigherPrev, pane.ItemWidth, pane.ItemMargin);

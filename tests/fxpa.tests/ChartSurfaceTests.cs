@@ -189,9 +189,9 @@ public class ChartSurfaceTests
         // Each result set keeps its own colour: the palette gives every
         // overlay its own entry, and that entry's colour reaches the
         // pixels.
-        Assert.NotEqual(HeadlessChartRenderer.OverlayColour(0), HeadlessChartRenderer.OverlayColour(1));
+        Assert.NotEqual(HeadlessChartRenderer.OverlayColour("other"), HeadlessChartRenderer.OverlayColour("ema"));
 
-        SKColor overlayColour = HeadlessChartRenderer.OverlayColour(0);
+        SKColor overlayColour = HeadlessChartRenderer.OverlayColour("ema");
         int painted = 0;
         for (int y = 0; y < with.Height; y++)
         {

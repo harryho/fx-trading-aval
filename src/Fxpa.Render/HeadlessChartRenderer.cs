@@ -22,20 +22,25 @@ public static class HeadlessChartRenderer
     private static readonly SKColor Volume = new(0xDC, 0xDC, 0xDC);
     private static readonly SKColor Label = SKColors.Black;
 
-    private static readonly SKColor[] OverlayColours =
-    {
-        new(0x1F, 0x77, 0xB4),
-        new(0xFF, 0x7F, 0x0E),
-        new(0x2C, 0xA0, 0x2C),
-        new(0x94, 0x67, 0xBD),
-    };
-
     /// <summary>
-    /// The colour the result set at the given index is drawn in. Every
-    /// result set keeps its own colour.
+    /// The colour an overlay series is drawn in. It is derived from the
+    /// series' own name, so no number of result sets can collide two of
+    /// them the way an index-derived palette wraps.
     /// </summary>
-    public static SKColor OverlayColour(int overlayIndex)
-        => OverlayColours[overlayIndex % OverlayColours.Length];
+    public static SKColor OverlayColour(string overlayName)
+    {
+        ulong hash = 14695981039346656037ul;
+        foreach (char c in overlayName)
+        {
+            hash ^= c;
+            hash *= 1099511628211ul;
+        }
+
+        byte red = (byte)(32 + (hash & 0x7F));
+        byte green = (byte)(32 + ((hash >> 7) & 0x7F));
+        byte blue = (byte)(32 + ((hash >> 14) & 0x7F));
+        return new SKColor(red, green, blue);
+    }
 
     public static SKBitmap Render(IReadOnlyList<Bar> bars, RenderOptions options)
     {
@@ -196,7 +201,7 @@ public static class HeadlessChartRenderer
             return;
         }
 
-        SKColor colour = OverlayColour(paneIndex - 1);
+        SKColor colour = OverlayColour(pane.Name);
         using var overlayPaint = new SKPaint { Color = colour, StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
 
         canvas.Save();
