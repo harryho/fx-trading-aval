@@ -118,11 +118,18 @@ public class CorePurityTests
     }
 
     [Fact]
-    public void No_avalonia_carrying_project_references_the_render_project()
+    public void Avalonia_carrying_projects_resolve_the_render_projects_skiasharp_pin()
     {
-        // A host carrying Avalonia and referencing the render project
-        // would put two managed SkiaSharp pins and two native libraries in
-        // one output - the same-filename native collision, at runtime.
+        // One managed SkiaSharp in one output: every Avalonia-carrying
+        // project pins the version the render project owns, so one native
+        // library serves the whole graph and no same-filename collision
+        // survives to runtime.
+        string renderText = File.ReadAllText(
+            Path.Combine(RepoRoot(), "src", "Fxpa.Render", "Fxpa.Render.csproj"));
+        string? managedPin = SkiaSharpPin(renderText, "SkiaSharp");
+        Assert.False(managedPin is null, "the render project pins no managed SkiaSharp");
+        Assert.Equal(managedPin, SkiaSharpPin(renderText, "SkiaSharp.NativeAssets.Linux"));
+
         var checkedProjects = new List<string>();
         foreach (string csproj in Directory.EnumerateFiles(
                      Path.Combine(RepoRoot(), "src"), "*.csproj", SearchOption.AllDirectories))
@@ -134,11 +141,31 @@ public class CorePurityTests
             }
 
             checkedProjects.Add(csproj);
-            Assert.False(text.Contains("Fxpa.Render", StringComparison.Ordinal),
-                $"{csproj} carries Avalonia and references the render project - the two SkiaSharp pins would meet in one output");
+            Assert.Equal(managedPin, SkiaSharpPin(text, "SkiaSharp"));
         }
 
         Assert.Contains(checkedProjects, p => p.EndsWith("Fxpa.App.csproj", StringComparison.Ordinal));
+    }
+
+    private static string? SkiaSharpPin(string csprojText, string packageName)
+    {
+        // The version of one <PackageReference Include="Name" Version="x" />.
+        string anchor = $"Include=\"{packageName}\"";
+        int include = csprojText.IndexOf(anchor, StringComparison.Ordinal);
+        if (include < 0)
+        {
+            return null;
+        }
+
+        int versionStart = csprojText.IndexOf("Version=\"", include, StringComparison.Ordinal);
+        if (versionStart < 0)
+        {
+            return null;
+        }
+
+        versionStart += "Version=\"".Length;
+        int versionEnd = csprojText.IndexOf('"', versionStart);
+        return csprojText[versionStart..versionEnd];
     }
 
     private static bool IsReflectionApi(string declaringType, string memberName)
