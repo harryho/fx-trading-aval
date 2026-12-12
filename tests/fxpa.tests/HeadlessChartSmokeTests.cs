@@ -195,4 +195,39 @@ public class HeadlessChartSmokeTests
 
         Assert.Equal(Sha256(PngBytes(first)), Sha256(PngBytes(second)));
     }
+
+    [Fact]
+    public void Renders_the_bundled_slice_zoomed_to_the_interactive_state()
+    {
+        CdlLoader.Load(Path.Combine(AppContext.BaseDirectory, "Data", "GBPUSD.cdl"), out var bars);
+        Assert.True(bars.Count > 1099, $"the fixture holds only {bars.Count} bars");
+
+        var state = new ChartViewState
+        {
+            ItemWidth = 6f,
+            ItemMargin = 2f,
+            PlotArea = new PixelRect(43f, 5f, 981f, 615f),
+            DisplayLimit = new RectF(0f, 0f, 800f, 100f),
+        };
+        state.Zoom(new Pt(400f, 0f), 2f);
+        state.Pan(new Pt(-160f, 0f), applySpaceLimit: false);
+
+        var options = new RenderOptions
+        {
+            Width = 1024,
+            Height = 640,
+            FirstBar = 1000,
+            BarCount = 100,
+            ViewZoom = state.ViewZoom,
+            ViewPan = state.ViewPan,
+        };
+
+        using SKBitmap first = HeadlessChartRenderer.Render(bars, options);
+        using SKBitmap second = HeadlessChartRenderer.Render(bars, options);
+
+        string measurement = AssertPinnedGolden("M3-golden-zoom-a.png", first);
+        _output.WriteLine("M3-golden-zoom-a " + measurement);
+
+        Assert.Equal(Sha256(PngBytes(first)), Sha256(PngBytes(second)));
+    }
 }
