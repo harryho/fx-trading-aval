@@ -186,9 +186,8 @@ public class ChartSurfaceTests
 
         Assert.True(different > 0, "the overlay drew nothing - the pane's pixels are identical");
 
-        // Each result set keeps its own colour: the palette gives every
-        // overlay its own entry, and that entry's colour reaches the
-        // pixels.
+        // Each result set keeps its own colour: the colour comes from the
+        // series' own name, so no two result sets share one.
         Assert.NotEqual(HeadlessChartRenderer.OverlayColour("other"), HeadlessChartRenderer.OverlayColour("ema"));
 
         SKColor overlayColour = HeadlessChartRenderer.OverlayColour("ema");

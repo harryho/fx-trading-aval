@@ -89,39 +89,36 @@ public sealed class FxpaChart : Control
         base.OnPointerWheelChanged(e);
 
         Point position = e.GetPosition(this);
-        if (!InsidePlotArea(position))
+        var modifiers = new GestureModifiers(
+            e.KeyModifiers.HasFlag(KeyModifiers.Control),
+            e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+
+        WheelDecision decision = WheelDispatch.Decide(
+            View,
+            (float)e.Delta.Y,
+            modifiers,
+            ToPt(position));
+
+        if (decision.Action == WheelAction.None)
         {
             return;
         }
 
-        // The platform's wheel notch is one unit; the handlers' rule was
-        // written for a 120-unit notch, so the notch is scaled up first.
-        float notch = (float)(e.Delta.Y * 120d);
-        // One gesture's delta is bounded so a high-resolution wheel cannot
-        // overshoot the factor's ceiling.
-        notch = Math.Clamp(notch, -800f, 800f);
-        Pt pointer = View.DrawingPointAt(ToPt(position));
-        float scale = 1f + notch / 1000f;
-
-        if (e.KeyModifiers.HasFlag(KeyModifiers.Control)
-            && e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        switch (decision.Action)
         {
-            // Zoom to the pointer on both axes.
-            View.Zoom(pointer, scale);
-            View.ZoomVertical(pointer, scale);
-        }
-        else if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
-        {
-            View.Zoom(WindowCorner(), scale);
-        }
-        else if (e.KeyModifiers.HasFlag(KeyModifiers.Shift))
-        {
-            // Vertical zoom about the plot area's corner.
-            View.ZoomVertical(WindowCorner(), scale);
-        }
-        else
-        {
-            View.Pan(new Pt(-notch, 0f), applySpaceLimit: true);
+            case WheelAction.Pan:
+                View.Pan(decision.PanVector, applySpaceLimit: true);
+                break;
+            case WheelAction.ZoomHorizontal:
+                View.Zoom(decision.Anchor, decision.Scale);
+                break;
+            case WheelAction.ZoomVertical:
+                View.ZoomVertical(decision.Anchor, decision.Scale);
+                break;
+            case WheelAction.ZoomBoth:
+                View.Zoom(decision.Anchor, decision.Scale);
+                View.ZoomVertical(decision.Anchor, decision.Scale);
+                break;
         }
 
         InvalidateVisual();
@@ -154,6 +151,7 @@ public sealed class FxpaChart : Control
                 BarWidth = View.Appearance.ItemWidth,
                 ItemMargin = View.Appearance.ItemMargin,
                 FontSize = View.Appearance.AxisLabelFontSize,
+                Palette = View.Appearance.Palette,
                 ViewZoom = View.ViewZoom,
                 ViewPan = View.ViewPan,
                 ViewZoomY = View.ViewZoomY,
@@ -238,11 +236,5 @@ public sealed class FxpaChart : Control
         PixelRect plot = View.PlotArea;
         return position.X >= plot.X && position.X < plot.X + plot.Width
                && position.Y >= plot.Y && position.Y < plot.Y + plot.Height;
-    }
-
-    private Pt WindowCorner()
-    {
-        RectF window = View.DrawingSpaceWindow();
-        return new Pt(window.X, window.Top);
     }
 }

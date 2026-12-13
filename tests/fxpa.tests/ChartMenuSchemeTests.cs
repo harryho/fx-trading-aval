@@ -1,3 +1,8 @@
+using System.IO;
+using System.Security.Cryptography;
+using Fxpa.Core.Data;
+using Fxpa.Render;
+using SkiaSharp;
 using System;
 using System.Collections.Generic;
 using Fxpa.Core.Charting;
@@ -136,4 +141,89 @@ public class ChartMenuSchemeTests
             AppearanceSchemes.AppearanceFor(AppearanceScheme.Trade),
             state.Appearance);
     }
+
+    [Fact]
+    public void The_scheme_palette_reaches_the_pixels()
+    {
+        List<Bar> bars = BundledSlice();
+
+        byte[] darkNatural = Render(bars, AppearanceSchemes.AppearanceFor(AppearanceScheme.DarkNatural).Palette);
+        byte[] light = Render(bars, AppearanceSchemes.AppearanceFor(AppearanceScheme.Light).Palette);
+
+        Assert.NotEqual(Sha256(darkNatural), Sha256(light));
+    }
+
+    [Fact]
+    public void The_painter_reads_the_palette_for_each_role_it_paints()
+    {
+        List<Bar> bars = BundledSlice();
+        var palette = new SchemePalette("#102030", "#405060", "#708090", "#A0B0C0", "#C0D0E0", "#E0F0F0", "#F0FFFF");
+        string painted = Sha256(Render(bars, palette));
+
+        Assert.NotEqual(painted, Sha256(Render(bars, palette with { BackgroundFill = "#112233" })));
+        Assert.NotEqual(painted, Sha256(Render(bars, palette with { AxisLabelColour = "#112233" })));
+        Assert.NotEqual(painted, Sha256(Render(bars, palette with { GridColour = "#112233" })));
+        Assert.NotEqual(painted, Sha256(Render(bars, palette with { SeriesFill = "#112233" })));
+    }
+
+    [Fact]
+    public void The_schemes_differ_in_their_palette_and_in_nothing_else()
+    {
+        AppearanceScheme[] schemes = Enum.GetValues<AppearanceScheme>();
+        Assert.Equal(12, schemes.Length);
+
+        for (int i = 0; i < schemes.Length; i++)
+        {
+            SchemeAppearance first = AppearanceSchemes.AppearanceFor(schemes[i]);
+            for (int j = i + 1; j < schemes.Length; j++)
+            {
+                SchemeAppearance second = AppearanceSchemes.AppearanceFor(schemes[j]);
+
+                Assert.Equal(first.ItemWidth, second.ItemWidth);
+                Assert.Equal(first.ItemMargin, second.ItemMargin);
+                Assert.Equal(first.LabelsMargin, second.LabelsMargin);
+                Assert.Equal(first.LabelsTopMargin, second.LabelsTopMargin);
+                Assert.Equal(first.AxisLabelFontSize, second.AxisLabelFontSize);
+                Assert.Equal(first.LabelFontSize, second.LabelFontSize);
+                Assert.Equal(first.TitleFontSize, second.TitleFontSize);
+                Assert.Equal(first.ShowActualSpaceGrid, second.ShowActualSpaceGrid);
+                Assert.Equal(first.ShowDrawingSpaceGrid, second.ShowDrawingSpaceGrid);
+                Assert.NotEqual(first.Palette, second.Palette);
+            }
+        }
+    }
+
+    [Fact]
+    public void The_render_options_carry_the_default_scheme_palette()
+    {
+        Assert.Equal(AppearanceScheme.DarkNatural, AppearanceSchemes.DefaultScheme);
+        Assert.Equal(
+            AppearanceSchemes.AppearanceFor(AppearanceSchemes.DefaultScheme).Palette,
+            new RenderOptions().Palette);
+    }
+
+    private static List<Bar> BundledSlice()
+    {
+        CdlLoader.Load(Path.Combine(AppContext.BaseDirectory, "Data", "GBPUSD.cdl"), out var bars);
+        return bars;
+    }
+
+    private static byte[] Render(IReadOnlyList<Bar> bars, SchemePalette palette)
+    {
+        var options = new RenderOptions
+        {
+            Width = 512,
+            Height = 384,
+            FirstBar = 1000,
+            BarCount = 100,
+            Palette = palette,
+        };
+
+        using SKBitmap bitmap = HeadlessChartRenderer.Render(bars, options);
+        using var data = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+        return data.ToArray();
+    }
+
+    private static string Sha256(byte[] bytes)
+        => Convert.ToHexString(SHA256.HashData(bytes));
 }

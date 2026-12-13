@@ -14,13 +14,12 @@ namespace Fxpa.Render;
 /// </summary>
 public static class HeadlessChartRenderer
 {
-    private static readonly SKColor Background = SKColors.White;
-    private static readonly SKColor Grid = new(0x69, 0x69, 0x69);
+    // The candle's own colours: the source's series draw their bars with
+    // their own pens, so no scheme role reaches them.
     private static readonly SKColor RisingOutline = SKColors.Red;
     private static readonly SKColor FallingOutline = new(0x32, 0xCD, 0x32);
     private static readonly SKColor BarFill = new(0x00, 0x80, 0x00);
     private static readonly SKColor Volume = new(0xDC, 0xDC, 0xDC);
-    private static readonly SKColor Label = SKColors.Black;
 
     /// <summary>
     /// The colour an overlay series is drawn in. It is derived from the
@@ -52,7 +51,8 @@ public static class HeadlessChartRenderer
 
     public static ChartSurface Render(SKCanvas canvas, IReadOnlyList<Bar> bars, RenderOptions options)
     {
-        canvas.Clear(Background);
+        SchemePalette palette = options.Palette;
+        canvas.Clear(Colour(palette.SeriesFill));
 
         using var font = new SKFont(SKTypeface.Default, options.FontSize);
         int sampleWidth = (int)Math.Ceiling(font.MeasureText(AxisLayout.SampleString));
@@ -84,9 +84,20 @@ public static class HeadlessChartRenderer
 
         ChartSurface surface = new ChartSurfaceBuilder(chart).Build(request);
 
+        // The plot area carries the scheme's background; the surface's own
+        // fill is under it.
+        PixelRect plot = surface.Panes[0].PlotArea;
+        using var backgroundPaint = new SKPaint
+        {
+            Color = Colour(palette.BackgroundFill),
+            IsAntialias = false,
+            Style = SKPaintStyle.Fill,
+        };
+        canvas.DrawRect(new SKRect(plot.X, plot.Y, plot.Right, plot.Bottom), backgroundPaint);
+
         using var gridPaint = new SKPaint
         {
-            Color = Grid,
+            Color = Colour(palette.GridColour),
             StrokeWidth = 1f,
             IsAntialias = false,
             Style = SKPaintStyle.Stroke,
@@ -96,7 +107,7 @@ public static class HeadlessChartRenderer
         using var fallingPaint = new SKPaint { Color = FallingOutline, StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
         using var fillPaint = new SKPaint { Color = BarFill, IsAntialias = false, Style = SKPaintStyle.Fill };
         using var volumePaint = new SKPaint { Color = Volume, StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
-        using var labelPaint = new SKPaint { Color = Label, IsAntialias = true };
+        using var labelPaint = new SKPaint { Color = Colour(palette.AxisLabelColour), IsAntialias = true };
 
         int overlayIndex = -1;
         foreach (PaneSurface pane in surface.Panes)
@@ -110,7 +121,7 @@ public static class HeadlessChartRenderer
 
         if (options.CrosshairVisible)
         {
-            DrawCrosshair(canvas, surface.Panes[0], options.CrosshairPosition);
+            DrawCrosshair(canvas, surface.Panes[0], options.CrosshairPosition, Colour(palette.AxisLabelColour));
         }
 
         return surface;
@@ -235,19 +246,32 @@ public static class HeadlessChartRenderer
         canvas.Restore();
     }
 
-    private static void DrawCrosshair(SKCanvas canvas, PaneSurface pane, Pt position)
+    private static void DrawCrosshair(SKCanvas canvas, PaneSurface pane, Pt position, SKColor colour)
     {
         // The crosshair is drawn from the view state through the same
         // transform the bars take, so it can never disagree with them.
         Pt pixel = DrawingSpace.ToPixels(pane.Transform, position);
         using var crosshairPaint = new SKPaint
         {
-            Color = Label,
+            Color = colour,
             StrokeWidth = 1f,
             IsAntialias = false,
             Style = SKPaintStyle.Stroke,
         };
         canvas.DrawLine(pane.PlotArea.X, pixel.Y, pane.PlotArea.Right, pixel.Y, crosshairPaint);
         canvas.DrawLine(pixel.X, pane.PlotArea.Y, pixel.X, pane.PlotArea.Bottom, crosshairPaint);
+    }
+
+    /// <summary>
+    /// The colour a palette role carries. The roles are the source's; the
+    /// values are the rewrite's own.
+    /// </summary>
+    private static SKColor Colour(string hex)
+    {
+        string value = hex.TrimStart('#');
+        return new SKColor(
+            Convert.ToByte(value.Substring(0, 2), 16),
+            Convert.ToByte(value.Substring(2, 2), 16),
+            Convert.ToByte(value.Substring(4, 2), 16));
     }
 }

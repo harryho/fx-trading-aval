@@ -163,4 +163,79 @@ public class ChartInteractionTests
         Assert.Equal(drawing.X, back.X, 3);
         Assert.Equal(drawing.Y, back.Y, 3);
     }
+
+    [Fact]
+    public void The_wheel_dispatch_anchors_each_modifier_branch()
+    {
+        ChartViewState state = State();
+        Pt pointer = new(200f, 100f);
+        RectF window = state.DrawingSpaceWindow();
+        var corner = new Pt(window.X, window.Top);
+        Pt drawing = state.DrawingPointAt(pointer);
+
+        WheelDecision plain = WheelDispatch.Decide(state, 1f, new GestureModifiers(false, false), pointer);
+        Assert.Equal(WheelAction.Pan, plain.Action);
+        Assert.Equal(-120f, plain.PanVector.X, 5);
+        Assert.Equal(0f, plain.PanVector.Y, 5);
+
+        WheelDecision control = WheelDispatch.Decide(state, 1f, new GestureModifiers(true, false), pointer);
+        Assert.Equal(WheelAction.ZoomHorizontal, control.Action);
+        Assert.Equal(corner.X, control.Anchor.X, 5);
+        Assert.Equal(corner.Y, control.Anchor.Y, 5);
+
+        WheelDecision shift = WheelDispatch.Decide(state, 1f, new GestureModifiers(false, true), pointer);
+        Assert.Equal(WheelAction.ZoomVertical, shift.Action);
+        Assert.Equal(corner.X, shift.Anchor.X, 5);
+        Assert.Equal(corner.Y, shift.Anchor.Y, 5);
+
+        WheelDecision both = WheelDispatch.Decide(state, 1f, new GestureModifiers(true, true), pointer);
+        Assert.Equal(WheelAction.ZoomBoth, both.Action);
+        Assert.Equal(drawing.X, both.Anchor.X, 5);
+        Assert.Equal(drawing.Y, both.Anchor.Y, 5);
+    }
+
+    [Fact]
+    public void One_wheel_gesture_delta_is_bounded_at_eight_hundred()
+    {
+        ChartViewState state = State();
+        Pt pointer = new(200f, 100f);
+
+        WheelDecision notch = WheelDispatch.Decide(state, 1f, new GestureModifiers(false, false), pointer);
+        Assert.Equal(-120f, notch.PanVector.X, 5);
+        Assert.Equal(1.12f, notch.Scale, 5);
+
+        WheelDecision bounded = WheelDispatch.Decide(state, 100f, new GestureModifiers(false, false), pointer);
+        Assert.Equal(-800f, bounded.PanVector.X, 5);
+        Assert.Equal(1.8f, bounded.Scale, 5);
+    }
+
+    [Fact]
+    public void A_wheel_event_outside_the_plot_area_is_skipped()
+    {
+        ChartViewState state = State();
+
+        WheelDecision outside = WheelDispatch.Decide(state, 1f, new GestureModifiers(false, false), new Pt(10f, 10f));
+        Assert.Equal(WheelAction.None, outside.Action);
+        Assert.Equal(1f, outside.Scale, 5);
+
+        WheelDecision inside = WheelDispatch.Decide(state, 1f, new GestureModifiers(false, false), new Pt(200f, 100f));
+        Assert.NotEqual(WheelAction.None, inside.Action);
+    }
+
+    [Fact]
+    public void The_zoom_floor_is_one_pixel_per_bar_a_rewrite_owned_correction()
+    {
+        ChartViewState state = State();
+
+        state.Zoom(new Pt(200f, 0f), 0.01f);
+
+        // One pixel per bar is the rewrite's own floor. The source's clamp
+        // fires only on magnification, so it is not a floor at all; read as
+        // one it would leave a bar eight pixels wide, and it also clamped
+        // the fit, which would break the fit's own rule.
+        Assert.Equal(1f, state.ViewZoom * state.Pitch, 5);
+        Assert.True(
+            state.ViewZoom < 1f,
+            "the floor must be tighter than the source's constant read as a floor would be");
+    }
 }

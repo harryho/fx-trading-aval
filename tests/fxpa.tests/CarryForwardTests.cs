@@ -10,8 +10,8 @@ using Xunit;
 namespace fxpa.tests;
 
 /// <summary>
-/// Contracts carried from the previous milestone's review: the first drawn
-/// bar reads its "previous bar" from the whole series, the two spacing
+/// Contracts for the chart surface's own behaviour: the first drawn bar
+/// reads its "previous bar" from the whole series, the two spacing
 /// constants and the left margin's wiring are pinned by numbers as well as
 /// by the image goldens, and an overlay series' colour comes from its own
 /// identity rather than its position.
