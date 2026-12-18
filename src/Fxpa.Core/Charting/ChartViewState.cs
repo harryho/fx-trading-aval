@@ -138,7 +138,7 @@ public sealed class ChartViewState
             {
                 ViewPanY += -(screen.Y - limit.Y) * pixelPerDrawingY;
             }
-            else if (dragVector.Y > 0)
+            else if (dragVector.Y < 0)
             {
                 // The window already fills the limit and the drag points
                 // against it: undo the translation that was just made.

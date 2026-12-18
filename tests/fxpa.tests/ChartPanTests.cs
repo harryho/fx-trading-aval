@@ -102,17 +102,24 @@ public class ChartPanTests
     }
 
     [Fact]
-    public void The_bottom_edge_negates_a_downward_drag_when_the_window_is_taller_than_the_limit()
+    public void The_bottom_edge_negates_an_upward_drag_when_the_window_is_taller_than_the_limit()
     {
         ChartViewState state = State();
         state.ZoomVertical(new Pt(0f, 50f), 0.25f);
 
         // The zoom parks the view at -163.125 and the window is now 400
-        // units tall against a 100-unit limit. Drag down 330 with the limit
-        // off, then nudge downward with the limit on: the bottom edge's
-        // special case negates the nudge, and only the nudge.
+        // units tall against a 100-unit limit. Drag up 330 with the limit
+        // off, then nudge with the limit on: the bottom edge's special case
+        // refuses the drag that would push the window further past the limit
+        // it already fills, and only that one.
         state.Pan(new Pt(0f, -330f), applySpaceLimit: false);
-        state.Pan(new Pt(0f, 1f), applySpaceLimit: true);
+
+        // An upward drag is refused: the translation just made is undone.
+        state.Pan(new Pt(0f, -1f), applySpaceLimit: true);
         Assert.Equal(-493.125f, state.ViewPanY, 5);
+
+        // A downward drag is not refused: it brings the data back into view.
+        state.Pan(new Pt(0f, 1f), applySpaceLimit: true);
+        Assert.Equal(-493.125f + 1f, state.ViewPanY, 5);
     }
 }
