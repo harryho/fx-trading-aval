@@ -5,7 +5,8 @@ namespace fxpa.tests;
 
 /// <summary>
 /// Numeric contracts for panning: the pixel delta, the four-way clamp, and
-/// the two negate cases whose conditions are not symmetric.
+/// the two negate cases - one per axis, each refusing the drag that would
+/// push the window further past the limit it already fills.
 /// </summary>
 public class ChartPanTests
 {
