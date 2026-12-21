@@ -32,16 +32,34 @@ public class AppConst
         Symbol.GOLD,
     };
 
+    private static readonly object SettingsLock = new();
+    private static bool _settingsInitialised;
+
+    /// <summary>
+    /// Fills the interval table. The call is idempotent and thread-safe:
+    /// the first caller fills the table and every later caller finds it
+    /// filled, so a host that starts several sessions at once cannot fill
+    /// it twice.
+    /// </summary>
     public static void InitAppSettings()
     {
-        AppTimeSpans.Add(Interval.MIN1, TimeSpan.FromMinutes(1));
-        AppTimeSpans.Add(Interval.MIN3, TimeSpan.FromMinutes(3));
-        AppTimeSpans.Add(Interval.MIN5, TimeSpan.FromMinutes(5));
-        AppTimeSpans.Add(Interval.MIN15, TimeSpan.FromMinutes(15));
-        AppTimeSpans.Add(Interval.MIN30, TimeSpan.FromMinutes(30));
-        AppTimeSpans.Add(Interval.MIN60, TimeSpan.FromMinutes(60));
-        AppTimeSpans.Add(Interval.MIN120, TimeSpan.FromMinutes(120));
-        AppTimeSpans.Add(Interval.DAY1, TimeSpan.FromDays(1));
+        lock (SettingsLock)
+        {
+            if (_settingsInitialised)
+            {
+                return;
+            }
+
+            AppTimeSpans.TryAdd(Interval.MIN1, TimeSpan.FromMinutes(1));
+            AppTimeSpans.TryAdd(Interval.MIN3, TimeSpan.FromMinutes(3));
+            AppTimeSpans.TryAdd(Interval.MIN5, TimeSpan.FromMinutes(5));
+            AppTimeSpans.TryAdd(Interval.MIN15, TimeSpan.FromMinutes(15));
+            AppTimeSpans.TryAdd(Interval.MIN30, TimeSpan.FromMinutes(30));
+            AppTimeSpans.TryAdd(Interval.MIN60, TimeSpan.FromMinutes(60));
+            AppTimeSpans.TryAdd(Interval.MIN120, TimeSpan.FromMinutes(120));
+            AppTimeSpans.TryAdd(Interval.DAY1, TimeSpan.FromDays(1));
+            _settingsInitialised = true;
+        }
     }
 
     public static Symbol ParseSymbol(string value)

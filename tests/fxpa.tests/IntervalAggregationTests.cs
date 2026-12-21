@@ -10,31 +10,20 @@ namespace fxpa.tests;
 /// fx-trading-dotnet tests/fxpa.tests/IntervalAggregationTests.cs at commit
 /// 4e978927f7075e371a4cdc00186358b5e8e5efc2; every expected value below is
 /// ported unchanged.
+///
+/// The interval table is filled by an explicit startup call
+/// (AppConst.InitAppSettings) rather than by a static constructor, so a
+/// host that does not initialise the application - like this test host -
+/// sees an empty table and every aggregation call throws
+/// KeyNotFoundException. The call is idempotent and thread-safe, so each
+/// fact may make it.
 /// </summary>
 public class IntervalAggregationTests
 {
-    /// <summary>
-    /// The interval table is filled by an explicit startup call
-    /// (AppConst.InitAppSettings) rather than by a static constructor, so
-    /// a host that does not initialise the application - like this test
-    /// host - sees an empty table and every aggregation call throws
-    /// KeyNotFoundException. Initialize it once here.
-    ///
-    /// InitAppSettings uses Dictionary.Add, so calling it twice throws.
-    /// A static constructor or TryAdd would make it idempotent.
-    /// </summary>
-    private static void EnsureAppSettings()
-    {
-        if (!AppConst.AppTimeSpans.ContainsKey(Interval.MIN1))
-        {
-            AppConst.InitAppSettings();
-        }
-    }
-
     [Fact]
     public void Interval_durations_are_the_documented_ones()
     {
-        EnsureAppSettings();
+        AppConst.InitAppSettings();
 
         Assert.Equal(TimeSpan.FromMinutes(1), AppConst.AppTimeSpans[Interval.MIN1]);
         Assert.Equal(TimeSpan.FromMinutes(3), AppConst.AppTimeSpans[Interval.MIN3]);
@@ -49,7 +38,7 @@ public class IntervalAggregationTests
     [Fact]
     public void Current_interval_time_advances_in_whole_intervals()
     {
-        EnsureAppSettings();
+        AppConst.InitAppSettings();
 
         var last = new DateTime(2010, 12, 27, 14, 40, 0);
 
@@ -67,7 +56,7 @@ public class IntervalAggregationTests
     [Fact]
     public void Current_interval_time_is_stable_for_every_interval()
     {
-        EnsureAppSettings();
+        AppConst.InitAppSettings();
 
         var last = new DateTime(2010, 12, 27, 14, 40, 0);
         foreach (Interval interval in Enum.GetValues<Interval>())
@@ -81,7 +70,7 @@ public class IntervalAggregationTests
     [Fact]
     public void Latest_interval_time_keeps_the_previous_bucket_for_a_dense_series()
     {
-        EnsureAppSettings();
+        AppConst.InitAppSettings();
 
         var last = new DateTime(2010, 12, 27, 14, 40, 0);
 
@@ -97,7 +86,7 @@ public class IntervalAggregationTests
         // one interval or more it returns the previous bucket start unchanged.
         // Changing it would shift bar timestamps on screen - a product decision,
         // not a refactor.
-        EnsureAppSettings();
+        AppConst.InitAppSettings();
 
         var last = new DateTime(2010, 12, 27, 14, 40, 0);
 
