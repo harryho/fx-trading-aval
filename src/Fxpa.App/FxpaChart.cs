@@ -26,13 +26,16 @@ namespace Fxpa.App;
 /// </summary>
 public sealed class FxpaChart : Control
 {
+    private readonly ChartHostBinding _host = new();
     private ChartContextMenu? _menu;
     private bool _dragging;
     private Point _dragLast;
-    private AnalysisSession? _session;
+    private bool _fitPending;
+    private int _boundHeight;
 
     public FxpaChart()
     {
+        _host.Changed += OnHostChanged;
         BuildContextMenu();
         DoubleTapped += (_, _) =>
         {
@@ -54,24 +57,28 @@ public sealed class FxpaChart : Control
     /// </summary>
     public AnalysisSession? Session
     {
-        get => _session;
+        get => _host.Session;
         set
         {
-            if (ReferenceEquals(_session, value))
+            if (ReferenceEquals(_host.Session, value))
             {
                 return;
             }
 
-            _session = value;
+            _host.Bind(value, HostHeight());
             _menu = value is null ? null : new ChartContextMenu(value.View);
             BuildContextMenu();
             InvalidateVisual();
         }
     }
 
-    public IReadOnlyList<Bar>? Bars { get; set; }
+    /// <summary>
+    /// The binding the control draws: the session's price series, its
+    /// indicators' series and the panes they are drawn in.
+    /// </summary>
+    public SessionBinding? Binding => _host.Binding;
 
-    private ChartViewState? View => _session?.View;
+    private ChartViewState? View => _host.Session?.View;
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
@@ -167,11 +174,6 @@ public sealed class FxpaChart : Control
     public override void Render(DrawingContext context)
     {
         base.Render(context);
-        ChartViewState? view = View;
-        if (view is null || Bars is null || Bars.Count == 0)
-        {
-            return;
-        }
 
         int width = (int)Math.Ceiling(Bounds.Width);
         int height = (int)Math.Ceiling(Bounds.Height);
@@ -180,7 +182,50 @@ public sealed class FxpaChart : Control
             return;
         }
 
-        using var bitmap = new SKBitmap(width, height);
+        // The panes are a quarter of the host's height, so a host that
+        // changes size binds again.
+        if (_host.Session is not null && _boundHeight != height)
+        {
+            _boundHeight = height;
+            _host.Bind(_host.Session, height);
+        }
+
+        SessionBinding? binding = _host.Binding;
+        ChartViewState? view = View;
+        if (binding is null || view is null || binding.Bars.Count == 0)
+        {
+            return;
+        }
+
+        SKBitmap bitmap = Paint(binding, view, width, height);
+        try
+        {
+            if (_fitPending)
+            {
+                // The fit needs the geometry the painter built, so the
+                // frame that carries it is drawn after the fit.
+                _fitPending = false;
+                _host.Session?.ApplyFit(binding);
+                bitmap.Dispose();
+                bitmap = Paint(binding, view, width, height);
+            }
+
+            using var data = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+            using var stream = new MemoryStream();
+            data.SaveTo(stream);
+            stream.Position = 0;
+            using var image = new Bitmap(stream);
+            context.DrawImage(image, new Rect(0, 0, width, height));
+        }
+        finally
+        {
+            bitmap.Dispose();
+        }
+    }
+
+    private SKBitmap Paint(SessionBinding binding, ChartViewState view, int width, int height)
+    {
+        var bitmap = new SKBitmap(width, height);
         using (var canvas = new SKCanvas(bitmap))
         {
             var options = new RenderOptions
@@ -188,11 +233,13 @@ public sealed class FxpaChart : Control
                 Width = width,
                 Height = height,
                 FirstBar = 0,
-                BarCount = Bars.Count,
+                BarCount = binding.Bars.Count,
                 BarWidth = view.Appearance.ItemWidth,
                 ItemMargin = view.Appearance.ItemMargin,
                 FontSize = view.Appearance.AxisLabelFontSize,
                 Palette = view.Appearance.Palette,
+                Overlays = binding.Overlays,
+                Panes = binding.Panes,
                 ViewZoom = view.ViewZoom,
                 ViewPan = view.ViewPan,
                 ViewZoomY = view.ViewZoomY,
@@ -200,7 +247,8 @@ public sealed class FxpaChart : Control
                 CrosshairVisible = view.CrosshairVisible,
                 CrosshairPosition = view.CrosshairPosition,
             };
-            ChartSurface surface = HeadlessChartRenderer.Render(canvas, Bars, options);
+
+            ChartSurface surface = HeadlessChartRenderer.Render(canvas, binding.Bars, options);
 
             // The input rules act against the geometry the painter built:
             // the view state syncs from the surface after every pass.
@@ -208,13 +256,20 @@ public sealed class FxpaChart : Control
             view.DisplayLimit = surface.DrawingSpaceDisplayLimit;
         }
 
-        using var data = bitmap.Encode(SKEncodedImageFormat.Png, 100);
-        using var stream = new MemoryStream();
-        data.SaveTo(stream);
-        stream.Position = 0;
-        using var image = new Bitmap(stream);
-        context.DrawImage(image, new Rect(0, 0, width, height));
+        return bitmap;
     }
+
+    private void OnHostChanged(ChartHostBinding host)
+    {
+        if (host.Binding is not null && host.Binding.Initial)
+        {
+            _fitPending = true;
+        }
+
+        InvalidateVisual();
+    }
+
+    private int HostHeight() => (int)Math.Ceiling(Bounds.Height);
 
     private void BuildContextMenu()
     {

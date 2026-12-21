@@ -50,7 +50,7 @@ public sealed partial class AnalysisSession
         {
             if (value is not null)
             {
-                _indicatorRemoved.Remove(value);
+                _indicatorAdded.Remove(value);
             }
         }
     }

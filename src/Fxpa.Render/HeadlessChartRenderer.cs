@@ -55,6 +55,7 @@ public static class HeadlessChartRenderer
             MeasuredSampleWidth = sampleWidth,
             ShowAxisLabels = true,
             Overlays = options.Overlays,
+            Panes = options.Panes,
             ViewZoom = options.ViewZoom,
             ViewPan = options.ViewPan,
             ViewZoomY = options.ViewZoomY,

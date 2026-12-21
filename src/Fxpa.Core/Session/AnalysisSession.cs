@@ -70,6 +70,11 @@ public sealed partial class AnalysisSession
         _sourceBars.Clear();
         _sourceBars.AddRange(bars);
         _bars = IntervalBucketer.Bucket(_sourceBars, Period);
+
+        // The load is the source's initial update: the next binding fits
+        // the drawing space.
+        _initialBind = true;
+        RaiseDataUpdated(DataUpdateKind.Initial);
     }
 
     /// <summary>
@@ -81,6 +86,9 @@ public sealed partial class AnalysisSession
         Period = interval;
         _bars = IntervalBucketer.Bucket(_sourceBars, interval);
         RaisePeriodChanged(interval);
+
+        // A later update does not re-fit.
+        RaiseDataUpdated(DataUpdateKind.Later);
     }
 
     /// <summary>

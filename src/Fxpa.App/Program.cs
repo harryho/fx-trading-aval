@@ -42,7 +42,8 @@ internal static class Program
         AppConst.InitAppSettings();
 
         var session = new AnalysisSession(Symbol.GBPUSD);
-        var chart = new FxpaChart { Bars = SmokeBars(), Session = session };
+        session.LoadBars(SmokeBars());
+        var chart = new FxpaChart { Session = session };
         var window = new Window
         {
             Width = 640,

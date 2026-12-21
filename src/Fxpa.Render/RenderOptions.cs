@@ -16,6 +16,8 @@ public record RenderOptions(
 {
     public IReadOnlyList<OverlaySeries> Overlays { get; init; } = Array.Empty<OverlaySeries>();
 
+    public IReadOnlyList<PaneLayout> Panes { get; init; } = Array.Empty<PaneLayout>();
+
     public SchemePalette Palette { get; init; }
         = AppearanceSchemes.AppearanceFor(AppearanceScheme.DarkNatural).Palette;
 
