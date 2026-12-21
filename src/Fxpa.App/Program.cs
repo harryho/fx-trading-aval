@@ -43,12 +43,12 @@ internal static class Program
 
         var session = new AnalysisSession(Symbol.GBPUSD);
         session.LoadBars(SmokeBars());
-        var chart = new FxpaChart { Session = session };
+        var workspace = new WorkspaceControl { Session = session };
         var window = new Window
         {
             Width = 640,
             Height = 480,
-            Content = chart,
+            Content = workspace,
         };
         window.Show();
 

@@ -230,4 +230,41 @@ public class HeadlessChartSmokeTests
 
         Assert.Equal(Sha256(PngBytes(first)), Sha256(PngBytes(second)));
     }
+
+    [Fact]
+    public void Renders_the_workspace_with_its_price_series_and_its_indicator()
+    {
+        Fxpa.Core.AppConst.InitAppSettings();
+
+        CdlLoader.Load(Path.Combine(AppContext.BaseDirectory, "Data", "GBPUSD.cdl"), out var bars);
+        Assert.True(bars.Count > 1099, $"the fixture holds only {bars.Count} bars");
+
+        // The workspace holds a session, the session holds the price
+        // series and an indicator, and the indicator's series are drawn in
+        // their own pane.
+        var session = new Fxpa.Core.Session.AnalysisSession(Fxpa.Core.Symbol.GBPUSD);
+        session.LoadBars(bars.Skip(1000).Take(100).ToList());
+        session.AddIndicator(new Fxpa.Core.Indicators.CatalogueIndicator(
+            Fxpa.Core.Indicators.IndicatorCatalog.Get("Ema")));
+
+        Fxpa.Core.Session.SessionBinding binding = session.Bind(640);
+
+        var options = new RenderOptions
+        {
+            Width = 1024,
+            Height = 640,
+            FirstBar = 0,
+            BarCount = binding.Bars.Count,
+            Overlays = binding.Overlays,
+            Panes = binding.Panes,
+        };
+
+        using SKBitmap first = HeadlessChartRenderer.Render(binding.Bars, options);
+        using SKBitmap second = HeadlessChartRenderer.Render(binding.Bars, options);
+
+        string measurement = AssertPinnedGolden("M4-golden-workspace.png", first);
+        _output.WriteLine("M4-golden-workspace " + measurement);
+
+        Assert.Equal(Sha256(PngBytes(first)), Sha256(PngBytes(second)));
+    }
 }
