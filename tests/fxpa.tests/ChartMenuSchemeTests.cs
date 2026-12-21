@@ -164,6 +164,18 @@ public class ChartMenuSchemeTests
         Assert.NotEqual(painted, Sha256(Render(bars, palette with { AxisLabelColour = "#112233" })));
         Assert.NotEqual(painted, Sha256(Render(bars, palette with { GridColour = "#112233" })));
         Assert.NotEqual(painted, Sha256(Render(bars, palette with { SeriesFill = "#112233" })));
+
+        // The four roles above reach the pixels. The three below are carried
+        // with the palette but reach none: no title, no series label band and
+        // no selection rectangle are drawn, so a change to them moves no
+        // pixel and the suite cannot claim it does.
+        string[] painted_ = { "BackgroundFill", "AxisLabelColour", "GridColour", "SeriesFill" };
+        string[] carried = { "TitleColour", "LabelBandColour", "SelectionColour" };
+        Assert.Equal(4, painted_.Length);
+        Assert.Equal(3, carried.Length);
+        Assert.Equal(painted, Sha256(Render(bars, palette with { TitleColour = "#112233" })));
+        Assert.Equal(painted, Sha256(Render(bars, palette with { LabelBandColour = "#112233" })));
+        Assert.Equal(painted, Sha256(Render(bars, palette with { SelectionColour = "#112233" })));
     }
 
     [Fact]

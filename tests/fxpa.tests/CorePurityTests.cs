@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Runtime.Versioning;
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace fxpa.tests;
@@ -145,6 +146,58 @@ public class CorePurityTests
         }
 
         Assert.Contains(checkedProjects, p => p.EndsWith("Fxpa.App.csproj", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void The_resolved_graph_carries_one_skia_version_and_one_native_per_runtime_identifier()
+    {
+        // The declared pins are not the resolved graph. This reads the
+        // resolved assets of the app, the render layer and the test host;
+        // they exist only once the solution has been restored and built, so
+        // the build gate runs first and a missing asset fails loudly here
+        // rather than skipping.
+        string[] projects = { "src/Fxpa.App", "src/Fxpa.Render", "tests/fxpa.tests" };
+        var managedVersions = new SortedSet<string>(StringComparer.Ordinal);
+        var nativeVersions = new Dictionary<string, SortedSet<string>>(StringComparer.Ordinal);
+
+        foreach (string project in projects)
+        {
+            string path = Path.Combine(RepoRoot(), project, "obj", "project.assets.json");
+            Assert.True(File.Exists(path),
+                $"the resolved assets are missing at {path} - run the build gate before this one");
+
+            foreach (Match match in Regex.Matches(
+                         File.ReadAllText(path),
+                         "\"SkiaSharp(?<kind>\\.NativeAssets\\.[A-Za-z0-9.]+)?/(?<version>[0-9][^\"]*)\""))
+            {
+                string kind = match.Groups["kind"].Value;
+                string version = match.Groups["version"].Value;
+
+                if (kind.Length == 0)
+                {
+                    managedVersions.Add(version);
+                    continue;
+                }
+
+                string rid = kind.Substring(".NativeAssets.".Length);
+                if (!nativeVersions.TryGetValue(rid, out SortedSet<string>? versions))
+                {
+                    versions = new SortedSet<string>(StringComparer.Ordinal);
+                    nativeVersions[rid] = versions;
+                }
+
+                versions.Add(version);
+            }
+        }
+
+        Assert.NotEmpty(managedVersions);
+        Assert.Single(managedVersions);
+        Assert.NotEmpty(nativeVersions);
+        foreach (KeyValuePair<string, SortedSet<string>> pair in nativeVersions)
+        {
+            Assert.True(pair.Value.Count == 1,
+                $"the runtime identifier {pair.Key} resolves {pair.Value.Count} native library versions: {string.Join(", ", pair.Value)}");
+        }
     }
 
     private static string? SkiaSharpPin(string csprojText, string packageName)

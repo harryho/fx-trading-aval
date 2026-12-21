@@ -6,7 +6,9 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Media.Imaging;
+using Fxpa.Core;
 using Fxpa.Core.Data;
+using Fxpa.Core.Session;
 using SkiaSharp;
 
 namespace Fxpa.App;
@@ -35,7 +37,12 @@ internal static class Program
 
         builder.SetupWithoutStarting();
 
-        var chart = new FxpaChart { Bars = SmokeBars() };
+        // The application settings are filled once, at startup: the
+        // interval table the bucketer reads lives there.
+        AppConst.InitAppSettings();
+
+        var session = new AnalysisSession(Symbol.GBPUSD);
+        var chart = new FxpaChart { Bars = SmokeBars(), Session = session };
         var window = new Window
         {
             Width = 640,

@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Fxpa.Core.Charting;
 using Fxpa.Core.Data;
+using Fxpa.Core.Session;
 using Fxpa.Render;
 using SkiaSharp;
 
@@ -25,24 +26,52 @@ namespace Fxpa.App;
 /// </summary>
 public sealed class FxpaChart : Control
 {
-    private readonly ChartContextMenu _menu;
+    private ChartContextMenu? _menu;
     private bool _dragging;
     private Point _dragLast;
+    private AnalysisSession? _session;
 
     public FxpaChart()
     {
-        _menu = new ChartContextMenu(View);
         BuildContextMenu();
         DoubleTapped += (_, _) =>
         {
-            View.ToggleCrosshair();
+            ChartViewState? view = View;
+            if (view is null)
+            {
+                return;
+            }
+
+            view.ToggleCrosshair();
             InvalidateVisual();
         };
     }
 
-    public ChartViewState View { get; } = new();
+    /// <summary>
+    /// The session this control draws. The chart state belongs to the
+    /// session, so the control reads and writes the bound session's state
+    /// and keeps no copy of its own.
+    /// </summary>
+    public AnalysisSession? Session
+    {
+        get => _session;
+        set
+        {
+            if (ReferenceEquals(_session, value))
+            {
+                return;
+            }
+
+            _session = value;
+            _menu = value is null ? null : new ChartContextMenu(value.View);
+            BuildContextMenu();
+            InvalidateVisual();
+        }
+    }
 
     public IReadOnlyList<Bar>? Bars { get; set; }
+
+    private ChartViewState? View => _session?.View;
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
@@ -58,22 +87,28 @@ public sealed class FxpaChart : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
+        ChartViewState? view = View;
+        if (view is null)
+        {
+            return;
+        }
+
         Point position = e.GetPosition(this);
         if (_dragging)
         {
             Vector delta = position - _dragLast;
-            bool applyLimit = View.LimitedView
+            bool applyLimit = view.LimitedView
                               && !e.KeyModifiers.HasFlag(KeyModifiers.Control);
-            View.Pan(ToPt(delta), applyLimit);
+            view.Pan(ToPt(delta), applyLimit);
             _dragLast = position;
             InvalidateVisual();
         }
-        else if (View.CrosshairVisible && InsidePlotArea(position))
+        else if (view.CrosshairVisible && InsidePlotArea(position))
         {
             // The crosshair follows the pointer: the core's inverse rule
             // turns the pointer's pixel into the drawing point the painter
             // draws at.
-            View.CrosshairPosition = View.DrawingPointAt(ToPt(position));
+            view.CrosshairPosition = view.DrawingPointAt(ToPt(position));
             InvalidateVisual();
         }
     }
@@ -87,6 +122,11 @@ public sealed class FxpaChart : Control
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
+        ChartViewState? view = View;
+        if (view is null)
+        {
+            return;
+        }
 
         Point position = e.GetPosition(this);
         var modifiers = new GestureModifiers(
@@ -94,7 +134,7 @@ public sealed class FxpaChart : Control
             e.KeyModifiers.HasFlag(KeyModifiers.Shift));
 
         WheelDecision decision = WheelDispatch.Decide(
-            View,
+            view,
             (float)e.Delta.Y,
             modifiers,
             ToPt(position));
@@ -107,17 +147,17 @@ public sealed class FxpaChart : Control
         switch (decision.Action)
         {
             case WheelAction.Pan:
-                View.Pan(decision.PanVector, applySpaceLimit: true);
+                view.Pan(decision.PanVector, applySpaceLimit: true);
                 break;
             case WheelAction.ZoomHorizontal:
-                View.Zoom(decision.Anchor, decision.Scale);
+                view.Zoom(decision.Anchor, decision.Scale);
                 break;
             case WheelAction.ZoomVertical:
-                View.ZoomVertical(decision.Anchor, decision.Scale);
+                view.ZoomVertical(decision.Anchor, decision.Scale);
                 break;
             case WheelAction.ZoomBoth:
-                View.Zoom(decision.Anchor, decision.Scale);
-                View.ZoomVertical(decision.Anchor, decision.Scale);
+                view.Zoom(decision.Anchor, decision.Scale);
+                view.ZoomVertical(decision.Anchor, decision.Scale);
                 break;
         }
 
@@ -127,7 +167,8 @@ public sealed class FxpaChart : Control
     public override void Render(DrawingContext context)
     {
         base.Render(context);
-        if (Bars is null || Bars.Count == 0)
+        ChartViewState? view = View;
+        if (view is null || Bars is null || Bars.Count == 0)
         {
             return;
         }
@@ -148,23 +189,23 @@ public sealed class FxpaChart : Control
                 Height = height,
                 FirstBar = 0,
                 BarCount = Bars.Count,
-                BarWidth = View.Appearance.ItemWidth,
-                ItemMargin = View.Appearance.ItemMargin,
-                FontSize = View.Appearance.AxisLabelFontSize,
-                Palette = View.Appearance.Palette,
-                ViewZoom = View.ViewZoom,
-                ViewPan = View.ViewPan,
-                ViewZoomY = View.ViewZoomY,
-                ViewPanY = View.ViewPanY,
-                CrosshairVisible = View.CrosshairVisible,
-                CrosshairPosition = View.CrosshairPosition,
+                BarWidth = view.Appearance.ItemWidth,
+                ItemMargin = view.Appearance.ItemMargin,
+                FontSize = view.Appearance.AxisLabelFontSize,
+                Palette = view.Appearance.Palette,
+                ViewZoom = view.ViewZoom,
+                ViewPan = view.ViewPan,
+                ViewZoomY = view.ViewZoomY,
+                ViewPanY = view.ViewPanY,
+                CrosshairVisible = view.CrosshairVisible,
+                CrosshairPosition = view.CrosshairPosition,
             };
             ChartSurface surface = HeadlessChartRenderer.Render(canvas, Bars, options);
 
             // The input rules act against the geometry the painter built:
             // the view state syncs from the surface after every pass.
-            View.PlotArea = surface.Panes[0].PlotArea;
-            View.DisplayLimit = surface.DrawingSpaceDisplayLimit;
+            view.PlotArea = surface.Panes[0].PlotArea;
+            view.DisplayLimit = surface.DrawingSpaceDisplayLimit;
         }
 
         using var data = bitmap.Encode(SKEncodedImageFormat.Png, 100);
@@ -180,18 +221,25 @@ public sealed class FxpaChart : Control
         var contextMenu = new ContextMenu();
         contextMenu.Opening += (_, _) => SyncCrossHairCheck(contextMenu);
 
-        foreach (string item in _menu.Items())
+        ChartContextMenu? menu = _menu;
+        if (menu is null)
+        {
+            ContextMenu = contextMenu;
+            return;
+        }
+
+        foreach (string item in menu.Items())
         {
             if (item == ChartContextMenu.SchemeItem)
             {
                 var schemeMenu = new MenuItem { Header = item };
-                foreach (string scheme in _menu.SchemeItems())
+                foreach (string scheme in menu.SchemeItems())
                 {
                     string captured = scheme;
                     var schemeItem = new MenuItem { Header = scheme };
                     schemeItem.Click += (_, _) =>
                     {
-                        _menu.ActivateScheme(captured);
+                        menu.ActivateScheme(captured);
                         InvalidateVisual();
                     };
                     schemeMenu.Items.Add(schemeItem);
@@ -202,10 +250,10 @@ public sealed class FxpaChart : Control
             else
             {
                 string captured = item;
-                var menuItem = new MenuItem { Header = item };
+                var menuItem = new MenuItem { Header = captured };
                 menuItem.Click += (_, _) =>
                 {
-                    _menu.Activate(captured);
+                    menu.Activate(captured);
                     InvalidateVisual();
                 };
                 contextMenu.Items.Add(menuItem);
@@ -217,12 +265,13 @@ public sealed class FxpaChart : Control
 
     private void SyncCrossHairCheck(ContextMenu contextMenu)
     {
+        bool checked_ = _menu?.CrossHairChecked == true;
         foreach (object? child in contextMenu.Items)
         {
             if (child is MenuItem menuItem
                 && menuItem.Header as string == ChartContextMenu.CrossHairItem)
             {
-                menuItem.IsChecked = _menu.CrossHairChecked;
+                menuItem.IsChecked = checked_;
             }
         }
     }
@@ -233,7 +282,13 @@ public sealed class FxpaChart : Control
 
     private bool InsidePlotArea(Point position)
     {
-        PixelRect plot = View.PlotArea;
+        ChartViewState? view = View;
+        if (view is null)
+        {
+            return false;
+        }
+
+        PixelRect plot = view.PlotArea;
         return position.X >= plot.X && position.X < plot.X + plot.Width
                && position.Y >= plot.Y && position.Y < plot.Y + plot.Height;
     }
