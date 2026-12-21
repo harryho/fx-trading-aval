@@ -257,6 +257,41 @@ public class CorePurityTests
         }
     }
 
+    [Fact]
+    public void The_session_model_and_its_rules_live_in_the_core()
+    {
+        // The session model, the rules over it and the property surface
+        // are in the core; the Avalonia surfaces are adapters that call
+        // them.
+        Type session = typeof(Fxpa.Core.Session.AnalysisSession);
+        string[] rules =
+        {
+            nameof(Fxpa.Core.Session.AnalysisSession.Bind),
+            nameof(Fxpa.Core.Session.AnalysisSession.ApplyFit),
+            nameof(Fxpa.Core.Session.AnalysisSession.AddIndicator),
+            nameof(Fxpa.Core.Session.AnalysisSession.RemoveIndicator),
+            nameof(Fxpa.Core.Session.AnalysisSession.SetPeriod),
+            nameof(Fxpa.Core.Session.AnalysisSession.Snapshot),
+        };
+
+        foreach (string rule in rules)
+        {
+            Assert.NotNull(session.GetMethod(rule));
+        }
+
+        // The app owns no session arithmetic: it calls the core's rules.
+        foreach (string file in Directory.EnumerateFiles(
+                     Path.Combine(RepoRoot(), "src", "Fxpa.App"), "*.cs", SearchOption.AllDirectories))
+        {
+            string text = File.ReadAllText(file);
+            Assert.True(
+                !text.Contains("IntervalBucketer", StringComparison.Ordinal)
+                && !text.Contains("IndicatorProperties", StringComparison.Ordinal)
+                && !text.Contains("CatalogSignatures", StringComparison.Ordinal),
+                $"{file} reaches into a session rule - the core owns the one home");
+        }
+    }
+
     private static bool IsReflectionApi(string declaringType, string memberName)
     {
         // An attribute constructor reference is a compile-time metadata
