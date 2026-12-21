@@ -20,6 +20,12 @@ public sealed record OverlaySeries(
 /// <summary>One overlay series as its pane draws it: its lines and its colour.</summary>
 public sealed record OverlaySeriesSurface(string Name, string Colour, IReadOnlyList<LineSegment> Lines);
 
+/// <summary>
+/// One pane of the drawing space: the key its series group under, the
+/// name it is drawn with, its height and the mode its right-drag uses.
+/// </summary>
+public sealed record PaneLayout(string Key, string Name, int Height, PaneRightDragMode RightDragMode);
+
 /// <summary>Everything one pane draws.</summary>
 public sealed record PaneSurface(
     string Name,
@@ -93,6 +99,12 @@ public sealed record ChartSurfaceRequest
     public bool ShowSeriesLabels { get; init; }
 
     public IReadOnlyList<OverlaySeries> Overlays { get; init; } = Array.Empty<OverlaySeries>();
+
+    /// <summary>
+    /// The panes the chart draws below the price pane, in order. A chart
+    /// with no layout of its own gives every overlay a pane of its own.
+    /// </summary>
+    public IReadOnlyList<PaneLayout> Panes { get; init; } = Array.Empty<PaneLayout>();
 }
 
 /// <summary>
@@ -149,7 +161,7 @@ public sealed class ChartSurfaceBuilder
         int leftMargin = _chart.SharedLeftMargin;
         int topMargin = AxisLayout.TopMarginFor(request.ShowSeriesLabels);
         int bottomMargin = AxisLayout.BottomMarginFor(request.ShowAxisLabels);
-        int paneHeight = request.PixelHeight - request.SubPaneHeight * subPaneCount;
+        int paneHeight = request.PixelHeight - TotalSubPaneHeight(request, subPaneCount);
 
         var plotArea = new PixelRect(
             leftMargin,
@@ -233,12 +245,14 @@ public sealed class ChartSurfaceBuilder
 
     private PaneSurface BuildOverlayPane(
         ChartSurfaceRequest request,
-        string paneName,
+        string paneKey,
         IReadOnlyList<OverlaySeries> series,
         int groupCount,
         int groupIndex)
     {
-        if (request.SubPaneHeight <= 0)
+        PaneLayout layout = FindLayout(request, paneKey);
+
+        if (layout.Height <= 0)
         {
             throw new ArgumentException(
                 "an overlay needs a sub pane height - it is what gives the overlay its own vertical scale",
@@ -246,7 +260,8 @@ public sealed class ChartSurfaceBuilder
         }
 
         ChartPaneModel main = _chart.MainPane;
-        ChartPaneModel pane = _chart.AddSubPane(paneName);
+        ChartPaneModel pane = _chart.AddSubPane(layout.Name);
+        pane.RightDragMode = layout.RightDragMode;
 
         // The left margin is the measured width of the fixed sample string
         // plus five.
@@ -275,13 +290,13 @@ public sealed class ChartSurfaceBuilder
 
         // The panes stack from the bottom up: the first pane created is the
         // lowest one, as the source's own docking puts it.
-        int paneTop = request.PixelHeight - request.SubPaneHeight * (groupCount - groupIndex);
+        int paneTop = request.PixelHeight - layout.Height * (groupCount - groupIndex);
 
         var plotArea = new PixelRect(
             leftMargin,
             paneTop + topMargin,
             request.PixelWidth - leftMargin,
-            request.SubPaneHeight - topMargin - bottomMargin);
+            layout.Height - topMargin - bottomMargin);
 
         float yScale = plotArea.Height / (yMax - yMin);
 
@@ -340,6 +355,44 @@ public sealed class ChartSurfaceBuilder
         {
             OverlaySeries = surfaces,
         };
+    }
+
+    /// <summary>
+    /// The layout of the pane the overlays group under. A chart with no
+    /// layout of its own gives every overlay a pane of its own, named for
+    /// it, as the source's picker does when the trader chooses "New
+    /// Chart Area".
+    /// </summary>
+    private static PaneLayout FindLayout(ChartSurfaceRequest request, string paneKey)
+    {
+        foreach (PaneLayout layout in request.Panes)
+        {
+            if (layout.Key == paneKey)
+            {
+                return layout;
+            }
+        }
+
+        return new PaneLayout(paneKey, paneKey, request.SubPaneHeight, PaneRightDragMode.None);
+    }
+
+    /// <summary>
+    /// The height the panes below the price pane take.
+    /// </summary>
+    private static int TotalSubPaneHeight(ChartSurfaceRequest request, int subPaneCount)
+    {
+        if (request.Panes.Count == 0)
+        {
+            return request.SubPaneHeight * subPaneCount;
+        }
+
+        int total = 0;
+        foreach (PaneLayout layout in request.Panes)
+        {
+            total += layout.Height;
+        }
+
+        return total;
     }
 
     /// <summary>

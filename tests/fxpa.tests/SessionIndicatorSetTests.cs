@@ -86,18 +86,20 @@ public class SessionIndicatorSetTests
     }
 
     [Fact]
-    public void The_removal_leaves_no_series_behind()
+    public void The_removal_leaves_no_series_and_no_pane()
     {
         AnalysisSession session = Session();
 
         SessionIndicator indicator = session.AddIndicator(new EMA());
         Assert.Single(session.Indicators);
         Assert.Single(session.Series);
+        Assert.Single(session.Panes);
         Assert.Single(indicator.Outputs);
 
         Assert.True(session.RemoveIndicator(indicator));
 
         Assert.Empty(session.Indicators);
         Assert.Empty(session.Series);
+        Assert.Empty(session.Panes);
     }
 }

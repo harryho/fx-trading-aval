@@ -4,6 +4,18 @@ using System.Collections.Generic;
 namespace Fxpa.Core.Charting;
 
 /// <summary>
+/// What a right-drag does in a pane. The source sets a newly created
+/// slave pane's right-drag to horizontal zoom; the selection rectangle
+/// and its drag-zoom stay out of the rewrite, so only the mode is
+/// carried.
+/// </summary>
+public enum PaneRightDragMode
+{
+    None,
+    HorizontalZoom,
+}
+
+/// <summary>
 /// One pane of a chart: its own vertical scale, the horizontal scale it
 /// shares with the main pane, the item pitch it draws its bars with and
 /// the left margin it proposes.
@@ -27,6 +39,12 @@ public sealed class ChartPaneModel
     public float ItemMargin { get; set; } = 2f;
 
     public int LeftMargin { get; set; }
+
+    /// <summary>
+    /// What the pane's right-drag does. The source sets a slave pane's to
+    /// horizontal zoom when the pane is created.
+    /// </summary>
+    public PaneRightDragMode RightDragMode { get; set; } = PaneRightDragMode.None;
 
     /// <summary>
     /// Copies the main pane's horizontal scale and translation. The pane's

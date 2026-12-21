@@ -77,20 +77,34 @@ public sealed partial class AnalysisSession
     /// <summary>
     /// Adds an indicator to the session. The indicator is computed first,
     /// so a failed computation never leaves a half-added indicator behind.
+    /// An indicator added without a chosen pane is given a pane of its
+    /// own; one added to a chosen pane joins that pane.
     /// </summary>
-    public SessionIndicator AddIndicator(Indicator indicator)
+    public SessionIndicator AddIndicator(Indicator indicator, string? paneName = null)
     {
         indicator.Initialize(new SessionDataProvider(this));
         indicator.Calculate();
 
         var sessionIndicator = new SessionIndicator(this, indicator);
         _indicators.Add(sessionIndicator);
+
+        SessionPane? pane = FindPane(paneName);
+        if (pane is null)
+        {
+            AddPane(sessionIndicator);
+        }
+        else
+        {
+            pane.Add(sessionIndicator);
+        }
+
         RaiseIndicatorAdded(sessionIndicator);
         return sessionIndicator;
     }
 
     /// <summary>
     /// Removes an indicator from the session and announces the removal.
+    /// The pane goes away with the last series that leaves it.
     /// </summary>
     public bool RemoveIndicator(SessionIndicator indicator)
     {
@@ -99,6 +113,7 @@ public sealed partial class AnalysisSession
             return false;
         }
 
+        RemoveFromPanes(indicator);
         RaiseIndicatorRemoved(indicator);
         return true;
     }
