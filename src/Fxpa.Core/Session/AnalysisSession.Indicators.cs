@@ -83,7 +83,18 @@ public sealed partial class AnalysisSession
     public SessionIndicator AddIndicator(Indicator indicator, string? paneName = null)
     {
         indicator.Initialize(new SessionDataProvider(this));
-        indicator.Calculate();
+
+        try
+        {
+            indicator.Calculate();
+        }
+        catch (Exception failure)
+        {
+            // The failure is the workspace's last failure, and it stays
+            // until another one replaces it.
+            RecordFailure("indicator computation", failure.Message);
+            throw;
+        }
 
         var sessionIndicator = new SessionIndicator(this, indicator);
         _indicators.Add(sessionIndicator);
