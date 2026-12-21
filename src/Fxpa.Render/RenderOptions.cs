@@ -18,6 +18,8 @@ public record RenderOptions(
 
     public IReadOnlyList<PaneLayout> Panes { get; init; } = Array.Empty<PaneLayout>();
 
+    public FillForms Fills { get; init; } = new FillForms(FillForm.Flat, FillForm.Flat);
+
     public SchemePalette Palette { get; init; }
         = AppearanceSchemes.AppearanceFor(AppearanceScheme.DarkNatural).Palette;
 

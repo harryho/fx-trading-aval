@@ -38,7 +38,25 @@ public static class HeadlessChartRenderer
     public static ChartSurface Render(SKCanvas canvas, IReadOnlyList<Bar> bars, RenderOptions options)
     {
         SchemePalette palette = options.Palette;
-        canvas.Clear(Colour(palette.SeriesFill));
+
+        // The series fill is the area around the plot area. It is a
+        // gradient where the scheme carries one.
+        if (options.Fills.Series == FillForm.VerticalGradient)
+        {
+            using SKShader seriesShader = SKShader.CreateLinearGradient(
+                new SKPoint(0f, 0f),
+                new SKPoint(0f, options.Height),
+                new[] { Colour(palette.SeriesFill), SecondStop(Colour(palette.SeriesFill)) },
+                null,
+                SKShaderTileMode.Clamp);
+
+            using var seriesPaint = new SKPaint { Shader = seriesShader, IsAntialias = false, Style = SKPaintStyle.Fill };
+            canvas.DrawRect(new SKRect(0f, 0f, options.Width, options.Height), seriesPaint);
+        }
+        else
+        {
+            canvas.Clear(Colour(palette.SeriesFill));
+        }
 
         using var font = new SKFont(SKTypeface.Default, options.FontSize);
         int sampleWidth = (int)Math.Ceiling(font.MeasureText(AxisLayout.SampleString));
@@ -80,6 +98,21 @@ public static class HeadlessChartRenderer
             IsAntialias = false,
             Style = SKPaintStyle.Fill,
         };
+
+        using SKShader? backgroundShader = options.Fills.Background == FillForm.VerticalGradient
+            ? SKShader.CreateLinearGradient(
+                new SKPoint(0f, plot.Y),
+                new SKPoint(0f, plot.Bottom),
+                new[] { Colour(palette.BackgroundFill), SecondStop(Colour(palette.BackgroundFill)) },
+                null,
+                SKShaderTileMode.Clamp)
+            : null;
+
+        if (backgroundShader is not null)
+        {
+            backgroundPaint.Shader = backgroundShader;
+        }
+
         canvas.DrawRect(new SKRect(plot.X, plot.Y, plot.Right, plot.Bottom), backgroundPaint);
 
         using var gridPaint = new SKPaint
@@ -250,6 +283,16 @@ public static class HeadlessChartRenderer
         canvas.DrawLine(pane.PlotArea.X, pixel.Y, pane.PlotArea.Right, pixel.Y, crosshairPaint);
         canvas.DrawLine(pixel.X, pane.PlotArea.Y, pixel.X, pane.PlotArea.Bottom, crosshairPaint);
     }
+
+    /// <summary>
+    /// The gradient's second stop: the role's own colour at seventy per
+    /// cent, rounded. The form is the source's; the stops are the
+    /// rewrite's own.
+    /// </summary>
+    private static SKColor SecondStop(SKColor colour) => new(
+        (byte)Math.Round(colour.Red * 0.70d),
+        (byte)Math.Round(colour.Green * 0.70d),
+        (byte)Math.Round(colour.Blue * 0.70d));
 
     /// <summary>
     /// The colour a palette role carries. The roles are the source's; the

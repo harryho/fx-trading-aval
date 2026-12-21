@@ -21,6 +21,22 @@ public enum AppearanceScheme
 }
 
 /// <summary>
+/// How a fill role is painted: one flat colour, or a two-colour vertical
+/// gradient. The form is the source's; the stops are the rewrite's own.
+/// </summary>
+public enum FillForm
+{
+    Flat,
+    VerticalGradient,
+}
+
+/// <summary>
+/// The fill roles that reach the pixels, and the form each carries under
+/// a scheme. The other five palette roles carry no form.
+/// </summary>
+public sealed record FillForms(FillForm Background, FillForm Series);
+
+/// <summary>
 /// What a scheme fixes: the item pitch, the label margins, the three font
 /// sizes, which grid is visible, and the palette's seven roles. The colour
 /// values are the rewrite's own; the roles and the numbers are the
@@ -36,7 +52,14 @@ public sealed record SchemeAppearance(
     int TitleFontSize,
     bool ShowActualSpaceGrid,
     bool ShowDrawingSpaceGrid,
-    SchemePalette Palette);
+    SchemePalette Palette)
+{
+    /// <summary>
+    /// The fill roles that reach the pixels, and the form each carries
+    /// under this scheme.
+    /// </summary>
+    public FillForms Fills { get; init; } = new FillForms(FillForm.Flat, FillForm.Flat);
+}
 
 /// <summary>
 /// The palette's roles: the pane's background, the axis labels, the grid,
@@ -94,6 +117,26 @@ public static class AppearanceSchemes
             TitleFontSize: 10,
             ShowActualSpaceGrid: false,
             ShowDrawingSpaceGrid: true,
-            Palette: palette);
+            Palette: palette)
+        {
+            Fills = FillsFor(scheme),
+        };
     }
+
+    /// <summary>
+    /// The fill form each role carries under a scheme. The pattern is the
+    /// source's: its background area is a gradient in the five schemes
+    /// that paint one, its series fill is a gradient in the two that paint
+    /// one there, and the scheme the app opens with keeps painting flat
+    /// because its own gradient is degenerate.
+    /// </summary>
+    private static FillForms FillsFor(AppearanceScheme scheme) => scheme switch
+    {
+        AppearanceScheme.Dark => new FillForms(FillForm.VerticalGradient, FillForm.Flat),
+        AppearanceScheme.Light => new FillForms(FillForm.VerticalGradient, FillForm.Flat),
+        AppearanceScheme.LightNatural => new FillForms(FillForm.VerticalGradient, FillForm.VerticalGradient),
+        AppearanceScheme.Alfonsina => new FillForms(FillForm.VerticalGradient, FillForm.VerticalGradient),
+        AppearanceScheme.Ground => new FillForms(FillForm.VerticalGradient, FillForm.Flat),
+        _ => new FillForms(FillForm.Flat, FillForm.Flat),
+    };
 }
