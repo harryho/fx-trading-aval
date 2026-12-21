@@ -1,16 +1,24 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Fxpa.Core.Data;
 
 namespace Fxpa.Core.Charting;
 
 /// <summary>
 /// A plain-value series bound to a pane for drawing: the values a computed
-/// result set produced, in that result set's own order. The values are
-/// missing up to the set's warm-up index, exactly as the core's result
-/// sets hold them.
+/// result set produced, in that result set's own order. The pane the
+/// series belongs to is named apart from the series itself, so one
+/// indicator's result sets can share the one pane the indicator was given.
 /// </summary>
-public sealed record OverlaySeries(string Name, double[] Values);
+public sealed record OverlaySeries(
+    string Name,
+    double[] Values,
+    string? PaneName = null,
+    string? Colour = null);
+
+/// <summary>One overlay series as its pane draws it: its lines and its colour.</summary>
+public sealed record OverlaySeriesSurface(string Name, string Colour, IReadOnlyList<LineSegment> Lines);
 
 /// <summary>Everything one pane draws.</summary>
 public sealed record PaneSurface(
@@ -23,7 +31,14 @@ public sealed record PaneSurface(
     IReadOnlyList<LineSegment> OverlayLines,
     IReadOnlyList<GridLine> GridLines,
     IReadOnlyList<XAxisTick> XTicks,
-    IReadOnlyList<YAxisLabel> YLabels);
+    IReadOnlyList<YAxisLabel> YLabels)
+{
+    /// <summary>
+    /// The overlay series this pane draws, each with the colour it is
+    /// drawn in. The flat overlay-lines list holds the same series' lines.
+    /// </summary>
+    public IReadOnlyList<OverlaySeriesSurface> OverlaySeries { get; init; } = Array.Empty<OverlaySeriesSurface>();
+}
 
 /// <summary>What a chart draws: its panes and the price pane's drawing-space display limit.</summary>
 public sealed record ChartSurface(IReadOnlyList<PaneSurface> Panes, RectF DrawingSpaceDisplayLimit);
@@ -96,18 +111,25 @@ public sealed class ChartSurfaceBuilder
 
     public ChartSurface Build(ChartSurfaceRequest request)
     {
-        var panes = new List<PaneSurface>();
-        panes.Add(BuildPricePane(request));
+        // The overlays are grouped by the pane they belong to: one
+        // indicator's result sets share the one pane the indicator was
+        // given, and the panes stack from the bottom up.
+        var groups = request.Overlays
+            .GroupBy(overlay => overlay.PaneName ?? overlay.Name)
+            .ToList();
 
-        foreach (OverlaySeries overlay in request.Overlays)
+        var panes = new List<PaneSurface>();
+        panes.Add(BuildPricePane(request, groups.Count));
+
+        for (int i = 0; i < groups.Count; i++)
         {
-            panes.Add(BuildOverlayPane(request, overlay));
+            panes.Add(BuildOverlayPane(request, groups[i].Key, groups[i].ToList(), groups.Count, i));
         }
 
         return new ChartSurface(panes, _displayLimit);
     }
 
-    private PaneSurface BuildPricePane(ChartSurfaceRequest request)
+    private PaneSurface BuildPricePane(ChartSurfaceRequest request, int subPaneCount)
     {
         ChartPaneModel pane = _chart.MainPane;
         List<Bar> slice = Slice(request);
@@ -127,7 +149,7 @@ public sealed class ChartSurfaceBuilder
         int leftMargin = _chart.SharedLeftMargin;
         int topMargin = AxisLayout.TopMarginFor(request.ShowSeriesLabels);
         int bottomMargin = AxisLayout.BottomMarginFor(request.ShowAxisLabels);
-        int paneHeight = request.PixelHeight - request.SubPaneHeight;
+        int paneHeight = request.PixelHeight - request.SubPaneHeight * subPaneCount;
 
         var plotArea = new PixelRect(
             leftMargin,
@@ -209,7 +231,12 @@ public sealed class ChartSurfaceBuilder
                 limit, labelSpacing, leftMargin, request.MeasuredSampleWidth, transform, plotArea));
     }
 
-    private PaneSurface BuildOverlayPane(ChartSurfaceRequest request, OverlaySeries overlay)
+    private PaneSurface BuildOverlayPane(
+        ChartSurfaceRequest request,
+        string paneName,
+        IReadOnlyList<OverlaySeries> series,
+        int groupCount,
+        int groupIndex)
     {
         if (request.SubPaneHeight <= 0)
         {
@@ -219,28 +246,36 @@ public sealed class ChartSurfaceBuilder
         }
 
         ChartPaneModel main = _chart.MainPane;
-        ChartPaneModel pane = _chart.AddSubPane(overlay.Name);
+        ChartPaneModel pane = _chart.AddSubPane(paneName);
 
         // The left margin is the measured width of the fixed sample string
         // plus five.
         pane.LeftMargin = AxisLayout.ComputeLeftMargin(request.MeasuredSampleWidth);
 
-        float[] values = new float[overlay.Values.Length];
-        for (int i = 0; i < overlay.Values.Length; i++)
-        {
-            values[i] = (float)overlay.Values[i];
-        }
-
         float yMin = float.MaxValue;
         float yMax = float.MinValue;
-        var series = new ValueSeries(overlay.Name, values);
-        ChartScale.GetSingleSeriesMinMax(series, null, null, ref yMin, ref yMax);
+        var floatValues = new List<float[]>(series.Count);
+        foreach (OverlaySeries overlay in series)
+        {
+            float[] values = new float[overlay.Values.Length];
+            for (int i = 0; i < overlay.Values.Length; i++)
+            {
+                values[i] = (float)overlay.Values[i];
+            }
+
+            floatValues.Add(values);
+            ChartScale.GetSingleSeriesMinMax(
+                new ValueSeries(overlay.Name, values), null, null, ref yMin, ref yMax);
+        }
 
         float pitch = pane.ItemWidth + pane.ItemMargin;
         int leftMargin = _chart.SharedLeftMargin;
         int topMargin = AxisLayout.TopMarginFor(request.ShowSeriesLabels);
         int bottomMargin = AxisLayout.BottomMarginFor(request.ShowAxisLabels);
-        int paneTop = request.PixelHeight - request.SubPaneHeight;
+
+        // The panes stack from the bottom up: the first pane created is the
+        // lowest one, as the source's own docking puts it.
+        int paneTop = request.PixelHeight - request.SubPaneHeight * (groupCount - groupIndex);
 
         var plotArea = new PixelRect(
             leftMargin,
@@ -269,9 +304,23 @@ public sealed class ChartSurfaceBuilder
         // translation; its own vertical scale stays its own.
         pane.SynchronizeXAxisWith(main);
 
-        var limit = new RectF(0f, yMin, values.Length * pitch, yMax - yMin);
+        var limit = new RectF(0f, yMin, floatValues[0].Length * pitch, yMax - yMin);
         RectF clip = ClipRectangle(transform, plotArea, pitch);
         float labelSpacing = PriceLadder.ComputeLabelSpacing(limit.Height);
+
+        var surfaces = new List<OverlaySeriesSurface>(series.Count);
+        var allLines = new List<LineSegment>();
+        for (int i = 0; i < series.Count; i++)
+        {
+            IReadOnlyList<LineSegment> lines = SeriesPrimitives.BuildLine(
+                floatValues[i], clip, 0f, 1, pane.ItemWidth, pane.ItemMargin);
+
+            // The colour is the one the session's result set carries; the
+            // identity-derived one is the default when it carries none.
+            string colour = series[i].Colour ?? OverlayColours.For(series[i].Name);
+            surfaces.Add(new OverlaySeriesSurface(series[i].Name, colour, lines));
+            allLines.AddRange(lines);
+        }
 
         return new PaneSurface(
             pane.Name,
@@ -280,14 +329,17 @@ public sealed class ChartSurfaceBuilder
             transform,
             Array.Empty<CandleShape>(),
             Array.Empty<VolumeMark>(),
-            SeriesPrimitives.BuildLine(values, clip, 0f, 1, pane.ItemWidth, pane.ItemMargin),
+            allLines,
             AxisLayout.BuildGridLines(
                 limit, clip, AxisLayout.GridVerticalSpacingInItems, pitch, labelSpacing),
             AxisLayout.BuildXAxisTicks(
                 limit, pitch, AxisLayout.XAxisLabelSpacingInItems, null, transform, plotArea,
                 request.OriginIndex),
             AxisLayout.BuildYAxisLabels(
-                limit, labelSpacing, leftMargin, request.MeasuredSampleWidth, transform, plotArea));
+                limit, labelSpacing, leftMargin, request.MeasuredSampleWidth, transform, plotArea))
+        {
+            OverlaySeries = surfaces,
+        };
     }
 
     /// <summary>

@@ -22,24 +22,10 @@ public static class HeadlessChartRenderer
     private static readonly SKColor Volume = new(0xDC, 0xDC, 0xDC);
 
     /// <summary>
-    /// The colour an overlay series is drawn in. It is derived from the
-    /// series' own name, so no number of result sets can collide two of
-    /// them the way an index-derived palette wraps.
+    /// The colour an overlay series is drawn in. The derivation lives in
+    /// the core, so the core's session and this painter agree on it.
     /// </summary>
-    public static SKColor OverlayColour(string overlayName)
-    {
-        ulong hash = 14695981039346656037ul;
-        foreach (char c in overlayName)
-        {
-            hash ^= c;
-            hash *= 1099511628211ul;
-        }
-
-        byte red = (byte)(32 + (hash & 0x7F));
-        byte green = (byte)(32 + ((hash >> 7) & 0x7F));
-        byte blue = (byte)(32 + ((hash >> 14) & 0x7F));
-        return new SKColor(red, green, blue);
-    }
+    public static SKColor OverlayColour(string overlayName) => Colour(OverlayColours.For(overlayName));
 
     public static SKBitmap Render(IReadOnlyList<Bar> bars, RenderOptions options)
     {
@@ -227,20 +213,22 @@ public static class HeadlessChartRenderer
             return;
         }
 
-        SKColor colour = OverlayColour(pane.Name);
-        using var overlayPaint = new SKPaint { Color = colour, StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
-
         canvas.Save();
         canvas.ClipRect(
             new SKRect(pane.PlotArea.X, pane.PlotArea.Y, pane.PlotArea.Right, pane.PlotArea.Bottom),
             SKClipOperation.Intersect,
             false);
 
-        foreach (LineSegment segment in pane.OverlayLines)
+        foreach (OverlaySeriesSurface series in pane.OverlaySeries)
         {
-            Pt from = DrawingSpace.ToPixels(pane.Transform, new Pt(segment.X1, segment.Y1));
-            Pt to = DrawingSpace.ToPixels(pane.Transform, new Pt(segment.X2, segment.Y2));
-            canvas.DrawLine(from.X, from.Y, to.X, to.Y, overlayPaint);
+            using var overlayPaint = new SKPaint { Color = Colour(series.Colour), StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
+
+            foreach (LineSegment segment in series.Lines)
+            {
+                Pt from = DrawingSpace.ToPixels(pane.Transform, new Pt(segment.X1, segment.Y1));
+                Pt to = DrawingSpace.ToPixels(pane.Transform, new Pt(segment.X2, segment.Y2));
+                canvas.DrawLine(from.X, from.Y, to.X, to.Y, overlayPaint);
+            }
         }
 
         canvas.Restore();

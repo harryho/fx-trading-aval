@@ -1,0 +1,156 @@
+using System.Collections.Generic;
+using Fxpa.Core.Charting;
+using Fxpa.Core.Indicators;
+
+namespace Fxpa.Core.Session;
+
+/// <summary>
+/// One result set of an indicator on a session: the values it produced,
+/// the identity the overlay is drawn under and the colour it is drawn in.
+/// </summary>
+public sealed class IndicatorOutput
+{
+    public IndicatorOutput(string name, string identity, double[] values, string colour)
+    {
+        Name = name;
+        Identity = identity;
+        Values = values;
+        Colour = colour;
+    }
+
+    public string Name { get; }
+
+    /// <summary>The identity the overlay's colour is derived from.</summary>
+    public string Identity { get; }
+
+    public double[] Values { get; set; }
+
+    public string Colour { get; set; }
+}
+
+/// <summary>
+/// One indicator on a session: the indicator that computes, the result
+/// sets it produced, the colour each result set is drawn in and the
+/// properties the property surface edits.
+/// </summary>
+public sealed class SessionIndicator
+{
+    private readonly AnalysisSession _session;
+    private readonly List<IndicatorOutput> _outputs = new();
+    private readonly List<IndicatorProperty> _properties = new();
+
+    public SessionIndicator(AnalysisSession session, Indicator indicator)
+    {
+        _session = session;
+        Indicator = indicator;
+        Name = indicator.Name;
+
+        RefreshOutputs();
+        BuildProperties();
+    }
+
+    public Indicator Indicator { get; }
+
+    public string Name { get; }
+
+    public IReadOnlyList<IndicatorOutput> Outputs => _outputs;
+
+    public IReadOnlyList<IndicatorProperty> Properties => _properties;
+
+    /// <summary>
+    /// Recomputes the indicator and republishes its values. The colours
+    /// are the trader's own and do not move.
+    /// </summary>
+    public void Recompute()
+    {
+        Indicator.Calculate();
+        RefreshOutputs();
+    }
+
+    /// <summary>
+    /// Applies one property edit. A period or a moving-average type
+    /// changes the indicator's values; a colour changes the colour alone.
+    /// </summary>
+    public void Apply(IndicatorProperty property, object? value)
+    {
+        property.Write(value);
+
+        if (property.Kind != IndicatorPropertyKind.Colour)
+        {
+            Recompute();
+        }
+    }
+
+    private void RefreshOutputs()
+    {
+        IndicatorResults? results = Indicator.Results;
+        if (results is null)
+        {
+            return;
+        }
+
+        IndicatorResultSet[] sets = results.ResultSets;
+        for (int i = 0; i < sets.Length; i++)
+        {
+            double[] values = Pad(sets[i].Values, _session.Bars.Count);
+            if (i < _outputs.Count)
+            {
+                _outputs[i].Values = values;
+                continue;
+            }
+
+            string identity = Name + "/" + sets[i].Name;
+            _outputs.Add(new IndicatorOutput(sets[i].Name, identity, values, OverlayColours.For(identity)));
+        }
+    }
+
+    private void BuildProperties()
+    {
+        _properties.Clear();
+
+        if (Indicator is CatalogueIndicator entry)
+        {
+            _properties.AddRange(IndicatorProperties.ForEntry(entry));
+        }
+        else
+        {
+            _properties.AddRange(IndicatorProperties.ForEnhanced(Indicator));
+        }
+
+        foreach (IndicatorOutput output in _outputs)
+        {
+            IndicatorOutput captured = output;
+            _properties.Add(new IndicatorProperty(
+                captured.Name,
+                IndicatorPropertyKind.Colour,
+                () => captured.Colour,
+                written => captured.Colour = written as string ?? captured.Colour));
+        }
+    }
+
+    /// <summary>
+    /// The result set's values on the session's own bars: the warm-up
+    /// region is missing, and so is anything the computation did not
+    /// reach.
+    /// </summary>
+    private static double[] Pad(double[] values, int count)
+    {
+        if (values.Length == count)
+        {
+            return values;
+        }
+
+        var padded = new double[count];
+        for (int i = 0; i < count; i++)
+        {
+            padded[i] = double.NaN;
+        }
+
+        for (int i = 0; i < values.Length && i < count; i++)
+        {
+            padded[i] = values[i];
+        }
+
+        return padded;
+    }
+}

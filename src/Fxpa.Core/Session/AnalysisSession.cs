@@ -11,7 +11,7 @@ namespace Fxpa.Core.Session;
 /// two sessions for the same symbol are the same session. The surfaces read
 /// and write this model and own no session arithmetic of their own.
 /// </summary>
-public sealed class AnalysisSession
+public sealed partial class AnalysisSession
 {
     private readonly List<Bar> _sourceBars = new();
     private IReadOnlyList<Bar> _bars = Array.Empty<Bar>();
