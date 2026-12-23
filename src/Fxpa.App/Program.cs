@@ -41,9 +41,9 @@ internal static class Program
         // interval table the bucketer reads lives there.
         AppConst.InitAppSettings();
 
-        var session = new AnalysisSession(Symbol.GBPUSD);
+        var workspace = new WorkspaceControl();
+        AnalysisSession session = workspace.Open(Symbol.GBPUSD);
         session.LoadBars(SmokeBars());
-        var workspace = new WorkspaceControl { Session = session };
         var window = new Window
         {
             Width = 640,

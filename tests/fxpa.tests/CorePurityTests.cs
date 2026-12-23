@@ -292,6 +292,27 @@ public class CorePurityTests
         }
     }
 
+    [Fact]
+    public void The_workspace_surface_writes_no_further_than_the_editing_surface()
+    {
+        // The app writes the session through the core's editing surface: it
+        // holds no copy of the session's state and never reaches past the
+        // surface into the model.
+        foreach (string file in Directory.EnumerateFiles(
+                     Path.Combine(RepoRoot(), "src", "Fxpa.App"), "*.cs", SearchOption.AllDirectories))
+        {
+            string text = File.ReadAllText(file);
+            Assert.True(
+                !text.Contains("Indicators[0]", StringComparison.Ordinal)
+                && !text.Contains(".Apply(", StringComparison.Ordinal)
+                && !text.Contains(".Write(", StringComparison.Ordinal)
+                && !text.Contains("SetPeriod(", StringComparison.Ordinal)
+                && !text.Contains("AddIndicator(", StringComparison.Ordinal)
+                && !text.Contains("RemoveIndicator(", StringComparison.Ordinal),
+                $"{file} reaches past the editing surface into the session model - the core owns the one home");
+        }
+    }
+
     private static bool IsReflectionApi(string declaringType, string memberName)
     {
         // An attribute constructor reference is a compile-time metadata

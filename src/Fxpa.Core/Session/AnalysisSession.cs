@@ -85,6 +85,7 @@ public sealed partial class AnalysisSession
     {
         Period = interval;
         _bars = IntervalBucketer.Bucket(_sourceBars, interval);
+        RecomputeIndicators();
         RaisePeriodChanged(interval);
 
         // A later update does not re-fit.
@@ -92,9 +93,29 @@ public sealed partial class AnalysisSession
     }
 
     /// <summary>
+    /// Recomputes the session's indicators over the re-bucketed bars. The
+    /// source's indicators refresh when the provider raises its values
+    /// update; the rewrite has no such stream, so the period change
+    /// recomputes them here - the same observable, reached the rewrite's way.
+    /// </summary>
+    private void RecomputeIndicators()
+    {
+        foreach (SessionIndicator indicator in _indicators)
+        {
+            try
+            {
+                indicator.Recompute();
+            }
+            catch (Exception failure)
+            {
+                // The failure is recorded, and the period change still stands.
+                RecordFailure("indicator computation", failure.Message);
+            }
+        }
+    }
+
+    /// <summary>
     /// Announces the new period to the handlers holding the announcement.
-    /// The core resolves no call by name: the handlers are the ones this
-    /// session holds.
     /// </summary>
     private void RaisePeriodChanged(Interval interval)
     {

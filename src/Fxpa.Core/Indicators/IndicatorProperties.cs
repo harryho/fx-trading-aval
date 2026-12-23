@@ -3,6 +3,8 @@ using System.Collections.Generic;
 
 namespace Fxpa.Core.Indicators
 {
+    using System.Linq;
+
     // The alias lives inside the namespace: the enclosing namespace also
     // declares a member with this name, which wins a top-level lookup.
     using Core = TicTacTec.TA.Library.Core;
@@ -39,7 +41,8 @@ namespace Fxpa.Core.Indicators
                         "MAType",
                         IndicatorPropertyKind.MovingAverageType,
                         () => parameters[index],
-                        written => parameters[index] = written ?? parameters[index]));
+                        written => parameters[index] = written ?? parameters[index],
+                        Enum.GetValues<Core.MAType>().Cast<object>().ToArray()));
                     continue;
                 }
 

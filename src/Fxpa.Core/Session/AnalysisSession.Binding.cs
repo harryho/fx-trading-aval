@@ -95,8 +95,6 @@ public sealed partial class AnalysisSession
 
     /// <summary>
     /// Announces the data update to the handlers holding the announcement.
-    /// The core resolves no call by name: the handlers are the ones this
-    /// session holds.
     /// </summary>
     private void RaiseDataUpdated(DataUpdateKind kind)
     {

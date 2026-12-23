@@ -84,8 +84,7 @@ public sealed class ChartHostBinding
     }
 
     /// <summary>
-    /// Raises the change to the handlers holding it. The handlers are the
-    /// ones this binding holds; the core resolves no call by name.
+    /// Raises the change to the handlers holding it.
     /// </summary>
     private void RaiseChanged()
     {

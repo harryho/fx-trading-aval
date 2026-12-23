@@ -1,0 +1,245 @@
+using System;
+using System.Collections.Generic;
+using Fxpa.Core.Indicators;
+
+namespace Fxpa.Core.Session;
+
+/// <summary>
+/// The workspace's editing surface: the session it holds, the indicator
+/// selected in it and the writes the trader makes. The Avalonia control is
+/// an adapter over this surface; it holds no session state of its own.
+/// </summary>
+public sealed class WorkspaceEditor
+{
+    private readonly SessionCatalogue _catalogue;
+    private readonly Handlers<Action<WorkspaceEditor>> _changed = new();
+    private AnalysisSession? _session;
+    private int _selected = -1;
+
+    public WorkspaceEditor(SessionCatalogue catalogue)
+    {
+        _catalogue = catalogue;
+    }
+
+    /// <summary>
+    /// The symbols the session chooser offers: one session per
+    /// data-bearing symbol.
+    /// </summary>
+    public IReadOnlyList<Symbol> Symbols
+    {
+        get
+        {
+            var symbols = new List<Symbol>();
+            foreach (AnalysisSession session in _catalogue.Sessions)
+            {
+                symbols.Add(session.Symbol);
+            }
+
+            return symbols;
+        }
+    }
+
+    /// <summary>
+    /// The periods the period chooser offers: the source's eight intervals.
+    /// </summary>
+    public static IReadOnlyList<Interval> Periods { get; } = Enum.GetValues<Interval>();
+
+    /// <summary>The session the workspace holds, or none.</summary>
+    public AnalysisSession? Session => _session;
+
+    /// <summary>The bound session's period.</summary>
+    public Interval Period => _session?.Period ?? Interval.MIN1;
+
+    /// <summary>
+    /// The index of the selected indicator, or -1 when none is selected.
+    /// </summary>
+    public int SelectedIndex => _selected;
+
+    /// <summary>
+    /// The selected indicator: the one the property editor acts on, as the
+    /// source's grid acts on the selected indicator.
+    /// </summary>
+    public SessionIndicator? Selected
+    {
+        get
+        {
+            if (_session is null || _selected < 0 || _selected >= _session.Indicators.Count)
+            {
+                return null;
+            }
+
+            return _session.Indicators[_selected];
+        }
+    }
+
+    /// <summary>
+    /// The properties the property editor offers: the selected indicator's
+    /// own. Nothing is offered when no indicator is selected.
+    /// </summary>
+    public IReadOnlyList<IndicatorProperty> Properties
+    {
+        get
+        {
+            SessionIndicator? selected = Selected;
+            return selected is null ? Array.Empty<IndicatorProperty>() : selected.Properties;
+        }
+    }
+
+    /// <summary>Raised when the surface changes.</summary>
+    public event Action<WorkspaceEditor>? Changed
+    {
+        add
+        {
+            if (value is not null)
+            {
+                _changed.Add(value);
+            }
+        }
+        remove
+        {
+            if (value is not null)
+            {
+                _changed.Remove(value);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Binds the catalogue's session for the symbol and selects nothing:
+    /// the new session's indicators are not the old session's.
+    /// </summary>
+    public AnalysisSession Bind(Symbol symbol)
+    {
+        _session = _catalogue.For(symbol);
+        _selected = -1;
+        RaiseChanged();
+        return _session;
+    }
+
+    /// <summary>
+    /// Changes the bound session's period. The session's bars re-bucket and
+    /// the change is announced.
+    /// </summary>
+    public void ChoosePeriod(Interval interval)
+    {
+        if (_session is null)
+        {
+            return;
+        }
+
+        _session.SetPeriod(interval);
+        RaiseChanged();
+    }
+
+    /// <summary>
+    /// Selects the indicator the property editor acts on.
+    /// </summary>
+    public void Select(int index)
+    {
+        _selected = index;
+        RaiseChanged();
+    }
+
+    /// <summary>
+    /// Adds an indicator to the bound session. It is computed before it
+    /// joins, so a failed computation never leaves a half-added indicator
+    /// behind, and it becomes the selected one.
+    /// </summary>
+    public SessionIndicator? Add(Indicator indicator)
+    {
+        if (_session is null)
+        {
+            return null;
+        }
+
+        SessionIndicator added = _session.AddIndicator(indicator);
+        _selected = _session.Indicators.Count - 1;
+        RaiseChanged();
+        return added;
+    }
+
+    /// <summary>
+    /// Removes the selected indicator from the bound session. The pane goes
+    /// away with the last series that leaves it.
+    /// </summary>
+    public bool RemoveSelected()
+    {
+        SessionIndicator? selected = Selected;
+        if (selected is null || _session is null)
+        {
+            return false;
+        }
+
+        bool removed = _session.RemoveIndicator(selected);
+        _selected = -1;
+        RaiseChanged();
+        return removed;
+    }
+
+    /// <summary>
+    /// Writes one property of the selected indicator. The write goes through
+    /// the model's own path: the property's write, then the indicator's
+    /// apply, which recomputes the values unless the property is a colour.
+    /// A colour the painter could not read is not written.
+    /// </summary>
+    public void WriteProperty(int propertyIndex, object? value)
+    {
+        SessionIndicator? selected = Selected;
+        if (selected is null)
+        {
+            return;
+        }
+
+        IReadOnlyList<IndicatorProperty> properties = selected.Properties;
+        if (propertyIndex < 0 || propertyIndex >= properties.Count)
+        {
+            return;
+        }
+
+        IndicatorProperty property = properties[propertyIndex];
+        if (property.Kind == IndicatorPropertyKind.Colour && !IsColour(value as string))
+        {
+            return;
+        }
+
+        selected.Apply(property, value);
+        RaiseChanged();
+    }
+
+    /// <summary>
+    /// Whether the value is a colour the painter can read: six hex digits,
+    /// with or without the leading hash.
+    /// </summary>
+    private static bool IsColour(string? value)
+    {
+        if (value is null || value.Length != 7 || value[0] != '#')
+        {
+            return false;
+        }
+
+        for (int i = 1; i < value.Length; i++)
+        {
+            char c = value[i];
+            bool digit = c >= '0' && c <= '9';
+            bool lower = c >= 'a' && c <= 'f';
+            bool upper = c >= 'A' && c <= 'F';
+            if (!digit && !lower && !upper)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Announces the change to the handlers holding the announcement.
+    /// </summary>
+    private void RaiseChanged()
+    {
+        foreach (Action<WorkspaceEditor> handler in _changed.All)
+        {
+            handler(this);
+        }
+    }
+}

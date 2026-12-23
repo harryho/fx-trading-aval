@@ -131,8 +131,7 @@ public sealed partial class AnalysisSession
 
     /// <summary>
     /// Announces the joining indicator to the handlers holding the
-    /// announcement. The core resolves no call by name: the handlers are the
-    /// ones this session holds.
+    /// announcement.
     /// </summary>
     private void RaiseIndicatorAdded(SessionIndicator indicator)
     {
