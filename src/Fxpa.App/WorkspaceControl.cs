@@ -25,6 +25,9 @@ public sealed class WorkspaceControl : ContentControl
     private readonly TextBlock _session = new();
     private readonly TextBlock _readout = new();
     private readonly WorkspaceEditor _editor;
+    private IReadOnlyList<string> _shown = Array.Empty<string>();
+    private IReadOnlyList<IndicatorProperty>? _shownProperties;
+    private bool _writing;
 
     public WorkspaceControl()
     {
@@ -68,6 +71,16 @@ public sealed class WorkspaceControl : ContentControl
     /// writes. The control holds no session state of its own.
     /// </summary>
     public WorkspaceEditor Editor => _editor;
+
+    /// <summary>
+    /// The indicator list: the rows the trader picks an indicator from.
+    /// </summary>
+    public ListBox IndicatorList => _indicators;
+
+    /// <summary>
+    /// The property rows: one row per property of the selected indicator.
+    /// </summary>
+    public StackPanel PropertyRows => _properties;
 
     /// <summary>
     /// Opens the catalogue's session for the symbol and hands it back, so
@@ -117,6 +130,12 @@ public sealed class WorkspaceControl : ContentControl
 
     private void OnIndicatorChosen()
     {
+        if (_writing)
+        {
+            // The workspace's own write is not the trader's pick.
+            return;
+        }
+
         int index = _indicators.SelectedIndex;
         if (index == _editor.SelectedIndex)
         {
@@ -158,17 +177,7 @@ public sealed class WorkspaceControl : ContentControl
         _session.Text = snapshot.Symbol + " · " + snapshot.Period;
         _readout.Text = "scheme: " + snapshot.Scheme + " · last failure: " + snapshot.LastFailureText;
 
-        var names = new List<string>();
-        foreach (SessionIndicator indicator in session.Indicators)
-        {
-            names.Add(indicator.Name);
-        }
-
-        _indicators.ItemsSource = names;
-        if (_indicators.SelectedIndex != _editor.SelectedIndex)
-        {
-            _indicators.SelectedIndex = _editor.SelectedIndex;
-        }
+        ApplyList(_editor.IndicatorNames);
 
         if (_sessions.SelectedItem is not Symbol chosen || chosen != session.Symbol)
         {
@@ -184,16 +193,73 @@ public sealed class WorkspaceControl : ContentControl
     }
 
     /// <summary>
+    /// Writes the indicator list and the row it has selected. The list is
+    /// written only when its names changed, and neither write reaches the
+    /// selection handler: the handler acts on the trader's pick, not on the
+    /// workspace's own write. Replacing the list's source clears the
+    /// selection and restores it, and the handler would read both of those
+    /// transient states as the trader's choice.
+    /// </summary>
+    private void ApplyList(IReadOnlyList<string> names)
+    {
+        _writing = true;
+        try
+        {
+            if (!SameNames(names))
+            {
+                _shown = names;
+                _indicators.ItemsSource = names;
+            }
+
+            if (_indicators.SelectedIndex != _editor.SelectedIndex)
+            {
+                _indicators.SelectedIndex = _editor.SelectedIndex;
+            }
+        }
+        finally
+        {
+            _writing = false;
+        }
+    }
+
+    /// <summary>Whether the list already shows these names.</summary>
+    private bool SameNames(IReadOnlyList<string> names)
+    {
+        if (_shown.Count != names.Count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < names.Count; i++)
+        {
+            if (_shown[i] != names[i])
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
     /// Builds one row per property of the selected indicator: a number
     /// field for a number, a drop-down for the moving-average type and a
     /// text field for the colour. The rewrite's own control shapes; the
-    /// source's pen picker has no portable equivalent.
+    /// source's pen picker has no portable equivalent. The rows are built
+    /// when the selected indicator changes, so a change under the trader's
+    /// cursor does not replace the control they are typing in.
     /// </summary>
     private void BuildPropertyRows()
     {
+        IReadOnlyList<IndicatorProperty> properties = _editor.Properties;
+        if (ReferenceEquals(properties, _shownProperties))
+        {
+            return;
+        }
+
+        _shownProperties = properties;
         _properties.Children.Clear();
 
-        IReadOnlyList<IndicatorProperty> properties = _editor.Properties;
         for (int index = 0; index < properties.Count; index++)
         {
             IndicatorProperty property = properties[index];

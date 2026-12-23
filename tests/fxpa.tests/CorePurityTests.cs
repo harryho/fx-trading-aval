@@ -302,15 +302,34 @@ public class CorePurityTests
                      Path.Combine(RepoRoot(), "src", "Fxpa.App"), "*.cs", SearchOption.AllDirectories))
         {
             string text = File.ReadAllText(file);
+            string code = Code(text);
             Assert.True(
-                !text.Contains("Indicators[0]", StringComparison.Ordinal)
-                && !text.Contains(".Apply(", StringComparison.Ordinal)
-                && !text.Contains(".Write(", StringComparison.Ordinal)
-                && !text.Contains("SetPeriod(", StringComparison.Ordinal)
-                && !text.Contains("AddIndicator(", StringComparison.Ordinal)
-                && !text.Contains("RemoveIndicator(", StringComparison.Ordinal),
+                !code.Contains(".Indicators", StringComparison.Ordinal)
+                && !code.Contains(".Apply(", StringComparison.Ordinal)
+                && !code.Contains(".Write(", StringComparison.Ordinal)
+                && !code.Contains("SetPeriod(", StringComparison.Ordinal)
+                && !code.Contains("AddIndicator(", StringComparison.Ordinal)
+                && !code.Contains("RemoveIndicator(", StringComparison.Ordinal),
                 $"{file} reaches past the editing surface into the session model - the core owns the one home");
         }
+    }
+
+    /// <summary>
+    /// The code of a file without its using directives: a using names a
+    /// namespace, and the rule is about the code that reaches the model.
+    /// </summary>
+    private static string Code(string text)
+    {
+        var lines = new List<string>();
+        foreach (string line in text.Split('\n'))
+        {
+            if (!line.TrimStart().StartsWith("using ", StringComparison.Ordinal))
+            {
+                lines.Add(line);
+            }
+        }
+
+        return string.Join("\n", lines);
     }
 
     private static bool IsReflectionApi(string declaringType, string memberName)

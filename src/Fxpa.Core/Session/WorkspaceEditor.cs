@@ -47,6 +47,30 @@ public sealed class WorkspaceEditor
     /// <summary>The session the workspace holds, or none.</summary>
     public AnalysisSession? Session => _session;
 
+    /// <summary>
+    /// The names of the bound session's indicators, in the order the
+    /// session holds them: the rows the trader's list shows. The adapter
+    /// reads the names here and never reaches an indicator itself.
+    /// </summary>
+    public IReadOnlyList<string> IndicatorNames
+    {
+        get
+        {
+            if (_session is null)
+            {
+                return Array.Empty<string>();
+            }
+
+            var names = new List<string>();
+            foreach (SessionIndicator indicator in _session.Indicators)
+            {
+                names.Add(indicator.Name);
+            }
+
+            return names;
+        }
+    }
+
     /// <summary>The bound session's period.</summary>
     public Interval Period => _session?.Period ?? Interval.MIN1;
 

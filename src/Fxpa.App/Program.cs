@@ -8,6 +8,7 @@ using Avalonia.Headless;
 using Avalonia.Media.Imaging;
 using Fxpa.Core;
 using Fxpa.Core.Data;
+using Fxpa.Core.Indicators;
 using Fxpa.Core.Session;
 using SkiaSharp;
 
@@ -51,6 +52,22 @@ internal static class Program
             Content = workspace,
         };
         window.Show();
+
+        // The workspace's own surfaces are driven here: the list holds rows
+        // and the model changes behind it, so the refresh's own write
+        // reaches the selection handler.
+        workspace.Editor.Add(IndicatorPicker.Create("Sma"));
+        workspace.Editor.Add(IndicatorPicker.Create("MovingAverage"));
+        workspace.Editor.WriteProperty(0, 20);
+
+        int rows = workspace.IndicatorList.Items?.Count() ?? 0;
+        int selected = workspace.IndicatorList.SelectedIndex;
+        Console.WriteLine($"avalonia-smoke workspace-rows={rows} selected={selected}");
+        if (rows != 2 || selected != 1)
+        {
+            Console.WriteLine("avalonia-smoke workspace=NOT-IN-STEP");
+            return 4;
+        }
 
         string backend = window.PlatformImpl?.GetType().FullName ?? "unknown";
         Console.WriteLine($"avalonia-smoke backend={backend}");

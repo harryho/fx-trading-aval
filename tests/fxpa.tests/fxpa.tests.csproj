@@ -27,6 +27,7 @@
     <Reference Include="..\..\src\lib\TA-Lib-Core.dll" />
     <ProjectReference Include="..\..\src\Fxpa.Core\Fxpa.Core.csproj" />
     <ProjectReference Include="..\..\src\Fxpa.Render\Fxpa.Render.csproj" />
+    <ProjectReference Include="..\..\src\Fxpa.App\Fxpa.App.csproj" />
   </ItemGroup>
 
 </Project>
