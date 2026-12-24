@@ -55,7 +55,7 @@ internal static class Program
 
         // The workspace's own surfaces are driven here: the list holds rows
         // and the model changes behind it, so the refresh's own write
-        // reaches the selection handler.
+        // reaches the editor without reaching the selection handler.
         workspace.Editor.Add(IndicatorPicker.Create("Sma"));
         workspace.Editor.Add(IndicatorPicker.Create("MovingAverage"));
         workspace.Editor.WriteProperty(0, 20);
