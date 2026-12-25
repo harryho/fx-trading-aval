@@ -51,16 +51,27 @@ public sealed class WorkspaceControl : ContentControl
 
         _indicators.SelectionChanged += (_, _) => OnIndicatorChosen();
 
-        var panel = new StackPanel { Margin = new Thickness(8) };
-        panel.Children.Add(_session);
-        panel.Children.Add(_readout);
-        panel.Children.Add(_sessions);
-        panel.Children.Add(_periods);
-        panel.Children.Add(_picker);
-        panel.Children.Add(add);
-        panel.Children.Add(remove);
-        panel.Children.Add(_indicators);
-        panel.Children.Add(_properties);
+        var panel = new Grid { Margin = new Thickness(8) };
+        panel.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        panel.RowDefinitions.Add(new RowDefinition(GridLength.Star));
+
+        var controls = new StackPanel();
+        controls.Children.Add(_session);
+        controls.Children.Add(_readout);
+        controls.Children.Add(_sessions);
+        controls.Children.Add(_periods);
+        controls.Children.Add(_picker);
+        controls.Children.Add(add);
+        controls.Children.Add(remove);
+        controls.Children.Add(_indicators);
+        controls.Children.Add(_properties);
+
+        Grid.SetRow(controls, 0);
+        panel.Children.Add(controls);
+
+        // The chart takes the space the controls leave: the source's chart
+        // is docked to fill its panel, and the rewrite's is given the rest.
+        Grid.SetRow(_chart, 1);
         panel.Children.Add(_chart);
 
         Content = panel;
@@ -83,6 +94,12 @@ public sealed class WorkspaceControl : ContentControl
     public StackPanel PropertyRows => _properties;
 
     /// <summary>
+    /// The chart the session is drawn on: the price series and the
+    /// indicators' overlays.
+    /// </summary>
+    public FxpaChart Chart => _chart;
+
+    /// <summary>
     /// Opens the catalogue's session for the symbol and hands it back, so
     /// the host can load that symbol's bars into it.
     /// </summary>
@@ -93,6 +110,12 @@ public sealed class WorkspaceControl : ContentControl
         if (!ReferenceEquals(_chart.Session, editor.Session))
         {
             _chart.Session = editor.Session;
+        }
+        else
+        {
+            // The session's own state changed and the session did not
+            // announce it: the chart reads the binding again.
+            _chart.Refresh();
         }
 
         Refresh();
@@ -276,7 +299,7 @@ public sealed class WorkspaceControl : ContentControl
                     Maximum = decimal.MaxValue,
                     Value = ToDecimal(property.Value),
                 };
-                box.ValueChanged += (_, _) => WriteProperty(captured, box.Value);
+                box.ValueChanged += (_, _) => WriteProperty(properties, captured, box.Value);
                 row.Children.Add(box);
             }
             else if (property.Kind == IndicatorPropertyKind.MovingAverageType)
@@ -288,13 +311,13 @@ public sealed class WorkspaceControl : ContentControl
                 }
 
                 box.SelectedItem = property.Value;
-                box.SelectionChanged += (_, _) => WriteProperty(captured, box.SelectedItem);
+                box.SelectionChanged += (_, _) => WriteProperty(properties, captured, box.SelectedItem);
                 row.Children.Add(box);
             }
             else
             {
                 var box = new TextBox { Text = property.Value as string ?? string.Empty };
-                box.TextChanged += (_, _) => WriteProperty(captured, box.Text);
+                box.TextChanged += (_, _) => WriteProperty(properties, captured, box.Text);
                 row.Children.Add(box);
             }
 
@@ -302,7 +325,21 @@ public sealed class WorkspaceControl : ContentControl
         }
     }
 
-    private void WriteProperty(int index, object? value) => _editor.WriteProperty(index, value);
+    /// <summary>
+    /// Writes one property of the selected indicator. A row left behind by
+    /// a changed selection does not write: its event may arrive after the
+    /// selection moved, and the row the trader was typing in is not the
+    /// selection any more.
+    /// </summary>
+    private void WriteProperty(IReadOnlyList<IndicatorProperty> built, int index, object? value)
+    {
+        if (!ReferenceEquals(built, _editor.Properties))
+        {
+            return;
+        }
+
+        _editor.WriteProperty(index, value);
+    }
 
     private static decimal? ToDecimal(object? value)
     {

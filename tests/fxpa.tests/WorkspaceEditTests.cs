@@ -49,242 +49,307 @@ public class WorkspaceEditTests
     [Fact]
     public void The_session_chooser_offers_one_session_per_data_bearing_symbol()
     {
-        var catalogue = SessionCatalogue.Default();
-        var editor = new WorkspaceEditor(catalogue);
+        HeadlessPlatform.Ensure();
 
-        Assert.Equal(catalogue.Sessions.Count, editor.Symbols.Count);
-        Assert.Equal(12, editor.Symbols.Count);
-        Assert.DoesNotContain(Symbol.UNKNOWN, editor.Symbols);
+        HeadlessPlatform.Run(() =>
+        {
+            var catalogue = SessionCatalogue.Default();
+            var editor = new WorkspaceEditor(catalogue);
+
+            Assert.Equal(catalogue.Sessions.Count, editor.Symbols.Count);
+            Assert.Equal(12, editor.Symbols.Count);
+            Assert.DoesNotContain(Symbol.UNKNOWN, editor.Symbols);
+        });
     }
 
     [Fact]
     public void The_session_chooser_binds_the_catalogues_session_for_the_symbol()
     {
-        var catalogue = SessionCatalogue.Default();
-        var editor = new WorkspaceEditor(catalogue);
+        HeadlessPlatform.Ensure();
 
-        AnalysisSession bound = editor.Bind(Symbol.GBPUSD);
+        HeadlessPlatform.Run(() =>
+        {
+            var catalogue = SessionCatalogue.Default();
+            var editor = new WorkspaceEditor(catalogue);
 
-        Assert.Same(catalogue.For(Symbol.GBPUSD), bound);
-        Assert.Same(bound, editor.Session);
+            AnalysisSession bound = editor.Bind(Symbol.GBPUSD);
 
-        // A switch shows the other session and nothing of this one, and the
-        // session the trader left is still there, as it was.
-        bound.AddIndicator(new CatalogueIndicator(IndicatorCatalog.Get("Sma")));
-        AnalysisSession other = editor.Bind(Symbol.EURUSD);
+            Assert.Same(catalogue.For(Symbol.GBPUSD), bound);
+            Assert.Same(bound, editor.Session);
 
-        Assert.Same(catalogue.For(Symbol.EURUSD), other);
-        Assert.Single(bound.Indicators);
-        Assert.Empty(other.Indicators);
-        Assert.Same(bound, editor.Bind(Symbol.GBPUSD));
+            // A switch shows the other session and nothing of this one, and the
+            // session the trader left is still there, as it was.
+            bound.AddIndicator(new CatalogueIndicator(IndicatorCatalog.Get("Sma")));
+            AnalysisSession other = editor.Bind(Symbol.EURUSD);
+
+            Assert.Same(catalogue.For(Symbol.EURUSD), other);
+            Assert.Single(bound.Indicators);
+            Assert.Empty(other.Indicators);
+            Assert.Same(bound, editor.Bind(Symbol.GBPUSD));
+        });
     }
 
     [Fact]
     public void The_period_chooser_offers_the_eight_intervals()
     {
-        Assert.Equal(8, WorkspaceEditor.Periods.Count);
-        Assert.Equal(Enum.GetValues<Interval>(), WorkspaceEditor.Periods);
+        HeadlessPlatform.Ensure();
+
+        HeadlessPlatform.Run(() =>
+        {
+            Assert.Equal(8, WorkspaceEditor.Periods.Count);
+            Assert.Equal(Enum.GetValues<Interval>(), WorkspaceEditor.Periods);
+        });
     }
 
     [Fact]
     public void The_period_chooser_re_buckets_the_bars_and_announces_the_change()
     {
-        WorkspaceEditor editor = Editor(out AnalysisSession session);
-        var announced = new List<Interval>();
-        session.PeriodChanged += (_, interval) => announced.Add(interval);
+        HeadlessPlatform.Ensure();
 
-        editor.ChoosePeriod(Interval.MIN15);
+        HeadlessPlatform.Run(() =>
+        {
+            WorkspaceEditor editor = Editor(out AnalysisSession session);
+            var announced = new List<Interval>();
+            session.PeriodChanged += (_, interval) => announced.Add(interval);
 
-        Assert.Equal(Interval.MIN15, session.Period);
-        Assert.Equal(Interval.MIN15, editor.Period);
-        Assert.Equal(8, session.Bars.Count);
-        Assert.Equal(new[] { Interval.MIN15 }, announced);
+            editor.ChoosePeriod(Interval.MIN15);
+
+            Assert.Equal(Interval.MIN15, session.Period);
+            Assert.Equal(Interval.MIN15, editor.Period);
+            Assert.Equal(8, session.Bars.Count);
+            Assert.Equal(new[] { Interval.MIN15 }, announced);
+        });
     }
 
     [Fact]
     public void A_period_change_recomputes_the_indicators_over_the_re_bucketed_bars()
     {
-        WorkspaceEditor editor = Editor(out AnalysisSession session);
-        editor.Add(new CatalogueIndicator(IndicatorCatalog.Get("MovingAverage")));
-        SessionIndicator movingAverage = session.Indicators[0];
+        HeadlessPlatform.Ensure();
 
-        double[] before = movingAverage.Outputs[0].Values.ToArray();
+        HeadlessPlatform.Run(() =>
+        {
+            WorkspaceEditor editor = Editor(out AnalysisSession session);
+            editor.Add(new CatalogueIndicator(IndicatorCatalog.Get("MovingAverage")));
+            SessionIndicator movingAverage = session.Indicators[0];
 
-        editor.ChoosePeriod(Interval.MIN5);
+            double[] before = movingAverage.Outputs[0].Values.ToArray();
 
-        double[] after = movingAverage.Outputs[0].Values.ToArray();
+            editor.ChoosePeriod(Interval.MIN5);
 
-        // The bars re-bucketed ...
-        Assert.Equal(24, session.Bars.Count);
+            double[] after = movingAverage.Outputs[0].Values.ToArray();
 
-        // ... and the indicator was recomputed over them: its values are
-        // the fresh ones over the new bars, not the ones the old bars
-        // produced.
-        Assert.Equal(24, after.Length);
-        Assert.False(before.SequenceEqual(after));
-        Assert.False(double.IsNaN(after[after.Length - 1]));
+            // The bars re-bucketed ...
+            Assert.Equal(24, session.Bars.Count);
 
-        // The values are exactly a fresh recompute's values.
-        movingAverage.Recompute();
-        Assert.True(after.SequenceEqual(movingAverage.Outputs[0].Values));
+            // ... and the indicator was recomputed over them: its values are
+            // the fresh ones over the new bars, not the ones the old bars
+            // produced.
+            Assert.Equal(24, after.Length);
+            Assert.False(before.SequenceEqual(after));
+            Assert.False(double.IsNaN(after[after.Length - 1]));
+
+            // The values are exactly a fresh recompute's values.
+            movingAverage.Recompute();
+            Assert.True(after.SequenceEqual(movingAverage.Outputs[0].Values));
+        });
     }
 
     [Fact]
     public void The_property_editor_offers_the_selected_indicators_properties()
     {
-        WorkspaceEditor editor = Editor(out _);
+        HeadlessPlatform.Ensure();
 
-        Assert.Empty(editor.Properties);
+        HeadlessPlatform.Run(() =>
+        {
+            WorkspaceEditor editor = Editor(out _);
 
-        editor.Add(new CatalogueIndicator(IndicatorCatalog.Get("MovingAverage")));
+            Assert.Empty(editor.Properties);
 
-        Assert.Equal(3, editor.Properties.Count);
-        Assert.Equal(IndicatorPropertyKind.Number, editor.Properties[0].Kind);
-        Assert.Equal(IndicatorPropertyKind.MovingAverageType, editor.Properties[1].Kind);
-        Assert.Equal(IndicatorPropertyKind.Colour, editor.Properties[2].Kind);
+            editor.Add(new CatalogueIndicator(IndicatorCatalog.Get("MovingAverage")));
 
-        // The moving-average type offers its own values as the choices.
-        Assert.NotEmpty(editor.Properties[1].Choices);
+            Assert.Equal(3, editor.Properties.Count);
+            Assert.Equal(IndicatorPropertyKind.Number, editor.Properties[0].Kind);
+            Assert.Equal(IndicatorPropertyKind.MovingAverageType, editor.Properties[1].Kind);
+            Assert.Equal(IndicatorPropertyKind.Colour, editor.Properties[2].Kind);
+
+            // The moving-average type offers its own values as the choices.
+            Assert.NotEmpty(editor.Properties[1].Choices);
+        });
     }
 
     [Fact]
     public void The_editor_acts_on_the_selected_indicator_and_not_the_first()
     {
-        WorkspaceEditor editor = Editor(out AnalysisSession session);
+        HeadlessPlatform.Ensure();
 
-        editor.Add(new CatalogueIndicator(IndicatorCatalog.Get("MovingAverage")));
-        editor.Add(new CatalogueIndicator(IndicatorCatalog.Get("Sma")));
+        HeadlessPlatform.Run(() =>
+        {
+            WorkspaceEditor editor = Editor(out AnalysisSession session);
 
-        Assert.Equal(1, editor.SelectedIndex);
-        Assert.Same(session.Indicators[1], editor.Selected);
+            editor.Add(new CatalogueIndicator(IndicatorCatalog.Get("MovingAverage")));
+            editor.Add(new CatalogueIndicator(IndicatorCatalog.Get("Sma")));
 
-        double[] firstBefore = session.Indicators[0].Outputs[0].Values.ToArray();
-        editor.WriteProperty(0, 20);
-        double[] firstAfter = session.Indicators[0].Outputs[0].Values.ToArray();
+            Assert.Equal(1, editor.SelectedIndex);
+            Assert.Same(session.Indicators[1], editor.Selected);
 
-        // The selected indicator took the edit; the first one did not.
-        Assert.Equal(20, session.Indicators[1].Properties[0].Value);
-        Assert.Equal(14, session.Indicators[0].Properties[0].Value);
-        Assert.True(firstBefore.SequenceEqual(firstAfter));
+            double[] firstBefore = session.Indicators[0].Outputs[0].Values.ToArray();
+            editor.WriteProperty(0, 20);
+            double[] firstAfter = session.Indicators[0].Outputs[0].Values.ToArray();
+
+            // The selected indicator took the edit; the first one did not.
+            Assert.Equal(20, session.Indicators[1].Properties[0].Value);
+            Assert.Equal(14, session.Indicators[0].Properties[0].Value);
+            Assert.True(firstBefore.SequenceEqual(firstAfter));
+        });
     }
 
     [Fact]
     public void A_period_edit_changes_the_values()
     {
-        WorkspaceEditor editor = Editor(out AnalysisSession session);
+        HeadlessPlatform.Ensure();
 
-        editor.Add(new CatalogueIndicator(IndicatorCatalog.Get("MovingAverage")));
-        SessionIndicator movingAverage = session.Indicators[0];
+        HeadlessPlatform.Run(() =>
+        {
+            WorkspaceEditor editor = Editor(out AnalysisSession session);
 
-        double[] before = movingAverage.Outputs[0].Values.ToArray();
-        editor.WriteProperty(0, 20);
-        double[] after = movingAverage.Outputs[0].Values.ToArray();
+            editor.Add(new CatalogueIndicator(IndicatorCatalog.Get("MovingAverage")));
+            SessionIndicator movingAverage = session.Indicators[0];
 
-        Assert.False(before.SequenceEqual(after));
-        Assert.Equal(20, Property(movingAverage, "Parameter 1").Value);
+            double[] before = movingAverage.Outputs[0].Values.ToArray();
+            editor.WriteProperty(0, 20);
+            double[] after = movingAverage.Outputs[0].Values.ToArray();
+
+            Assert.False(before.SequenceEqual(after));
+            Assert.Equal(20, Property(movingAverage, "Parameter 1").Value);
+        });
     }
 
     [Fact]
     public void A_moving_average_type_edit_changes_the_values()
     {
-        WorkspaceEditor editor = Editor(out AnalysisSession session);
+        HeadlessPlatform.Ensure();
 
-        editor.Add(new CatalogueIndicator(IndicatorCatalog.Get("MovingAverage")));
-        SessionIndicator movingAverage = session.Indicators[0];
+        HeadlessPlatform.Run(() =>
+        {
+            WorkspaceEditor editor = Editor(out AnalysisSession session);
 
-        double[] before = movingAverage.Outputs[0].Values.ToArray();
-        editor.WriteProperty(1, Core.MAType.Ema);
-        double[] after = movingAverage.Outputs[0].Values.ToArray();
+            editor.Add(new CatalogueIndicator(IndicatorCatalog.Get("MovingAverage")));
+            SessionIndicator movingAverage = session.Indicators[0];
 
-        Assert.False(before.SequenceEqual(after));
-        Assert.Equal(Core.MAType.Ema, Property(movingAverage, "MAType").Value);
+            double[] before = movingAverage.Outputs[0].Values.ToArray();
+            editor.WriteProperty(1, Core.MAType.Ema);
+            double[] after = movingAverage.Outputs[0].Values.ToArray();
+
+            Assert.False(before.SequenceEqual(after));
+            Assert.Equal(Core.MAType.Ema, Property(movingAverage, "MAType").Value);
+        });
     }
 
     [Fact]
     public void A_colour_edit_changes_the_colour_and_not_the_values()
     {
-        WorkspaceEditor editor = Editor(out AnalysisSession session);
+        HeadlessPlatform.Ensure();
 
-        editor.Add(new CatalogueIndicator(IndicatorCatalog.Get("MovingAverage")));
-        SessionIndicator movingAverage = session.Indicators[0];
+        HeadlessPlatform.Run(() =>
+        {
+            WorkspaceEditor editor = Editor(out AnalysisSession session);
 
-        double[] before = movingAverage.Outputs[0].Values.ToArray();
-        editor.WriteProperty(2, "#123456");
-        double[] after = movingAverage.Outputs[0].Values.ToArray();
+            editor.Add(new CatalogueIndicator(IndicatorCatalog.Get("MovingAverage")));
+            SessionIndicator movingAverage = session.Indicators[0];
 
-        Assert.Equal("#123456", movingAverage.Outputs[0].Colour);
-        Assert.True(before.SequenceEqual(after));
+            double[] before = movingAverage.Outputs[0].Values.ToArray();
+            editor.WriteProperty(2, "#123456");
+            double[] after = movingAverage.Outputs[0].Values.ToArray();
+
+            Assert.Equal("#123456", movingAverage.Outputs[0].Colour);
+            Assert.True(before.SequenceEqual(after));
+        });
     }
 
     [Fact]
     public void A_malformed_colour_is_not_written()
     {
-        WorkspaceEditor editor = Editor(out AnalysisSession session);
+        HeadlessPlatform.Ensure();
 
-        editor.Add(new CatalogueIndicator(IndicatorCatalog.Get("MovingAverage")));
-        SessionIndicator movingAverage = session.Indicators[0];
+        HeadlessPlatform.Run(() =>
+        {
+            WorkspaceEditor editor = Editor(out AnalysisSession session);
 
-        editor.WriteProperty(2, "#12");
+            editor.Add(new CatalogueIndicator(IndicatorCatalog.Get("MovingAverage")));
+            SessionIndicator movingAverage = session.Indicators[0];
 
-        // The painter cannot read a broken colour, so the surface refuses it.
-        Assert.Equal(
-            OverlayColours.For(movingAverage.Outputs[0].Identity),
-            movingAverage.Outputs[0].Colour);
+            editor.WriteProperty(2, "#12");
+
+            // The painter cannot read a broken colour, so the surface refuses it.
+            Assert.Equal(
+                OverlayColours.For(movingAverage.Outputs[0].Identity),
+                movingAverage.Outputs[0].Colour);
+        });
     }
 
     [Fact]
     public void The_edited_colour_reaches_the_pixels()
     {
-        WorkspaceEditor editor = Editor(out AnalysisSession session);
+        HeadlessPlatform.Ensure();
 
-        editor.Add(new CatalogueIndicator(IndicatorCatalog.Get("MovingAverage")));
-        editor.WriteProperty(2, "#FF00FF");
-
-        SessionBinding binding = session.Bind(640);
-        var options = new RenderOptions
+        HeadlessPlatform.Run(() =>
         {
-            Width = 1024,
-            Height = 640,
-            FirstBar = 0,
-            BarCount = binding.Bars.Count,
-            Overlays = binding.Overlays,
-            Panes = binding.Panes,
-        };
+            WorkspaceEditor editor = Editor(out AnalysisSession session);
 
-        using SKBitmap bitmap = HeadlessChartRenderer.Render(binding.Bars, options);
+            editor.Add(new CatalogueIndicator(IndicatorCatalog.Get("MovingAverage")));
+            editor.WriteProperty(2, "#FF00FF");
 
-        var edited = new SKColor(0xFF, 0x00, 0xFF);
-        int painted = 0;
-        for (int y = 0; y < bitmap.Height; y++)
-        {
-            for (int x = 0; x < bitmap.Width; x++)
+            SessionBinding binding = session.Bind(640);
+            var options = new RenderOptions
             {
-                if (bitmap.GetPixel(x, y) == edited)
+                Width = 1024,
+                Height = 640,
+                FirstBar = 0,
+                BarCount = binding.Bars.Count,
+                Overlays = binding.Overlays,
+                Panes = binding.Panes,
+            };
+
+            using SKBitmap bitmap = HeadlessChartRenderer.Render(binding.Bars, options);
+
+            var edited = new SKColor(0xFF, 0x00, 0xFF);
+            int painted = 0;
+            for (int y = 0; y < bitmap.Height; y++)
+            {
+                for (int x = 0; x < bitmap.Width; x++)
                 {
-                    painted++;
+                    if (bitmap.GetPixel(x, y) == edited)
+                    {
+                        painted++;
+                    }
                 }
             }
-        }
 
-        Assert.True(painted > 0, "the edited colour never reached the pixels");
+            Assert.True(painted > 0, "the edited colour never reached the pixels");
+        });
     }
 
     [Fact]
     public void The_removal_takes_the_selected_indicator_away()
     {
-        WorkspaceEditor editor = Editor(out AnalysisSession session);
+        HeadlessPlatform.Ensure();
 
-        editor.Add(new CatalogueIndicator(IndicatorCatalog.Get("MovingAverage")));
-        editor.Add(new CatalogueIndicator(IndicatorCatalog.Get("Sma")));
-        SessionIndicator first = session.Indicators[0];
+        HeadlessPlatform.Run(() =>
+        {
+            WorkspaceEditor editor = Editor(out AnalysisSession session);
 
-        Assert.Equal(2, session.Indicators.Count);
-        Assert.True(editor.RemoveSelected());
+            editor.Add(new CatalogueIndicator(IndicatorCatalog.Get("MovingAverage")));
+            editor.Add(new CatalogueIndicator(IndicatorCatalog.Get("Sma")));
+            SessionIndicator first = session.Indicators[0];
 
-        Assert.Single(session.Indicators);
-        Assert.Same(first, session.Indicators[0]);
-        Assert.Equal(-1, editor.SelectedIndex);
-        Assert.Null(editor.Selected);
-        Assert.Empty(editor.Properties);
+            Assert.Equal(2, session.Indicators.Count);
+            Assert.True(editor.RemoveSelected());
+
+            Assert.Single(session.Indicators);
+            Assert.Same(first, session.Indicators[0]);
+            Assert.Equal(-1, editor.SelectedIndex);
+            Assert.Null(editor.Selected);
+            Assert.Empty(editor.Properties);
+        });
     }
 }

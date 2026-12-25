@@ -56,6 +56,30 @@ public sealed class ChartHostBinding
         RaiseChanged();
     }
 
+    /// <summary>
+    /// Reads the session's binding again, so the host's binding is the
+    /// session's current state and not the state it held at the last bind.
+    /// </summary>
+    public void Refresh()
+    {
+        if (_session is not null)
+        {
+            Binding = _session.Bind(_hostHeight);
+        }
+    }
+
+    /// <summary>
+    /// Reads the session's binding again for a host of a new height. The
+    /// panes are a quarter of the host's height, so a host that changes
+    /// size reads the binding again. The height is not the session's data
+    /// and does not change it, so nothing is announced.
+    /// </summary>
+    public void Resize(int hostHeight)
+    {
+        _hostHeight = hostHeight;
+        Refresh();
+    }
+
     private void Unbind()
     {
         if (_session is null)
@@ -71,15 +95,14 @@ public sealed class ChartHostBinding
     }
 
     private void OnIndicatorChanged(AnalysisSession session, SessionIndicator indicator)
-        => RaiseChanged();
+    {
+        Refresh();
+        RaiseChanged();
+    }
 
     private void OnDataUpdated(AnalysisSession session, DataUpdateKind kind)
     {
-        if (_session is not null)
-        {
-            Binding = _session.Bind(_hostHeight);
-        }
-
+        Refresh();
         RaiseChanged();
     }
 

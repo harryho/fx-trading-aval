@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Media.Imaging;
 using Fxpa.Core;
+using Fxpa.Core.Charting;
 using Fxpa.Core.Data;
 using Fxpa.Core.Indicators;
 using Fxpa.Core.Session;
@@ -54,8 +55,8 @@ internal static class Program
         window.Show();
 
         // The workspace's own surfaces are driven here: the list holds rows
-        // and the model changes behind it, so the refresh's own write
-        // reaches the editor without reaching the selection handler.
+        // and the model changes behind it, so the refresh's own write does
+        // not reach the selection handler.
         workspace.Editor.Add(IndicatorPicker.Create("Sma"));
         workspace.Editor.Add(IndicatorPicker.Create("MovingAverage"));
         workspace.Editor.WriteProperty(0, 20);
@@ -67,6 +68,26 @@ internal static class Program
         {
             Console.WriteLine("avalonia-smoke workspace=NOT-IN-STEP");
             return 4;
+        }
+
+        // The chart's own contribution: it is sized, its binding follows the
+        // session, and its pixels carry the session's data.
+        FxpaChart chart = workspace.Chart;
+        Console.WriteLine($"avalonia-smoke chart-bounds={chart.Bounds.Width}x{chart.Bounds.Height}");
+        if (chart.Bounds.Width <= 0 || chart.Bounds.Height <= 0)
+        {
+            Console.WriteLine("avalonia-smoke chart=NOT-SIZED");
+            return 5;
+        }
+
+        int colour = ColourIndex(workspace);
+        string stale = (string)workspace.Editor.Properties[colour].Value!;
+        workspace.Editor.WriteProperty(colour, "#FF00FE");
+
+        if (!CarriesColour(chart.Binding, "#FF00FE"))
+        {
+            Console.WriteLine("avalonia-smoke chart=STALE-BINDING");
+            return 6;
         }
 
         string backend = window.PlatformImpl?.GetType().FullName ?? "unknown";
@@ -87,7 +108,32 @@ internal static class Program
 
         bool nonBlank = IsNonBlank(pngPath);
         Console.WriteLine($"avalonia-smoke render-pass={(nonBlank ? "ok" : "BLANK")} png={pngPath}");
-        return nonBlank ? 0 : 3;
+        if (!nonBlank)
+        {
+            return 3;
+        }
+
+        // The chart's own pixels: the colour the workspace wrote through
+        // the editing surface must be among them, and the colour the
+        // binding held before the edit must not be.
+        Point? origin = chart.TranslatePoint(new Point(0, 0), window);
+        if (origin is null)
+        {
+            Console.WriteLine("avalonia-smoke chart=NOT-PLACED");
+            return 7;
+        }
+
+        HashSet<string> colours = ChartColours(pngPath, origin.Value, chart.Bounds.Size);
+        bool carriesEdit = colours.Contains("#FF00FE");
+        bool carriesStale = colours.Contains(stale);
+        Console.WriteLine($"avalonia-smoke chart-colours={colours.Count} edited={carriesEdit} stale={carriesStale}");
+        if (!carriesEdit || carriesStale)
+        {
+            Console.WriteLine("avalonia-smoke chart=STALE-PIXELS");
+            return 8;
+        }
+
+        return 0;
     }
 
     private static List<Bar> SmokeBars()
@@ -113,5 +159,57 @@ internal static class Program
         // proves the render pass actually drew.
         using var bitmap = SKBitmap.Decode(pngPath);
         return bitmap.Pixels.Select(p => (p.Red, p.Green, p.Blue)).Distinct().Count() >= 2;
+    }
+
+    private static int ColourIndex(WorkspaceControl workspace)
+    {
+        IReadOnlyList<IndicatorProperty> properties = workspace.Editor.Properties;
+        for (int i = 0; i < properties.Count; i++)
+        {
+            if (properties[i].Kind == IndicatorPropertyKind.Colour)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private static bool CarriesColour(SessionBinding? binding, string hex)
+    {
+        if (binding is null)
+        {
+            return false;
+        }
+
+        foreach (OverlaySeries overlay in binding.Overlays)
+        {
+            if (string.Equals(overlay.Colour, hex, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static HashSet<string> ChartColours(string pngPath, Point origin, Size size)
+    {
+        var colours = new HashSet<string>(StringComparer.Ordinal);
+        using var bitmap = SKBitmap.Decode(pngPath);
+        int left = Math.Max(0, (int)origin.X);
+        int top = Math.Max(0, (int)origin.Y);
+        int right = Math.Min(bitmap.Width, (int)(origin.X + size.Width));
+        int bottom = Math.Min(bitmap.Height, (int)(origin.Y + size.Height));
+        for (int y = top; y < bottom; y++)
+        {
+            for (int x = left; x < right; x++)
+            {
+                SKColor pixel = bitmap.GetPixel(x, y);
+                colours.Add($"#{pixel.Red:X2}{pixel.Green:X2}{pixel.Blue:X2}");
+            }
+        }
+
+        return colours;
     }
 }

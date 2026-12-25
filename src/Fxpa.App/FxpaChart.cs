@@ -35,6 +35,11 @@ public sealed class FxpaChart : Control
 
     public FxpaChart()
     {
+        // The chart is drawn rather than templated, so it wants room: it
+        // asks for the smallest space a chart can be read in.
+        MinWidth = 320;
+        MinHeight = 240;
+
         _host.Changed += OnHostChanged;
         BuildContextMenu();
         DoubleTapped += (_, _) =>
@@ -77,6 +82,17 @@ public sealed class FxpaChart : Control
     /// indicators' series and the panes they are drawn in.
     /// </summary>
     public SessionBinding? Binding => _host.Binding;
+
+    /// <summary>
+    /// Reads the bound session's binding again, so a change the session
+    /// does not announce - an edited colour - reaches the pixels. The
+    /// binding itself stays in the core's chart host.
+    /// </summary>
+    public void Refresh()
+    {
+        _host.Refresh();
+        InvalidateVisual();
+    }
 
     private ChartViewState? View => _host.Session?.View;
 
@@ -187,7 +203,7 @@ public sealed class FxpaChart : Control
         if (_host.Session is not null && _boundHeight != height)
         {
             _boundHeight = height;
-            _host.Bind(_host.Session, height);
+            _host.Resize(height);
         }
 
         SessionBinding? binding = _host.Binding;
