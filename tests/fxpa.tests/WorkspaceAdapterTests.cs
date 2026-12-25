@@ -1,12 +1,20 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Threading;
 using Fxpa.App;
 using Fxpa.Core;
 using Fxpa.Core.Data;
 using Fxpa.Core.Indicators;
 using Fxpa.Core.Session;
 using Xunit;
+
+// The framework's moving-average type stays reachable under its qualified
+// name; the file's plain names are the rewrite's own.
+using Core = TicTacTec.TA.Library.Core;
 
 namespace fxpa.tests;
 
@@ -141,6 +149,87 @@ public class WorkspaceAdapterTests
 
             // The row the trader is typing in is still the row they typed in.
             Assert.Same(row, control.PropertyRows.Children[0]);
+        });
+    }
+
+    [Fact]
+    public void The_colour_row_writes_the_colour_the_trader_types()
+    {
+        HeadlessPlatform.Ensure();
+
+        HeadlessPlatform.Run(() =>
+        {
+            WorkspaceControl control = Workspace(out AnalysisSession session);
+            control.Editor.Add(IndicatorPicker.Create("Sma"));
+
+            var window = new Window { Width = 640, Height = 480, Content = control };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            // The colour row's box: the one text field the trader types
+            // the colour into.
+            TextBox box = control.PropertyRows.Children
+                .SelectMany(row => ((Panel)row).Children)
+                .OfType<TextBox>()
+                .Single();
+            Assert.Equal("#537576", box.Text);
+
+            // A programmatic Text assignment raises no TextChanged in this
+            // framework; the trader's typing does, through the headless
+            // key-input route.
+            box.Focus();
+            Dispatcher.UIThread.RunJobs();
+            box.SelectAll();
+            window.KeyTextInput("#FF00FE");
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal("#FF00FE", box.Text);
+            Assert.Equal("#FF00FE", session.Indicators[0].Outputs[0].Colour);
+        });
+    }
+
+    [Fact]
+    public void A_row_left_behind_by_a_changed_selection_does_not_write()
+    {
+        HeadlessPlatform.Ensure();
+
+        HeadlessPlatform.Run(() =>
+        {
+            WorkspaceControl control = Workspace(out AnalysisSession session);
+            control.Editor.Add(IndicatorPicker.Create("MovingAverage"));
+
+            var window = new Window { Width = 640, Height = 480, Content = control };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            // The row's text is set while its handler is attached: the
+            // framework queues the row's TextChanged and runs it on the
+            // next dispatcher pass.
+            TextBox box = control.PropertyRows.Children
+                .SelectMany(row => ((Panel)row).Children)
+                .OfType<TextBox>()
+                .Single();
+            box.Text = "#FF00FE";
+
+            // The trader adds another indicator before that pass: the
+            // selection moves and the rows are rebuilt while the row's
+            // event is still queued.
+            control.Editor.Add(IndicatorPicker.Create("Apo"));
+            Assert.Same(session.Indicators[1], control.Editor.Selected);
+
+            // The queued event runs now. The row it belonged to is not the
+            // selection any more, so it writes nothing: the moving-average
+            // type that now sits at the row's index stays a type.
+            Dispatcher.UIThread.RunJobs();
+
+            SessionIndicator apo = session.Indicators[1];
+            var entry = (CatalogueIndicator)apo.Indicator;
+            Assert.IsType<Core.MAType>(entry.Parameters[2]);
+            // The typed text went nowhere near the new indicator: Apo's own
+            // colour is the identity-derived one, untouched.
+            Assert.Equal("#6E743E", apo.Outputs[0].Colour);
+            // And the moving average keeps its own colour too.
+            Assert.Equal("#9B2F9F", session.Indicators[0].Outputs[0].Colour);
         });
     }
 }

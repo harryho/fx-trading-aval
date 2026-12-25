@@ -295,41 +295,36 @@ public class CorePurityTests
     [Fact]
     public void The_workspace_surface_writes_no_further_than_the_editing_surface()
     {
-        // The app writes the session through the core's editing surface: it
-        // holds no copy of the session's state and never reaches past the
-        // surface into the model.
-        foreach (string file in Directory.EnumerateFiles(
-                     Path.Combine(RepoRoot(), "src", "Fxpa.App"), "*.cs", SearchOption.AllDirectories))
-        {
-            string text = File.ReadAllText(file);
-            string code = Code(text);
-            Assert.True(
-                !code.Contains(".Indicators", StringComparison.Ordinal)
-                && !code.Contains(".Apply(", StringComparison.Ordinal)
-                && !code.Contains(".Write(", StringComparison.Ordinal)
-                && !code.Contains("SetPeriod(", StringComparison.Ordinal)
-                && !code.Contains("AddIndicator(", StringComparison.Ordinal)
-                && !code.Contains("RemoveIndicator(", StringComparison.Ordinal),
-                $"{file} reaches past the editing surface into the session model - the core owns the one home");
-        }
-    }
+        // The app writes the session through the core's editing surface.
+        // The check is the app's compiled member references, not its
+        // source text: a write path that never names the editing surface
+        // cannot hide behind a wording the source scan does not know.
+        string appAssemblyPath = Path.Combine(AppContext.BaseDirectory, "Fxpa.App.dll");
+        using var stream = File.OpenRead(appAssemblyPath);
+        using var peReader = new PEReader(stream);
+        MetadataReader reader = peReader.GetMetadataReader();
 
-    /// <summary>
-    /// The code of a file without its using directives: a using names a
-    /// namespace, and the rule is about the code that reaches the model.
-    /// </summary>
-    private static string Code(string text)
-    {
-        var lines = new List<string>();
-        foreach (string line in text.Split('\n'))
+        foreach (MemberReferenceHandle handle in reader.MemberReferences)
         {
-            if (!line.TrimStart().StartsWith("using ", StringComparison.Ordinal))
+            MemberReference member = reader.GetMemberReference(handle);
+            string? declaringType = DeclaringTypeName(reader, member.Parent);
+            if (declaringType is null)
             {
-                lines.Add(line);
+                continue;
             }
-        }
 
-        return string.Join("\n", lines);
+            string memberName = reader.GetString(member.Name);
+            bool reachesPastTheSurface =
+                declaringType == "Fxpa.Core.Session.SessionIndicator"
+                || (declaringType == "Fxpa.Core.Session.AnalysisSession"
+                    && memberName is "get_Indicators" or "AddIndicator" or "RemoveIndicator" or "SetPeriod")
+                || (declaringType == "Fxpa.Core.Indicators.IndicatorProperty" && memberName == "Write");
+
+            Assert.False(
+                reachesPastTheSurface,
+                $"Fxpa.App.dll references {declaringType}::{memberName} - "
+                + "the workspace writes the session through the editing surface only");
+        }
     }
 
     private static bool IsReflectionApi(string declaringType, string memberName)
