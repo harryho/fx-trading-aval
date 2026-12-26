@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Headless;
 using Avalonia.Media.Imaging;
 using Fxpa.Core;
@@ -19,6 +20,12 @@ internal static class Program
 {
     public static int Main(string[] args)
     {
+        if (args.Contains("--interactive"))
+        {
+            // --interactive: the trader's window; everything else is the gate's self-check.
+            return RunInteractive();
+        }
+
         bool forceHeadless = args.Contains("--backend=headless");
         bool windowed = !forceHeadless
                         && (Environment.GetEnvironmentVariable("DISPLAY") is not null
@@ -133,6 +140,37 @@ internal static class Program
             return 8;
         }
 
+        return 0;
+    }
+
+    private static int RunInteractive()
+    {
+        var lifetime = new ClassicDesktopStyleApplicationLifetime
+        {
+            ShutdownMode = ShutdownMode.OnMainWindowClose,
+        };
+        var builder = AppBuilder.Configure<SmokeApp>();
+        builder.UsePlatformDetect();
+        builder.SetupWithLifetime(lifetime);
+
+        // The application settings are filled once, at startup: the
+        // interval table the bucketer reads lives there.
+        AppConst.InitAppSettings();
+
+        var workspace = new WorkspaceControl();
+        AnalysisSession session = workspace.Open(Symbol.GBPUSD);
+        session.LoadBars(SmokeBars());
+        var window = new Window
+        {
+            Title = "FXPA — the analysis session workspace",
+            Width = 1024,
+            Height = 640,
+            Content = workspace,
+        };
+        lifetime.MainWindow = window;
+
+        Console.WriteLine("fxpa interactive: close the window to exit");
+        lifetime.Start(Array.Empty<string>());
         return 0;
     }
 
