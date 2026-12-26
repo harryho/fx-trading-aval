@@ -32,3 +32,16 @@ only if — that difference is intended (e.g. adopting a newer TA-Lib port),
 regenerate the fixtures, review the diff of actual values, and commit the
 new goldens with an explanation in the commit message. Otherwise the test
 is telling you the change is a regression.
+
+
+### What each golden pins
+
+- `M0-golden.png`, `M2-golden-a.png`, `M2-golden-b.png`, `M3-golden-zoom-a.png`,
+  `M4-golden-workspace.png` — **within-environment byte hashes only** (cross-machine parity is a
+  recorded deferral: font metrics and antialiasing differ per host, so byte-identity across
+  machines is not asserted, and the contracts' colour/floor assertions are machine-independent).
+- `M4-golden-workspace.png` pins the **chart-content render** (the session's bars and overlays
+  through the renderer at a fixed size) — **not the Avalonia shell**: the reading panels were never
+  in its scope, so their layout can change without moving this image. A layout change that moves
+  the *window's* pixels is witnessed by the smoke's own assertions (`chart-bounds`, the panels'
+  rows and the watchlist's visible reason), not by this file.
