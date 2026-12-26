@@ -77,6 +77,37 @@ internal static class Program
             return 4;
         }
 
+        // The reading panels: the source's captions and headers, and the
+        // honest empty - the shipped app's store has no writer, so both
+        // signal panels show zero rows and the watchlist's price columns
+        // carry their reason.
+        int ordersRows = workspace.OrdersPanel.RowCount;
+        int statisticsRows = workspace.StatisticsPanel.RowCount;
+        int watchlistRows = workspace.Watchlist.RowCount;
+        Console.WriteLine(
+            $"avalonia-smoke panels orders-rows={ordersRows} statistics-rows={statisticsRows} "
+            + $"watchlist-rows={watchlistRows} headers-orders={workspace.OrdersPanel.Headers.Count} "
+            + $"headers-statistics={workspace.StatisticsPanel.Headers.Count} "
+            + $"empty-reason=\"{workspace.Watchlist.EmptyReason}\"");
+        if (ordersRows != 0 || statisticsRows != 0)
+        {
+            Console.WriteLine("avalonia-smoke panels=NOT-HONEST-EMPTY");
+            return 9;
+        }
+
+        if (watchlistRows != 12 || string.IsNullOrEmpty(workspace.Watchlist.EmptyReason))
+        {
+            Console.WriteLine("avalonia-smoke watchlist=NOT-HONEST");
+            return 10;
+        }
+
+        if (workspace.OrdersPanel.Caption != "Orders"
+            || workspace.StatisticsPanel.Caption != "Statistics")
+        {
+            Console.WriteLine("avalonia-smoke panels=NOT-THE-SOURCES-CAPTIONS");
+            return 11;
+        }
+
         // The chart's own contribution: it is sized, its binding follows the
         // session, and its pixels carry the session's data.
         FxpaChart chart = workspace.Chart;

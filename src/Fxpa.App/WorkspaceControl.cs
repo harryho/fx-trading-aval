@@ -11,11 +11,46 @@ namespace Fxpa.App;
 
 /// <summary>
 /// The workspace: the session it holds, the indicators on it, the
-/// property surface and the chart they are drawn on. It is an adapter -
-/// it calls the core's editing surface and owns no session arithmetic.
+/// property surface, the chart they are drawn on and the three reading
+/// panels beside them. It is an adapter - it calls the core's editing
+/// and reading surfaces and owns no session arithmetic.
 /// </summary>
 public sealed class WorkspaceControl : ContentControl
 {
+    // The two panels' headers, in the source's order. The values land
+    // under them positionally, which is the source's own misalignment
+    // kept: on the orders list the text lands under "Open Time" and the
+    // time under "Buy/Sell", the reverse of the statistics list's
+    // middle order.
+    private static readonly string[] OrdersHeaders =
+    {
+        "Symbol",
+        "Open Price",
+        "Open Time",
+        "Buy/Sell",
+        "Close Time",
+        "Close Price",
+        "Profit",
+    };
+
+    private static readonly string[] StatisticsHeaders =
+    {
+        "Symbol",
+        "Open Price",
+        "Buy/Sell",
+        "Open Time",
+        "Close Time",
+        "Close Price",
+        "Profit/Loss (Point)",
+        "",
+    };
+
+    // The price columns are never filled: there is no feed, and the
+    // trader is told so where the columns are.
+    private const string EmptyColumnsReason =
+        "No live feed - these columns fill only from a live server, "
+        + "and this app runs on offline history.";
+
     private readonly FxpaChart _chart = new();
     private readonly ComboBox _sessions = new();
     private readonly ComboBox _periods = new();
@@ -24,13 +59,28 @@ public sealed class WorkspaceControl : ContentControl
     private readonly StackPanel _properties = new();
     private readonly TextBlock _session = new();
     private readonly TextBlock _readout = new();
+    private readonly SignalBoard _board;
+    private readonly SignalsPanelModel _signals;
+    private readonly StatisticsPanelModel _statistics;
+    private readonly WatchlistModel _watchlistModel = new();
+    private readonly ReadingPanel _orders = new("Orders");
+    private readonly ReadingPanel _statisticsPanel = new("Statistics");
+    private readonly WatchlistPanel _watchlist = new();
     private readonly WorkspaceEditor _editor;
     private IReadOnlyList<string> _shown = Array.Empty<string>();
     private IReadOnlyList<IndicatorProperty>? _shownProperties;
     private bool _writing;
 
     public WorkspaceControl()
+        : this(new SignalBoard())
     {
+    }
+
+    public WorkspaceControl(SignalBoard board)
+    {
+        _board = board;
+        _signals = new SignalsPanelModel(board);
+        _statistics = new StatisticsPanelModel(board);
         _editor = new WorkspaceEditor(SessionCatalogue.Default());
         _editor.Changed += OnEditorChanged;
 
@@ -51,14 +101,19 @@ public sealed class WorkspaceControl : ContentControl
 
         _indicators.SelectionChanged += (_, _) => OnIndicatorChosen();
 
+        _orders.SetHeaders(OrdersHeaders);
+        _statisticsPanel.SetHeaders(StatisticsHeaders);
+        _watchlist.SetHeaders(WatchlistModel.Headers);
+
         var panel = new Grid { Margin = new Thickness(8) };
-        panel.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        panel.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        panel.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
         panel.RowDefinitions.Add(new RowDefinition(GridLength.Star));
+        panel.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
 
         var controls = new StackPanel();
         controls.Children.Add(_session);
         controls.Children.Add(_readout);
-        controls.Children.Add(_sessions);
         controls.Children.Add(_periods);
         controls.Children.Add(_picker);
         controls.Children.Add(add);
@@ -66,13 +121,36 @@ public sealed class WorkspaceControl : ContentControl
         controls.Children.Add(_indicators);
         controls.Children.Add(_properties);
 
+        var right = new Grid();
+        right.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        right.RowDefinitions.Add(new RowDefinition(GridLength.Star));
         Grid.SetRow(controls, 0);
-        panel.Children.Add(controls);
+        right.Children.Add(controls);
 
         // The chart takes the space the controls leave: the source's chart
         // is docked to fill its panel, and the rewrite's is given the rest.
         Grid.SetRow(_chart, 1);
-        panel.Children.Add(_chart);
+        right.Children.Add(_chart);
+
+        // The watchlist sits beside the session selector, the source's
+        // own left panel.
+        var left = new StackPanel { Orientation = Orientation.Vertical };
+        left.Children.Add(_sessions);
+        left.Children.Add(_watchlist);
+
+        var tabs = new TabControl();
+        tabs.Items.Add(new TabItem { Header = _orders.Caption, Content = _orders });
+        tabs.Items.Add(new TabItem { Header = _statisticsPanel.Caption, Content = _statisticsPanel });
+
+        Grid.SetColumn(left, 0);
+        Grid.SetRow(left, 0);
+        Grid.SetColumn(right, 1);
+        Grid.SetRow(right, 0);
+        Grid.SetColumnSpan(tabs, 2);
+        Grid.SetRow(tabs, 1);
+        panel.Children.Add(left);
+        panel.Children.Add(right);
+        panel.Children.Add(tabs);
 
         Content = panel;
     }
@@ -82,6 +160,15 @@ public sealed class WorkspaceControl : ContentControl
     /// writes. The control holds no session state of its own.
     /// </summary>
     public WorkspaceEditor Editor => _editor;
+
+    /// <summary>The signals panel, the source's "Orders" tab.</summary>
+    public ReadingPanel OrdersPanel => _orders;
+
+    /// <summary>The statistics panel, the source's "Statistics" tab.</summary>
+    public ReadingPanel StatisticsPanel => _statisticsPanel;
+
+    /// <summary>The watchlist, the left panel beside the selector.</summary>
+    public WatchlistPanel Watchlist => _watchlist;
 
     /// <summary>
     /// The indicator list: the rows the trader picks an indicator from.
@@ -213,6 +300,27 @@ public sealed class WorkspaceControl : ContentControl
         }
 
         BuildPropertyRows();
+        UpdateReadingPanels();
+    }
+
+    /// <summary>
+    /// Re-projects all three panels for the bound session: both signal
+    /// panels from the one filtered set, the watchlist over the catalogue.
+    /// The store has no writer in production, so the panels show zero
+    /// rows and the watchlist's price columns carry their reason.
+    /// </summary>
+    private void UpdateReadingPanels()
+    {
+        AnalysisSession? session = _editor.Session;
+        if (session is null)
+        {
+            return;
+        }
+
+        _orders.SetRows(_signals.RowsFor(session.Symbol));
+        _statisticsPanel.SetRows(_statistics.RowsFor(session.Symbol));
+        _watchlist.SetRows(_watchlistModel.Rows(SessionCatalogue.DataBearingSymbols));
+        _watchlist.SetEmptyReason(EmptyColumnsReason);
     }
 
     /// <summary>

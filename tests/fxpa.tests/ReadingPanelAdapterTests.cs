@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
+using Avalonia.Controls;
+using Avalonia.Threading;
 using Fxpa.App;
 using Fxpa.Core;
+using Fxpa.Core.Data;
 using Fxpa.Core.Session;
 using Xunit;
 
@@ -183,6 +186,83 @@ public class ReadingPanelAdapterTests
             Assert.Equal(12, panel.RowCount);
             Assert.Contains("No live feed", panel.EmptyReason);
             Assert.Contains("offline history", panel.EmptyReason);
+        });
+    }
+
+    private static List<Bar> MinuteBars(int count)
+    {
+        var start = new DateTime(2010, 12, 27, 14, 40, 0);
+        var bars = new List<Bar>(count);
+        for (int i = 0; i < count; i++)
+        {
+            double open = 1.1000d + i * 0.0010d;
+            bars.Add(new Bar(start.AddMinutes(i), open, open + 0.0005d, open - 0.0005d, open + 0.0002d, 0d));
+        }
+
+        return bars;
+    }
+
+    private static WorkspaceControl Workspace(SignalBoard board)
+    {
+        AppConst.InitAppSettings();
+        var control = new WorkspaceControl(board);
+        AnalysisSession session = control.Open(Symbol.GBPUSD);
+        session.LoadBars(MinuteBars(120));
+        return control;
+    }
+
+    [Fact]
+    public void A_populated_store_reaches_both_bound_panels()
+    {
+        HeadlessPlatform.Ensure();
+
+        HeadlessPlatform.Run(() =>
+        {
+            WorkspaceControl control = Workspace(Board());
+
+            Assert.Equal(2, control.OrdersPanel.RowCount);
+            Assert.Equal(2, control.StatisticsPanel.RowCount);
+            Assert.Equal("GBPUSD", control.OrdersPanel.RowCells(0)[0]);
+            Assert.Equal("11:00:00", Tail(control.OrdersPanel.RowCells(0)[3]));
+            Assert.Equal("Up", control.OrdersPanel.RowCells(0)[2]);
+        });
+    }
+
+    [Fact]
+    public void Changing_the_bound_session_re_filters_both_panels()
+    {
+        HeadlessPlatform.Ensure();
+
+        HeadlessPlatform.Run(() =>
+        {
+            WorkspaceControl control = Workspace(Board());
+
+            Assert.Equal(2, control.OrdersPanel.RowCount);
+            control.Open(Symbol.EURUSD);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(1, control.OrdersPanel.RowCount);
+            Assert.Equal("EURUSD", control.OrdersPanel.RowCells(0)[0]);
+            Assert.Equal(1, control.StatisticsPanel.RowCount);
+            Assert.Equal("EURUSD", control.StatisticsPanel.RowCells(0)[0]);
+        });
+    }
+
+    [Fact]
+    public void The_workspace_shows_the_panels_in_the_sources_arrangement()
+    {
+        HeadlessPlatform.Ensure();
+
+        HeadlessPlatform.Run(() =>
+        {
+            WorkspaceControl control = Workspace(new SignalBoard());
+
+            Assert.Equal("Orders", control.OrdersPanel.Caption);
+            Assert.Equal("Statistics", control.StatisticsPanel.Caption);
+            Assert.Equal(0, control.OrdersPanel.RowCount);
+            Assert.Equal(0, control.StatisticsPanel.RowCount);
+            Assert.Equal(12, control.Watchlist.RowCount);
+            Assert.Contains("No live feed", control.Watchlist.EmptyReason);
         });
     }
 
