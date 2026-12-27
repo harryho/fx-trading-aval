@@ -147,4 +147,54 @@ public class DataPathAdapterTests
             }
         });
     }
+
+    [Fact]
+    public void The_period_change_rebuckets_the_loaded_bars_and_records_no_failure()
+    {
+        HeadlessPlatform.Ensure();
+
+        HeadlessPlatform.Run(() =>
+        {
+            AppConst.InitAppSettings();
+            WorkspaceControl workspace = Workspace(Path.Combine(RepoRoot(), "src", "Fxpa.App"));
+            AnalysisSession session = workspace.Open(Symbol.GBPUSD);
+            Assert.Equal(3300, session.Bars.Count);
+
+            int announced = 0;
+            workspace.Editor.Changed += _ => announced++;
+            workspace.Editor.ChoosePeriod(Interval.MIN5);
+
+            Assert.Equal(Interval.MIN5, session.Period);
+            Assert.Equal(1, announced);
+            Assert.True(session.Bars.Count > 0, "the re-bucketed bars are empty");
+            Assert.True(session.Bars.Count < 3300, "the bars did not re-bucket");
+            Assert.Equal("none", new WorkspaceDiagnostics(session).Publish().LastFailureText);
+        });
+    }
+
+    [Fact]
+    public void The_load_key_is_the_files_own_interval_and_the_period_never_reloads_at_another_path()
+    {
+        HeadlessPlatform.Ensure();
+
+        HeadlessPlatform.Run(() =>
+        {
+            // The load happens once, on open, keyed by the file's own interval.
+            // A period change re-buckets the loaded bars; it never re-invokes
+            // the chain at a different interval - which, on the bundled tree,
+            // would be a missing path and a spurious failure on every change.
+            AppConst.InitAppSettings();
+            Assert.Equal(Interval.MIN1, OfflineDataProvider.LoadKey);
+
+            WorkspaceControl workspace = Workspace(Path.Combine(RepoRoot(), "src", "Fxpa.App"));
+            AnalysisSession session = workspace.Open(Symbol.GBPUSD);
+            Assert.Equal(3300, session.Bars.Count);
+
+            workspace.Editor.ChoosePeriod(Interval.MIN15);
+            workspace.Editor.ChoosePeriod(Interval.DAY1);
+
+            Assert.Equal("none", new WorkspaceDiagnostics(session).Publish().LastFailureText);
+            Assert.True(session.Bars.Count > 0, "the re-bucketed bars are empty");
+        });
+    }
 }
