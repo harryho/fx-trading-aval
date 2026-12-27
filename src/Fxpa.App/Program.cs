@@ -192,6 +192,35 @@ internal static class Program
             return 8;
         }
 
+        // The failure path: a symbol with no bundled history. The app
+        // must not crash, the session must hold no bars, and the failure
+        // must be recorded on that session alone.
+        AnalysisSession missing = workspace.Open(Symbol.USDJPY);
+        WorkspaceSnapshot failureSnapshot = new WorkspaceDiagnostics(missing).Publish();
+        Console.WriteLine(
+            $"avalonia-smoke failure bars={missing.Bars.Count} "
+            + $"status=\"{workspace.StatusText}\" "
+            + $"diagnostics=\"{failureSnapshot.LastFailureText}\"");
+        if (missing.Bars.Count != 0
+            || failureSnapshot.LastFailure is null
+            || failureSnapshot.LastFailure.Kind != "failed data load"
+            || string.IsNullOrEmpty(failureSnapshot.LastFailure.Detail))
+        {
+            Console.WriteLine("avalonia-smoke failure=NOT-HONEST");
+            return 13;
+        }
+
+        // The failure is the session's own: the bundled session keeps its
+        // bars and records no failure of its own.
+        AnalysisSession reloaded = workspace.Open(Symbol.GBPUSD);
+        WorkspaceSnapshot clean = new WorkspaceDiagnostics(reloaded).Publish();
+        Console.WriteLine($"avalonia-smoke reload bars={reloaded.Bars.Count} last-failure={clean.LastFailureText}");
+        if (reloaded.Bars.Count != 3300 || clean.LastFailure is not null)
+        {
+            Console.WriteLine("avalonia-smoke failure=LEAKED-TO-ANOTHER-SESSION");
+            return 14;
+        }
+
         return 0;
     }
 

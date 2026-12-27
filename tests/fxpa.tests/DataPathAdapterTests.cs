@@ -1,0 +1,150 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Fxpa.App;
+using Fxpa.Core;
+using Fxpa.Core.Data;
+using Fxpa.Core.Session;
+using Xunit;
+
+namespace fxpa.tests;
+
+/// <summary>
+/// The data path through the workspace's own controls: the bundled history
+/// reaches the session on open; a symbol with no history file leaves the
+/// session with no bars and a recorded "failed data load" - on that session
+/// alone - stated in the trader's language, with no stale bars left behind.
+/// Every fact runs on the headless platform's own thread: Avalonia's
+/// controls are thread-affine once the platform is up, so the facts hand
+/// their work to it and the dispatcher serialises them.
+/// </summary>
+public class DataPathAdapterTests
+{
+    private static string RepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Fxpa.sln")))
+        {
+            dir = dir.Parent!;
+        }
+
+        Assert.NotNull(dir);
+        return dir!.FullName;
+    }
+
+    private static WorkspaceControl Workspace(string dataRoot)
+        => new(new SignalBoard(), dataRoot);
+
+    [Fact]
+    public void The_workspace_loads_the_bundled_history_on_open()
+    {
+        HeadlessPlatform.Ensure();
+
+        HeadlessPlatform.Run(() =>
+        {
+            AppConst.InitAppSettings();
+            WorkspaceControl workspace = Workspace(Path.Combine(RepoRoot(), "src", "Fxpa.App"));
+
+            AnalysisSession session = workspace.Open(Symbol.GBPUSD);
+
+            // The discriminators are the bar count and the last bar's time -
+            // never the first, which the old synthetic builder shared.
+            Assert.Equal(3300, session.Bars.Count);
+            Assert.Equal(new DateTime(2010, 12, 31, 20, 59, 0), session.Bars[session.Bars.Count - 1].Time);
+            Assert.Equal("none", new WorkspaceDiagnostics(session).Publish().LastFailureText);
+        });
+    }
+
+    [Fact]
+    public void The_workspace_records_a_failed_data_load_for_a_symbol_with_no_bundled_file()
+    {
+        HeadlessPlatform.Ensure();
+
+        HeadlessPlatform.Run(() =>
+        {
+            AppConst.InitAppSettings();
+            WorkspaceControl workspace = Workspace(Path.Combine(RepoRoot(), "src", "Fxpa.App"));
+
+            AnalysisSession session = workspace.Open(Symbol.USDJPY);
+            WorkspaceSnapshot snapshot = new WorkspaceDiagnostics(session).Publish();
+
+            Assert.Empty(session.Bars);
+            Assert.NotNull(snapshot.LastFailure);
+            Assert.Equal("failed data load", snapshot.LastFailure!.Kind);
+            Assert.False(string.IsNullOrEmpty(snapshot.LastFailure.Detail));
+        });
+    }
+
+    [Fact]
+    public void The_failure_is_the_sessions_own_never_another_sessions()
+    {
+        HeadlessPlatform.Ensure();
+
+        HeadlessPlatform.Run(() =>
+        {
+            AppConst.InitAppSettings();
+            WorkspaceControl workspace = Workspace(Path.Combine(RepoRoot(), "src", "Fxpa.App"));
+
+            AnalysisSession bundled = workspace.Open(Symbol.GBPUSD);
+            workspace.Open(Symbol.USDJPY);
+            AnalysisSession reloaded = workspace.Open(Symbol.GBPUSD);
+
+            Assert.Same(bundled, reloaded);
+            Assert.Equal(3300, reloaded.Bars.Count);
+            Assert.Equal("none", new WorkspaceDiagnostics(reloaded).Publish().LastFailureText);
+        });
+    }
+
+    [Fact]
+    public void The_workspace_states_the_failure_in_the_traders_language()
+    {
+        HeadlessPlatform.Ensure();
+
+        HeadlessPlatform.Run(() =>
+        {
+            AppConst.InitAppSettings();
+            WorkspaceControl workspace = Workspace(Path.Combine(RepoRoot(), "src", "Fxpa.App"));
+
+            workspace.Open(Symbol.USDJPY);
+
+            Assert.Contains("failed data load", workspace.StatusText);
+        });
+    }
+
+    [Fact]
+    public void The_workspace_leaves_no_stale_bars_when_a_load_fails()
+    {
+        HeadlessPlatform.Ensure();
+
+        HeadlessPlatform.Run(() =>
+        {
+            // The clear-on-failure is enforced, not incidental: a session
+            // that holds bars is emptied by a failed reopen, so the chart
+            // can never show stale data after a load failure.
+            AppConst.InitAppSettings();
+            string emptyRoot = Path.Combine(Path.GetTempPath(), "fxpa-tests-empty-" + Guid.NewGuid().ToString("N"));
+            WorkspaceControl workspace = Workspace(emptyRoot);
+            try
+            {
+                AnalysisSession session = workspace.Open(Symbol.GBPUSD);
+                Assert.Empty(session.Bars);
+                Assert.NotNull(new WorkspaceDiagnostics(session).Publish().LastFailure);
+
+                session.LoadBars(new List<Bar> { new(new DateTime(2010, 12, 27, 14, 40, 0), 1.1, 1.2, 1.0, 1.15, 0d) });
+                Assert.Single(session.Bars);
+
+                AnalysisSession reopened = workspace.Open(Symbol.GBPUSD);
+
+                Assert.Same(session, reopened);
+                Assert.Empty(reopened.Bars);
+            }
+            finally
+            {
+                if (Directory.Exists(emptyRoot))
+                {
+                    Directory.Delete(emptyRoot, true);
+                }
+            }
+        });
+    }
+}

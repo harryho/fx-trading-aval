@@ -195,6 +195,13 @@ public sealed class WorkspaceControl : ContentControl
     public FxpaChart Chart => _chart;
 
     /// <summary>
+    /// The workspace's own status line: the scheme in force and the last
+    /// failure, in the trader's language. It is the honest state made
+    /// visible when a load fails.
+    /// </summary>
+    public string StatusText => _readout.Text ?? string.Empty;
+
+    /// <summary>
     /// Opens the catalogue's session for the symbol and feeds it the
     /// bundled history through the provider chain. A failed load leaves
     /// the session with no bars and records the failure on that session -
