@@ -52,7 +52,6 @@ internal static class Program
 
         var workspace = new WorkspaceControl();
         AnalysisSession session = workspace.Open(Symbol.GBPUSD);
-        session.LoadBars(SmokeBars());
         var window = new Window
         {
             Width = 640,
@@ -75,6 +74,28 @@ internal static class Program
         {
             Console.WriteLine("avalonia-smoke workspace=NOT-IN-STEP");
             return 4;
+        }
+
+        // The data path: the session is fed the bundled history through
+        // the provider chain. The discriminators are the bar count and
+        // the last bar's time - never the first, which the synthetic
+        // series shared.
+        string lastBar = session.Bars.Count > 0
+            ? session.Bars[session.Bars.Count - 1].Time.ToString("yyyy-MM-dd HH:mm")
+            : "none";
+        bool syntheticBuilder = typeof(WorkspaceControl).Assembly
+            .GetTypes()
+            .SelectMany(t => t.GetMethods(
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Instance))
+            .Any(m => m.Name == "SmokeBars");
+        Console.WriteLine(
+            $"avalonia-smoke data symbol={session.Symbol} bars={session.Bars.Count} last={lastBar} "
+            + $"synthetic-builder={(syntheticBuilder ? "PRESENT" : "absent")}");
+        if (session.Bars.Count != 3300 || lastBar != "2010-12-31 20:59" || syntheticBuilder)
+        {
+            Console.WriteLine("avalonia-smoke data=NOT-THE-BUNDLED-HISTORY");
+            return 12;
         }
 
         // The reading panels: the source's captions and headers, and the
@@ -190,7 +211,6 @@ internal static class Program
 
         var workspace = new WorkspaceControl();
         AnalysisSession session = workspace.Open(Symbol.GBPUSD);
-        session.LoadBars(SmokeBars());
         var window = new Window
         {
             Title = "FXPA — the analysis session workspace",
@@ -203,23 +223,6 @@ internal static class Program
         Console.WriteLine("fxpa interactive: close the window to exit");
         lifetime.Start(Array.Empty<string>());
         return 0;
-    }
-
-    private static List<Bar> SmokeBars()
-    {
-        var bars = new List<Bar>();
-        var start = new DateTime(2010, 12, 27, 14, 40, 0);
-        for (int i = 0; i < 120; i++)
-        {
-            double open = 1.1000d + 0.0200d * Math.Sin(i * Math.PI / 24d);
-            double close = open + 0.0008d * Math.Cos(i * Math.PI / 12d);
-            bars.Add(new Bar(start.AddMinutes(i), open,
-                Math.Max(open, close) + 0.0010d,
-                Math.Min(open, close) - 0.0010d,
-                close, 0d));
-        }
-
-        return bars;
     }
 
     private static bool IsNonBlank(string pngPath)

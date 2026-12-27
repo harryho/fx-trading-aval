@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Fxpa.Core;
+using Fxpa.Core.Data;
 using Fxpa.Core.Indicators;
 using Fxpa.Core.Session;
 
@@ -67,18 +68,25 @@ public sealed class WorkspaceControl : ContentControl
     private readonly ReadingPanel _statisticsPanel = new("Statistics");
     private readonly WatchlistPanel _watchlist = new();
     private readonly WorkspaceEditor _editor;
+    private readonly string _dataRoot;
     private IReadOnlyList<string> _shown = Array.Empty<string>();
     private IReadOnlyList<IndicatorProperty>? _shownProperties;
     private bool _writing;
 
     public WorkspaceControl()
-        : this(new SignalBoard())
+        : this(new SignalBoard(), null)
     {
     }
 
     public WorkspaceControl(SignalBoard board)
+        : this(board, null)
+    {
+    }
+
+    public WorkspaceControl(SignalBoard board, string? dataRoot)
     {
         _board = board;
+        _dataRoot = dataRoot ?? AppContext.BaseDirectory;
         _signals = new SignalsPanelModel(board);
         _statistics = new StatisticsPanelModel(board);
         _editor = new WorkspaceEditor(SessionCatalogue.Default());
@@ -187,10 +195,27 @@ public sealed class WorkspaceControl : ContentControl
     public FxpaChart Chart => _chart;
 
     /// <summary>
-    /// Opens the catalogue's session for the symbol and hands it back, so
-    /// the host can load that symbol's bars into it.
+    /// Opens the catalogue's session for the symbol and feeds it the
+    /// bundled history through the provider chain. A failed load leaves
+    /// the session with no bars and records the failure on that session -
+    /// the honest state, with no stale chart and no synthetic fallback.
     /// </summary>
-    public AnalysisSession Open(Symbol symbol) => _editor.Bind(symbol);
+    public AnalysisSession Open(Symbol symbol)
+    {
+        AnalysisSession session = _editor.Bind(symbol);
+        if (OfflineDataProvider.TryLoad(_dataRoot, symbol, OfflineDataProvider.LoadKey, out List<Bar> bars, out string detail))
+        {
+            session.LoadBars(bars);
+        }
+        else
+        {
+            session.LoadBars(Array.Empty<Bar>());
+            session.RecordFailure("failed data load", detail);
+        }
+
+        Refresh();
+        return session;
+    }
 
     private void OnEditorChanged(WorkspaceEditor editor)
     {

@@ -15,4 +15,8 @@
     <ProjectReference Include="..\Fxpa.Render\Fxpa.Render.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="fxd\GBPUSD\MIN1\local\GBPUSD.cdl" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
