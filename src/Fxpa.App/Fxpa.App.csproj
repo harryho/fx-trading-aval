@@ -11,6 +11,7 @@
     <PackageReference Include="Avalonia" Version="12.2.1" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
     <PackageReference Include="Avalonia.Headless" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Themes.Simple" Version="12.2.1" />
     <PackageReference Include="SkiaSharp" Version="3.119.4" />
     <ProjectReference Include="..\Fxpa.Render\Fxpa.Render.csproj" />
   </ItemGroup>

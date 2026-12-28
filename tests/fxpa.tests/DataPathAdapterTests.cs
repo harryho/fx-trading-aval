@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Reflection;
 using Fxpa.App;
 using Fxpa.Core;
 using Fxpa.Core.Data;
@@ -196,5 +198,23 @@ public class DataPathAdapterTests
             Assert.Equal("none", new WorkspaceDiagnostics(session).Publish().LastFailureText);
             Assert.True(session.Bars.Count > 0, "the re-bucketed bars are empty");
         });
+    }
+
+    [Fact]
+    public void The_app_carries_no_synthetic_bar_builder()
+    {
+        // The app draws the bundled history and nothing made up: the
+        // builder the first workspace was demonstrated with is gone, and
+        // its name must not come back.
+        const BindingFlags Every = BindingFlags.Public | BindingFlags.NonPublic
+                                   | BindingFlags.Static | BindingFlags.Instance;
+        string[] builders = typeof(WorkspaceControl).Assembly
+            .GetTypes()
+            .SelectMany(type => type.GetMethods(Every))
+            .Where(method => method.Name == "SmokeBars")
+            .Select(method => method.DeclaringType + "." + method.Name)
+            .ToArray();
+
+        Assert.Empty(builders);
     }
 }

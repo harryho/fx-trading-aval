@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Headless;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using Fxpa.Core;
 using Fxpa.Core.Charting;
 using Fxpa.Core.Data;
@@ -132,11 +133,29 @@ internal static class Program
         // The chart's own contribution: it is sized, its binding follows the
         // session, and its pixels carry the session's data.
         FxpaChart chart = workspace.Chart;
+
+        // The size is read after the layout pass the two added indicators
+        // asked for; read before it, the bounds are the previous layout's.
+        Dispatcher.UIThread.RunJobs();
         Console.WriteLine($"avalonia-smoke chart-bounds={chart.Bounds.Width}x{chart.Bounds.Height}");
         if (chart.Bounds.Width <= 0 || chart.Bounds.Height <= 0)
         {
             Console.WriteLine("avalonia-smoke chart=NOT-SIZED");
             return 5;
+        }
+
+        // The chart keeps the size it had before the workspace's controls
+        // were themed, and all of it lies inside the window.
+        Point? placed = chart.TranslatePoint(new Point(0, 0), window);
+        bool onWindow = placed is not null
+                        && placed.Value.X >= 0 && placed.Value.Y >= 0
+                        && placed.Value.X + chart.Bounds.Width <= window.ClientSize.Width
+                        && placed.Value.Y + chart.Bounds.Height <= window.ClientSize.Height;
+        Console.WriteLine($"avalonia-smoke chart-floor=320x366 on-window={onWindow}");
+        if (chart.Bounds.Width < 320 || chart.Bounds.Height < 366 || !onWindow)
+        {
+            Console.WriteLine("avalonia-smoke chart=SHRUNK");
+            return 15;
         }
 
         int colour = ColourIndex(workspace);

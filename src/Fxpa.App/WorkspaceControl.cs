@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Fxpa.Core;
 using Fxpa.Core.Data;
 using Fxpa.Core.Indicators;
@@ -52,10 +54,16 @@ public sealed class WorkspaceControl : ContentControl
         "No live feed - these columns fill only from a live server, "
         + "and this app runs on offline history.";
 
+    // The side column's width leaves the chart its 320 pixels inside the
+    // smallest window the workspace is measured in.
+    private const double SideColumnWidth = 288;
+
     private readonly FxpaChart _chart = new();
     private readonly ComboBox _sessions = new();
     private readonly ComboBox _periods = new();
     private readonly ComboBox _picker = new();
+    private readonly Button _add = new() { Content = "Add" };
+    private readonly Button _remove = new() { Content = "Remove" };
     private readonly ListBox _indicators = new();
     private readonly StackPanel _properties = new();
     private readonly TextBlock _session = new();
@@ -101,11 +109,8 @@ public sealed class WorkspaceControl : ContentControl
         _picker.ItemsSource = IndicatorPicker.Names;
         _picker.SelectedIndex = 0;
 
-        var add = new Button { Content = "Add" };
-        add.Click += (_, _) => AddSelected();
-
-        var remove = new Button { Content = "Remove" };
-        remove.Click += (_, _) => RemoveSelected();
+        _add.Click += (_, _) => AddSelected();
+        _remove.Click += (_, _) => RemoveSelected();
 
         _indicators.SelectionChanged += (_, _) => OnIndicatorChosen();
 
@@ -114,37 +119,47 @@ public sealed class WorkspaceControl : ContentControl
         _watchlist.SetHeaders(WatchlistModel.Headers);
 
         var panel = new Grid { Margin = new Thickness(8) };
-        panel.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        panel.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(SideColumnWidth)));
         panel.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
         panel.RowDefinitions.Add(new RowDefinition(GridLength.Star));
         panel.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
 
-        var controls = new StackPanel();
-        controls.Children.Add(_session);
-        controls.Children.Add(_readout);
-        controls.Children.Add(_periods);
-        controls.Children.Add(_picker);
-        controls.Children.Add(add);
-        controls.Children.Add(remove);
-        controls.Children.Add(_indicators);
-        controls.Children.Add(_properties);
+        var pick = new Grid();
+        pick.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+        pick.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        pick.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        Grid.SetColumn(_picker, 0);
+        Grid.SetColumn(_add, 1);
+        Grid.SetColumn(_remove, 2);
+        pick.Children.Add(_picker);
+        pick.Children.Add(_add);
+        pick.Children.Add(_remove);
 
-        var right = new Grid();
-        right.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-        right.RowDefinitions.Add(new RowDefinition(GridLength.Star));
-        Grid.SetRow(controls, 0);
-        right.Children.Add(controls);
+        _sessions.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _periods.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _picker.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _readout.TextWrapping = TextWrapping.Wrap;
 
-        // The chart takes the space the controls leave: the source's chart
-        // is docked to fill its panel, and the rewrite's is given the rest.
-        Grid.SetRow(_chart, 1);
-        right.Children.Add(_chart);
+        // The side column holds every control but the chart's own, so the
+        // chart has the whole height the reading panels leave: the
+        // source's chart fills its panel under one tool row. The watchlist
+        // sits under the session selector, the source's own left panel.
+        var side = new StackPanel { Margin = new Thickness(0, 0, 8, 0) };
+        side.Children.Add(_session);
+        side.Children.Add(_sessions);
+        side.Children.Add(_periods);
+        side.Children.Add(pick);
+        side.Children.Add(_indicators);
+        side.Children.Add(_properties);
+        side.Children.Add(_readout);
+        side.Children.Add(_watchlist);
 
-        // The watchlist sits beside the session selector, the source's
-        // own left panel.
-        var left = new StackPanel { Orientation = Orientation.Vertical };
-        left.Children.Add(_sessions);
-        left.Children.Add(_watchlist);
+        var left = new ScrollViewer
+        {
+            Content = side,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        };
 
         var tabs = new TabControl();
         tabs.Items.Add(new TabItem { Header = _orders.Caption, Content = _orders });
@@ -152,12 +167,12 @@ public sealed class WorkspaceControl : ContentControl
 
         Grid.SetColumn(left, 0);
         Grid.SetRow(left, 0);
-        Grid.SetColumn(right, 1);
-        Grid.SetRow(right, 0);
+        Grid.SetColumn(_chart, 1);
+        Grid.SetRow(_chart, 0);
         Grid.SetColumnSpan(tabs, 2);
         Grid.SetRow(tabs, 1);
         panel.Children.Add(left);
-        panel.Children.Add(right);
+        panel.Children.Add(_chart);
         panel.Children.Add(tabs);
 
         Content = panel;
@@ -193,6 +208,12 @@ public sealed class WorkspaceControl : ContentControl
     /// indicators' overlays.
     /// </summary>
     public FxpaChart Chart => _chart;
+
+    /// <summary>The button that adds the picked indicator.</summary>
+    public Button AddButton => _add;
+
+    /// <summary>The drop-down the trader picks the time period from.</summary>
+    public ComboBox PeriodChooser => _periods;
 
     /// <summary>
     /// The workspace's own status line: the scheme in force and the last
