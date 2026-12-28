@@ -320,14 +320,19 @@ public class CorePurityTests
                     && memberName is "get_Indicators" or "AddIndicator" or "RemoveIndicator" or "SetPeriod")
                 || (declaringType == "Fxpa.Core.Indicators.IndicatorProperty" && memberName == "Write")
                 || (declaringType == "Fxpa.Core.Session.SignalBoard" && memberName == "Record")
-                || declaringType == "Fxpa.Core.Data.CdlLoader";
+                || declaringType == "Fxpa.Core.Data.CdlLoader"
+                || declaringType is "Fxpa.Core.Drawings.Drawing" or "Fxpa.Core.Drawings.DrawingHits"
+                    or "Fxpa.Core.Drawings.DrawingShapes" or "Fxpa.Core.Drawings.DrawingText"
+                    or "Fxpa.Core.Drawings.TimeAxis"
+                || (declaringType == "Fxpa.Core.Charting.ChartViewState" && memberName == "PixelAt");
 
             Assert.False(
                 reachesPastTheSurface,
                 $"Fxpa.App.dll references {declaringType}::{memberName} - "
                 + "the workspace writes the session through the editing surface only, "
                 + "and fills the reading store from nowhere, and reads the data file "
-                + "only through the provider chain");
+                + "only through the provider chain, and reaches the drawings only "
+                + "through the session's drawing rules");
         }
     }
 

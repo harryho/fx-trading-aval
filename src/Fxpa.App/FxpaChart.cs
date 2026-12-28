@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Fxpa.Core.Charting;
 using Fxpa.Core.Data;
+using Fxpa.Core.Drawings;
 using Fxpa.Core.Session;
 using Fxpa.Render;
 using SkiaSharp;
@@ -21,8 +22,9 @@ namespace Fxpa.App;
 
 /// <summary>
 /// The chart control: it hosts the core's view state and maps pointer,
-/// wheel and menu events onto the core's rules. Every pixel comes from the
-/// render layer's painter; this class does no chart arithmetic of its own.
+/// wheel, key and menu events onto the core's rules. Every pixel comes
+/// from the render layer's painter; this class does no chart arithmetic
+/// of its own.
 /// </summary>
 public sealed class FxpaChart : Control
 {
@@ -40,17 +42,25 @@ public sealed class FxpaChart : Control
         MinWidth = 320;
         MinHeight = 240;
 
+        // Escape, Delete and typed text reach the chart only while it
+        // holds the keyboard focus.
+        Focusable = true;
+
         _host.Changed += OnHostChanged;
         BuildContextMenu();
-        DoubleTapped += (_, _) =>
+        DoubleTapped += (_, e) =>
         {
-            ChartViewState? view = View;
-            if (view is null)
+            AnalysisSession? session = _host.Session;
+            if (session is null)
             {
                 return;
             }
 
-            view.ToggleCrosshair();
+            // The session decides what the double-click is: a selection,
+            // or the crosshair's toggle when it lands on no drawing.
+            session.Drawings.DoubleClicked(
+                ToPt(e.GetPosition(this)),
+                e.KeyModifiers.HasFlag(KeyModifiers.Control));
             InvalidateVisual();
         };
     }
@@ -71,6 +81,12 @@ public sealed class FxpaChart : Control
             }
 
             _host.Bind(value, HostHeight());
+            if (value is not null)
+            {
+                // The hit rule measures a text with the painter's own font.
+                value.Drawings.MeasureText = HeadlessChartRenderer.MeasureDrawingText;
+            }
+
             _menu = value is null ? null : new ChartContextMenu(value.View);
             BuildContextMenu();
             InvalidateVisual();
@@ -100,10 +116,24 @@ public sealed class FxpaChart : Control
     {
         base.OnPointerPressed(e);
         PointerPoint point = e.GetCurrentPoint(this);
-        if (point.Properties.IsLeftButtonPressed)
+        if (!point.Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        // An armed tool or a selected drawing under the pointer takes the
+        // press; otherwise it starts the pan.
+        PressOutcome outcome = _host.Session is null
+            ? PressOutcome.Pan
+            : _host.Session.Drawings.PointerPressed(ToPt(e.GetPosition(this)), e.ClickCount);
+        if (outcome == PressOutcome.Pan)
         {
             _dragging = true;
             _dragLast = e.GetPosition(this);
+        }
+        else
+        {
+            InvalidateVisual();
         }
     }
 
@@ -117,6 +147,22 @@ public sealed class FxpaChart : Control
         }
 
         Point position = e.GetPosition(this);
+        DrawingSet? drawings = _host.Session?.Drawings;
+        if (drawings is not null)
+        {
+            if (drawings.ArmedTool is not null)
+            {
+                // The build needs the keys, so the pointer brings the
+                // focus back from whichever control was clicked last.
+                Focus();
+            }
+
+            if (drawings.PointerMoved(ToPt(position)))
+            {
+                InvalidateVisual();
+            }
+        }
+
         if (_dragging)
         {
             Vector delta = position - _dragLast;
@@ -140,6 +186,42 @@ public sealed class FxpaChart : Control
     {
         base.OnPointerReleased(e);
         _dragging = false;
+        _host.Session?.Drawings.PointerReleased();
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        DrawingKey? key = e.Key switch
+        {
+            Key.Escape => DrawingKey.Escape,
+            Key.Enter => DrawingKey.Enter,
+            Key.Back => DrawingKey.Backspace,
+            Key.Delete => DrawingKey.Delete,
+            _ => null,
+        };
+
+        DrawingSet? drawings = _host.Session?.Drawings;
+        if (key is null || drawings is null || !drawings.KeyPressed(key.Value))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        InvalidateVisual();
+    }
+
+    protected override void OnTextInput(TextInputEventArgs e)
+    {
+        base.OnTextInput(e);
+        DrawingSet? drawings = _host.Session?.Drawings;
+        if (drawings is null || e.Text is null || !drawings.TextTyped(e.Text))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        InvalidateVisual();
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
@@ -262,6 +344,7 @@ public sealed class FxpaChart : Control
                 ViewPanY = view.ViewPanY,
                 CrosshairVisible = view.CrosshairVisible,
                 CrosshairPosition = view.CrosshairPosition,
+                Drawings = _host.Session?.Drawings.Placements() ?? Array.Empty<DrawingPlacement>(),
             };
 
             ChartSurface surface = HeadlessChartRenderer.Render(canvas, binding.Bars, options);

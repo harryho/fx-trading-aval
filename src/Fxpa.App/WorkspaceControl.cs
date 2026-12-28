@@ -7,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Fxpa.Core;
 using Fxpa.Core.Data;
+using Fxpa.Core.Drawings;
 using Fxpa.Core.Indicators;
 using Fxpa.Core.Session;
 
@@ -54,6 +55,20 @@ public sealed class WorkspaceControl : ContentControl
         "No live feed - these columns fill only from a live server, "
         + "and this app runs on offline history.";
 
+    // The six tools, in the source's order. The source's buttons are
+    // images: the segment's tooltip and the last two's are its own
+    // wording, and it gives the three lines between them none, so those
+    // three name their tool in the rewrite's words.
+    private static readonly (DrawingKind Kind, string Caption, string Tip)[] Tools =
+    {
+        (DrawingKind.Segment, "Segment", "Draw Line Segment"),
+        (DrawingKind.Line, "Line", "Draw Line"),
+        (DrawingKind.HorizontalLine, "H-Line", "Draw Horizontal Line"),
+        (DrawingKind.VerticalLine, "V-Line", "Draw Vertical Line"),
+        (DrawingKind.FibonacciRetracement, "Fib", "Fibonacci Retracement"),
+        (DrawingKind.Text, "Text", "Text"),
+    };
+
     // The side column's width leaves the chart its 320 pixels inside the
     // smallest window the workspace is measured in.
     private const double SideColumnWidth = 288;
@@ -64,6 +79,7 @@ public sealed class WorkspaceControl : ContentControl
     private readonly ComboBox _picker = new();
     private readonly Button _add = new() { Content = "Add" };
     private readonly Button _remove = new() { Content = "Remove" };
+    private readonly Dictionary<DrawingKind, ToggleButton> _tools = new();
     private readonly ListBox _indicators = new();
     private readonly StackPanel _properties = new();
     private readonly TextBlock _session = new();
@@ -161,18 +177,38 @@ public sealed class WorkspaceControl : ContentControl
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
 
+        // One compact tool row above the chart, the source's own place
+        // for its drawing tools.
+        var toolRow = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach ((DrawingKind kind, string caption, string tip) in Tools)
+        {
+            var tool = new ToggleButton { Content = caption };
+            ToolTip.SetTip(tool, tip);
+            tool.Click += (_, _) => ArmTool(kind);
+            _tools.Add(kind, tool);
+            toolRow.Children.Add(tool);
+        }
+
+        var right = new Grid();
+        right.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        right.RowDefinitions.Add(new RowDefinition(GridLength.Star));
+        Grid.SetRow(toolRow, 0);
+        Grid.SetRow(_chart, 1);
+        right.Children.Add(toolRow);
+        right.Children.Add(_chart);
+
         var tabs = new TabControl();
         tabs.Items.Add(new TabItem { Header = _orders.Caption, Content = _orders });
         tabs.Items.Add(new TabItem { Header = _statisticsPanel.Caption, Content = _statisticsPanel });
 
         Grid.SetColumn(left, 0);
         Grid.SetRow(left, 0);
-        Grid.SetColumn(_chart, 1);
-        Grid.SetRow(_chart, 0);
+        Grid.SetColumn(right, 1);
+        Grid.SetRow(right, 0);
         Grid.SetColumnSpan(tabs, 2);
         Grid.SetRow(tabs, 1);
         panel.Children.Add(left);
-        panel.Children.Add(_chart);
+        panel.Children.Add(right);
         panel.Children.Add(tabs);
 
         Content = panel;
@@ -199,7 +235,7 @@ public sealed class WorkspaceControl : ContentControl
     public ListBox IndicatorList => _indicators;
 
     /// <summary>
-    /// The property rows: one row per property of the selected indicator.
+    /// The property rows: one row per property of the surface's subject.
     /// </summary>
     public StackPanel PropertyRows => _properties;
 
@@ -214,6 +250,9 @@ public sealed class WorkspaceControl : ContentControl
 
     /// <summary>The drop-down the trader picks the time period from.</summary>
     public ComboBox PeriodChooser => _periods;
+
+    /// <summary>The control that arms one drawing tool.</summary>
+    public ToggleButton ToolButton(DrawingKind kind) => _tools[kind];
 
     /// <summary>
     /// The workspace's own status line: the scheme in force and the last
@@ -327,6 +366,28 @@ public sealed class WorkspaceControl : ContentControl
 
     private void RemoveSelected() => _editor.RemoveSelected();
 
+    private void ArmTool(DrawingKind kind)
+    {
+        if (_editor.ArmTool(kind))
+        {
+            // The build takes Escape and typed text from the chart.
+            _chart.Focus();
+        }
+
+        // A refused tool must not stay pressed in: the buttons show the
+        // session's armed tool, not the last click.
+        SyncTools();
+    }
+
+    private void SyncTools()
+    {
+        DrawingKind? armed = _editor.ArmedTool;
+        foreach (KeyValuePair<DrawingKind, ToggleButton> tool in _tools)
+        {
+            tool.Value.IsChecked = tool.Key == armed;
+        }
+    }
+
     private void Refresh()
     {
         AnalysisSession? session = _editor.Session;
@@ -338,7 +399,11 @@ public sealed class WorkspaceControl : ContentControl
         WorkspaceSnapshot snapshot = new WorkspaceDiagnostics(session).Publish();
 
         _session.Text = snapshot.Symbol + " · " + snapshot.Period;
-        _readout.Text = "scheme: " + snapshot.Scheme + " · last failure: " + snapshot.LastFailureText;
+        _readout.Text = "scheme: " + snapshot.Scheme + " · last failure: " + snapshot.LastFailureText
+                        + " · tool: " + snapshot.ArmedToolText
+                        + " · drawings: " + snapshot.Drawings + " (" + snapshot.SelectedDrawings + " selected)";
+
+        SyncTools();
 
         ApplyList(_editor.IndicatorNames);
 
@@ -426,12 +491,14 @@ public sealed class WorkspaceControl : ContentControl
     }
 
     /// <summary>
-    /// Builds one row per property of the selected indicator: a number
-    /// field for a number, a drop-down for the moving-average type and a
-    /// text field for the colour. The rewrite's own control shapes; the
-    /// source's pen picker has no portable equivalent. The rows are built
-    /// when the selected indicator changes, so a change under the trader's
-    /// cursor does not replace the control they are typing in.
+    /// Builds one row per property of the surface's subject - the selected
+    /// indicator, or the one selected drawing: a number field for a
+    /// number, a drop-down for the moving-average type, a text field for a
+    /// colour or a wording, and plain text for a value that is only shown.
+    /// The rewrite's own control shapes; the source's pen picker has no
+    /// portable equivalent. The rows are built when the subject changes,
+    /// so a change under the trader's cursor does not replace the control
+    /// they are typing in.
     /// </summary>
     private void BuildPropertyRows()
     {
@@ -452,7 +519,11 @@ public sealed class WorkspaceControl : ContentControl
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             row.Children.Add(new TextBlock { Text = property.Label + ": " });
 
-            if (property.Kind == IndicatorPropertyKind.Number)
+            if (property.Kind == IndicatorPropertyKind.ReadOnly)
+            {
+                row.Children.Add(new TextBlock { Text = property.Value as string ?? string.Empty });
+            }
+            else if (property.Kind == IndicatorPropertyKind.Number)
             {
                 var box = new NumericUpDown
                 {

@@ -240,7 +240,16 @@ internal static class Program
             return 14;
         }
 
-        return 0;
+        if (windowed)
+        {
+            // The input legs deliver their events through the headless
+            // platform's own window, so a windowed run stops here and the
+            // gate's script runs the headless one for them.
+            Console.WriteLine("avalonia-smoke input-legs=not-run-on-a-windowed-backend");
+            return 24;
+        }
+
+        return SmokeInput.Run(window, workspace, reloaded);
     }
 
     private static int RunInteractive()
