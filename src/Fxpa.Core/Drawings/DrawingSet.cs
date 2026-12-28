@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Fxpa.Core.Charting;
+using Fxpa.Core.Indicators;
 using Fxpa.Core.Session;
 
 namespace Fxpa.Core.Drawings;
@@ -89,6 +90,34 @@ public sealed class DrawingSet
     /// agree on a text's rectangle.
     /// </summary>
     public Func<string, TextExtent> MeasureText { get; set; } = DrawingText.Estimate;
+
+    /// <summary>
+    /// The properties the property surface shows: the one selected
+    /// drawing's. No drawing selected, or several, offers nothing.
+    /// </summary>
+    public IReadOnlyList<IndicatorProperty> SelectedProperties
+    {
+        get
+        {
+            Drawing? only = null;
+            foreach (Drawing drawing in _items)
+            {
+                if (!drawing.Selected)
+                {
+                    continue;
+                }
+
+                if (only is not null)
+                {
+                    return Array.Empty<IndicatorProperty>();
+                }
+
+                only = drawing;
+            }
+
+            return only is null ? Array.Empty<IndicatorProperty>() : only.Properties;
+        }
+    }
 
     /// <summary>
     /// Raised when a tool is armed or disarmed, a drawing is added or

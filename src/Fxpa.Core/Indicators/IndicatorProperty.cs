@@ -4,14 +4,17 @@ using System.Collections.Generic;
 namespace Fxpa.Core.Indicators;
 
 /// <summary>
-/// What a property surface offers: a number, a moving-average type or a
-/// colour. A property the indicator does not expose is not offered.
+/// What a property surface offers: a number, a moving-average type, a
+/// colour, a wording or a value that is shown and not edited. A property
+/// its subject does not expose is not offered.
 /// </summary>
 public enum IndicatorPropertyKind
 {
     Number,
     MovingAverageType,
     Colour,
+    Text,
+    ReadOnly,
 }
 
 /// <summary>

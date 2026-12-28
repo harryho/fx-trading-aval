@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Fxpa.Core.Drawings;
 using Fxpa.Core.Indicators;
 
 namespace Fxpa.Core.Session;
@@ -97,17 +98,27 @@ public sealed class WorkspaceEditor
     }
 
     /// <summary>
-    /// The properties the property editor offers: the selected indicator's
-    /// own. Nothing is offered when no indicator is selected.
+    /// The properties the property editor offers. The surface has one
+    /// subject at a time: while any drawing is selected it is the
+    /// drawings' - the one selected drawing's own, or nothing for several -
+    /// and otherwise the selected indicator's own.
     /// </summary>
     public IReadOnlyList<IndicatorProperty> Properties
     {
         get
         {
+            if (_session is not null && _session.Drawings.SelectedCount > 0)
+            {
+                return _session.Drawings.SelectedProperties;
+            }
+
             SessionIndicator? selected = Selected;
             return selected is null ? Array.Empty<IndicatorProperty>() : selected.Properties;
         }
     }
+
+    /// <summary>The drawing tool armed on the bound session, or none.</summary>
+    public DrawingKind? ArmedTool => _session?.Drawings.ArmedTool;
 
     /// <summary>Raised when the surface changes.</summary>
     public event Action<WorkspaceEditor>? Changed
@@ -134,7 +145,13 @@ public sealed class WorkspaceEditor
     /// </summary>
     public AnalysisSession Bind(Symbol symbol)
     {
+        if (_session is not null)
+        {
+            _session.Drawings.Changed -= OnDrawingsChanged;
+        }
+
         _session = _catalogue.For(symbol);
+        _session.Drawings.Changed += OnDrawingsChanged;
         _selected = -1;
         RaiseChanged();
         return _session;
@@ -165,6 +182,12 @@ public sealed class WorkspaceEditor
         _session?.Drawings.DeselectAll();
         RaiseChanged();
     }
+
+    /// <summary>
+    /// Arms a drawing tool on the bound session; the answer is whether it
+    /// armed.
+    /// </summary>
+    public bool ArmTool(DrawingKind kind) => _session is not null && _session.Drawings.Arm(kind);
 
     /// <summary>
     /// Adds an indicator to the bound session. It is computed before it
@@ -203,32 +226,38 @@ public sealed class WorkspaceEditor
     }
 
     /// <summary>
-    /// Writes one property of the selected indicator. The write goes through
-    /// the model's own path: the property's write, then the indicator's
-    /// apply, which recomputes the values unless the property is a colour.
-    /// A colour the painter could not read is not written.
+    /// Writes one property of the surface's subject. An indicator's write
+    /// goes through the model's own path: the property's write, then the
+    /// indicator's apply, which recomputes the values unless the property
+    /// is a colour. A colour the painter could not read is not written,
+    /// and neither is a value that is only shown.
     /// </summary>
     public void WriteProperty(int propertyIndex, object? value)
     {
-        SessionIndicator? selected = Selected;
-        if (selected is null)
-        {
-            return;
-        }
-
-        IReadOnlyList<IndicatorProperty> properties = selected.Properties;
+        IReadOnlyList<IndicatorProperty> properties = Properties;
         if (propertyIndex < 0 || propertyIndex >= properties.Count)
         {
             return;
         }
 
         IndicatorProperty property = properties[propertyIndex];
-        if (property.Kind == IndicatorPropertyKind.Colour && !IsColour(value as string))
+        if (property.Kind == IndicatorPropertyKind.ReadOnly
+            || (property.Kind == IndicatorPropertyKind.Colour && !IsColour(value as string)))
         {
             return;
         }
 
-        selected.Apply(property, value);
+        if (_session is not null && _session.Drawings.SelectedCount > 0)
+        {
+            // A drawing's property is the drawing's own: nothing is
+            // recomputed.
+            property.Write(value);
+        }
+        else
+        {
+            Selected?.Apply(property, value);
+        }
+
         RaiseChanged();
     }
 
@@ -257,6 +286,8 @@ public sealed class WorkspaceEditor
 
         return true;
     }
+
+    private void OnDrawingsChanged(DrawingSet drawings) => RaiseChanged();
 
     /// <summary>
     /// Announces the change to the handlers holding the announcement.

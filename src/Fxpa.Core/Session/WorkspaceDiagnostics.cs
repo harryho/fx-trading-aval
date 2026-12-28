@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Fxpa.Core.Charting;
+using Fxpa.Core.Drawings;
 
 namespace Fxpa.Core.Session;
 
@@ -26,6 +27,26 @@ public sealed record WorkspaceSnapshot(
     /// The last failure, or the explicit "none" when there has been none.
     /// </summary>
     public string LastFailureText => LastFailure is null ? "none" : LastFailure.Kind + ": " + LastFailure.Detail;
+
+    /// <summary>The drawing tool being built, or none.</summary>
+    public DrawingKind? ArmedTool { get; init; }
+
+    /// <summary>Why the last attempt to arm a tool was refused, or none.</summary>
+    public string? ArmRefusal { get; init; }
+
+    /// <summary>How many drawings the session holds.</summary>
+    public int Drawings { get; init; }
+
+    /// <summary>How many of them are selected.</summary>
+    public int SelectedDrawings { get; init; }
+
+    /// <summary>
+    /// The armed tool, or the explicit "none" - with the reason, when the
+    /// last attempt to arm one was refused.
+    /// </summary>
+    public string ArmedToolText => ArmedTool is not null
+        ? ArmedTool.Value.ToString()
+        : ArmRefusal is null ? "none" : "none (refused: " + ArmRefusal + ")";
 }
 
 /// <summary>

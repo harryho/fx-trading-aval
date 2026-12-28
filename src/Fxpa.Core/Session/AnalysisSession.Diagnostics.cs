@@ -23,7 +23,13 @@ public sealed partial class AnalysisSession
             indicators.Add(indicator.Name);
         }
 
-        return new WorkspaceSnapshot(Symbol, Period, indicators, View.Scheme, _failure);
+        return new WorkspaceSnapshot(Symbol, Period, indicators, View.Scheme, _failure)
+        {
+            ArmedTool = Drawings.ArmedTool,
+            ArmRefusal = Drawings.ArmRefusal,
+            Drawings = Drawings.Count,
+            SelectedDrawings = Drawings.SelectedCount,
+        };
     }
 
     /// <summary>

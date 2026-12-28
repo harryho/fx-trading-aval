@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Fxpa.Core.Indicators;
 
 namespace Fxpa.Core.Drawings;
 
@@ -23,6 +24,20 @@ public sealed class Drawing
     {
         Kind = kind;
         Colour = colour;
+
+        var properties = new List<IndicatorProperty>
+        {
+            new("Kind", IndicatorPropertyKind.ReadOnly, () => Kind.ToString(), _ => { }),
+            new("Colour", IndicatorPropertyKind.Colour, () => Colour, written => Colour = written as string ?? Colour),
+        };
+
+        if (kind == DrawingKind.Text)
+        {
+            properties.Add(new IndicatorProperty(
+                "Text", IndicatorPropertyKind.Text, () => Text, written => Text = written as string ?? Text));
+        }
+
+        Properties = properties;
     }
 
     public DrawingKind Kind { get; }
@@ -39,6 +54,13 @@ public sealed class Drawing
     /// The control points the last selecting click or press landed on.
     /// </summary>
     public IReadOnlyList<int> HitPoints => _hitPoints;
+
+    /// <summary>
+    /// The properties the property surface offers for this drawing: its
+    /// kind, its colour and, for a text, its wording. The list is the same
+    /// object for the drawing's whole life.
+    /// </summary>
+    public IReadOnlyList<IndicatorProperty> Properties { get; }
 
     internal List<DrawingAnchor> AnchorList => _anchors;
 
