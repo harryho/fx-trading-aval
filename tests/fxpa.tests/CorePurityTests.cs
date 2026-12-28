@@ -319,13 +319,15 @@ public class CorePurityTests
                 || (declaringType == "Fxpa.Core.Session.AnalysisSession"
                     && memberName is "get_Indicators" or "AddIndicator" or "RemoveIndicator" or "SetPeriod")
                 || (declaringType == "Fxpa.Core.Indicators.IndicatorProperty" && memberName == "Write")
-                || (declaringType == "Fxpa.Core.Session.SignalBoard" && memberName == "Record");
+                || (declaringType == "Fxpa.Core.Session.SignalBoard" && memberName == "Record")
+                || declaringType == "Fxpa.Core.Data.CdlLoader";
 
             Assert.False(
                 reachesPastTheSurface,
                 $"Fxpa.App.dll references {declaringType}::{memberName} - "
                 + "the workspace writes the session through the editing surface only, "
-                + "and fills the reading store from nowhere");
+                + "and fills the reading store from nowhere, and reads the data file "
+                + "only through the provider chain");
         }
     }
 
