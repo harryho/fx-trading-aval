@@ -156,11 +156,13 @@ public sealed class WorkspaceEditor
     }
 
     /// <summary>
-    /// Selects the indicator the property editor acts on.
+    /// Selects the indicator the property editor acts on. The indicator
+    /// takes the property surface, so every drawing is deselected.
     /// </summary>
     public void Select(int index)
     {
         _selected = index;
+        _session?.Drawings.DeselectAll();
         RaiseChanged();
     }
 

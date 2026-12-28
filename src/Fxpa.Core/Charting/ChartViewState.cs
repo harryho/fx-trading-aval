@@ -230,6 +230,18 @@ public sealed class ChartViewState
     }
 
     /// <summary>
+    /// The pixel a drawing-space point is shown at: the composed mapping
+    /// itself, the inverse of the rule above.
+    /// </summary>
+    public Pt PixelAt(Pt drawingPoint)
+    {
+        RectF window = DrawingSpaceWindow();
+        return new Pt(
+            PlotArea.X + (drawingPoint.X - window.X) * ViewZoom,
+            PlotArea.Y + (window.Top - drawingPoint.Y) * (ViewZoomY * PriceScale));
+    }
+
+    /// <summary>
     /// Holds the horizontal scale at the floor of one pixel per bar. The
     /// fit re-derives the pan offset from the clamped scale by its
     /// placement, so the offset needs no compensation here.
