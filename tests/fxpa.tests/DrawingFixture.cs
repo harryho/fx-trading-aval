@@ -6,12 +6,15 @@ using Fxpa.Core.Charting;
 using Fxpa.Core.Data;
 using Fxpa.Core.Drawings;
 using Fxpa.Core.Session;
+using Fxpa.Render;
+using SkiaSharp;
 
 namespace fxpa.tests;
 
 /// <summary>
 /// The drawing contracts' shared ground: a session under a view whose
-/// mapping can be worked by hand.
+/// mapping can be worked by hand, and the chart host's own paint pass
+/// without the host.
 /// </summary>
 internal static class DrawingFixture
 {
@@ -86,5 +89,77 @@ internal static class DrawingFixture
         session.Drawings.PointerPressed(pixel, 2);
         session.Drawings.PointerReleased();
         session.Drawings.DoubleClicked(pixel, keepSelection);
+    }
+
+    /// <summary>
+    /// One paint pass as the chart host runs it: the session's bars and
+    /// drawings through the painter, and the view synced from the
+    /// geometry the painter built.
+    /// </summary>
+    public static SKBitmap Paint(AnalysisSession session, out ChartSurface surface, int width = 1024, int height = 640)
+    {
+        ChartViewState view = session.View;
+        SessionBinding binding = session.Bind(height);
+        var options = new RenderOptions
+        {
+            Width = width,
+            Height = height,
+            FirstBar = 0,
+            BarCount = binding.Bars.Count,
+            BarWidth = view.Appearance.ItemWidth,
+            ItemMargin = view.Appearance.ItemMargin,
+            FontSize = view.Appearance.AxisLabelFontSize,
+            Palette = view.Appearance.Palette,
+            Overlays = binding.Overlays,
+            Panes = binding.Panes,
+            ViewZoom = view.ViewZoom,
+            ViewPan = view.ViewPan,
+            ViewZoomY = view.ViewZoomY,
+            ViewPanY = view.ViewPanY,
+            Drawings = session.Drawings.Placements(),
+        };
+
+        var bitmap = new SKBitmap(width, height);
+        using var canvas = new SKCanvas(bitmap);
+        surface = HeadlessChartRenderer.Render(canvas, binding.Bars, options);
+        view.PlotArea = surface.Panes[0].PlotArea;
+        view.DisplayLimit = surface.DrawingSpaceDisplayLimit;
+        return bitmap;
+    }
+
+    /// <summary>
+    /// A session on a hundred bars of the bundled history, painted once
+    /// and fitted, as the workspace shows it when it opens.
+    /// </summary>
+    public static AnalysisSession FittedSession()
+    {
+        AppConst.InitAppSettings();
+        var session = new AnalysisSession(Symbol.GBPUSD);
+        session.LoadBars(BundledBars().GetRange(1000, 100));
+        session.Drawings.MeasureText = HeadlessChartRenderer.MeasureDrawingText;
+        Paint(session, out _).Dispose();
+        session.View.FitToScreen(horizontal: true, vertical: true);
+        Paint(session, out _).Dispose();
+        return session;
+    }
+
+    public static string Hex(SKColor colour) => $"#{colour.Red:X2}{colour.Green:X2}{colour.Blue:X2}";
+
+    /// <summary>How many pixels of the rectangle carry exactly that colour.</summary>
+    public static int Count(SKBitmap bitmap, string hex, float left, float top, float right, float bottom)
+    {
+        int count = 0;
+        for (int y = Math.Max(0, (int)top); y < Math.Min(bitmap.Height, (int)Math.Ceiling(bottom)); y++)
+        {
+            for (int x = Math.Max(0, (int)left); x < Math.Min(bitmap.Width, (int)Math.Ceiling(right)); x++)
+            {
+                if (Hex(bitmap.GetPixel(x, y)) == hex)
+                {
+                    count++;
+                }
+            }
+        }
+
+        return count;
     }
 }

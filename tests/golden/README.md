@@ -45,3 +45,4 @@ is telling you the change is a regression.
   in its scope, so their layout can change without moving this image. A layout change that moves
   the *window's* pixels is witnessed by the smoke's own assertions (`chart-bounds`, the panels'
   rows and the watchlist's visible reason), not by this file.
+- `M6-golden-drawings.png` pins the same **chart-content render with one drawing of each kind on it** — a segment, an endless line, a horizontal and a vertical line, a Fibonacci retracement and a text, built through the session's own rules at the fit view and painted by the one painter. Within-environment only, like the others.

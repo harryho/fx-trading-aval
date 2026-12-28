@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Fxpa.Core.Charting;
+using Fxpa.Core.Drawings;
 
 namespace Fxpa.Render;
 
@@ -34,4 +35,6 @@ public record RenderOptions(
     public bool CrosshairVisible { get; init; }
 
     public Pt CrosshairPosition { get; init; }
+
+    public IReadOnlyList<DrawingPlacement> Drawings { get; init; } = Array.Empty<DrawingPlacement>();
 }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Fxpa.Core.Charting;
 using Fxpa.Core.Data;
+using Fxpa.Core.Drawings;
 using SkiaSharp;
 
 namespace Fxpa.Render;
@@ -21,11 +22,28 @@ public static class HeadlessChartRenderer
     private static readonly SKColor BarFill = new(0x00, 0x80, 0x00);
     private static readonly SKColor Volume = new(0xDC, 0xDC, 0xDC);
 
+    // The selected look is the source's own: a light grey square on a
+    // control point, red on one the pointer landed on, and a red rule
+    // under a text.
+    private static readonly SKColor Handle = new(0xD3, 0xD3, 0xD3);
+    private static readonly SKColor HitHandle = SKColors.Red;
+
     /// <summary>
     /// The colour an overlay series is drawn in. The derivation lives in
     /// the core, so the core's session and this painter agree on it.
     /// </summary>
     public static SKColor OverlayColour(string overlayName) => Colour(OverlayColours.For(overlayName));
+
+    /// <summary>
+    /// The on-screen size of a string in the drawings' font. The session's
+    /// hit rule is given this measurement, so a text is selected exactly
+    /// where it is painted.
+    /// </summary>
+    public static TextExtent MeasureDrawingText(string text)
+    {
+        using var font = new SKFont(SKTypeface.Default, DrawingText.FontSize);
+        return new TextExtent(font.MeasureText(text), font.Metrics.Descent - font.Metrics.Ascent);
+    }
 
     public static SKBitmap Render(IReadOnlyList<Bar> bars, RenderOptions options)
     {
@@ -78,6 +96,8 @@ public static class HeadlessChartRenderer
             ViewPan = options.ViewPan,
             ViewZoomY = options.ViewZoomY,
             ViewPanY = options.ViewPanY,
+            Drawings = options.Drawings,
+            MeasureDrawingText = MeasureDrawingText,
         };
 
         var chart = new ChartModel(new ChartPaneModel("main", isMain: true));
@@ -135,8 +155,10 @@ public static class HeadlessChartRenderer
             overlayIndex++;
             DrawGrid(canvas, pane, gridPaint);
             DrawAxis(canvas, pane, font, labelPaint);
+            DrawDrawings(canvas, pane, underSeries: true);
             DrawSeries(canvas, pane, risingPaint, fallingPaint, fillPaint, volumePaint);
             DrawOverlay(canvas, pane, overlayIndex, labelPaint);
+            DrawDrawings(canvas, pane, underSeries: false);
         }
 
         if (options.CrosshairVisible)
@@ -262,6 +284,64 @@ public static class HeadlessChartRenderer
                 Pt from = DrawingSpace.ToPixels(pane.Transform, new Pt(segment.X1, segment.Y1));
                 Pt to = DrawingSpace.ToPixels(pane.Transform, new Pt(segment.X2, segment.Y2));
                 canvas.DrawLine(from.X, from.Y, to.X, to.Y, overlayPaint);
+            }
+        }
+
+        canvas.Restore();
+    }
+
+    private static void DrawDrawings(SKCanvas canvas, PaneSurface pane, bool underSeries)
+    {
+        if (pane.Drawings.Count == 0)
+        {
+            return;
+        }
+
+        using var font = new SKFont(SKTypeface.Default, DrawingText.FontSize);
+        float ascent = font.Metrics.Ascent;
+        using var dash = SKPathEffect.CreateDash(new float[] { 3f, 3f }, 0f);
+        using var handlePaint = new SKPaint { Color = Handle, StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
+        using var hitPaint = new SKPaint { Color = HitHandle, StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
+
+        canvas.Save();
+        canvas.ClipRect(
+            new SKRect(pane.PlotArea.X, pane.PlotArea.Y, pane.PlotArea.Right, pane.PlotArea.Bottom),
+            SKClipOperation.Intersect,
+            false);
+
+        foreach (DrawingShape shape in pane.Drawings)
+        {
+            if (shape.UnderSeries != underSeries)
+            {
+                continue;
+            }
+
+            // A drawing's colour is its own: no scheme role reaches it.
+            using var strokePaint = new SKPaint { Color = Colour(shape.Colour), StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
+            using var dashedPaint = new SKPaint { Color = Colour(shape.Colour), StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke, PathEffect = dash };
+            using var textPaint = new SKPaint { Color = Colour(shape.Colour), IsAntialias = true };
+
+            foreach (DrawingStroke stroke in shape.Strokes)
+            {
+                canvas.DrawLine(stroke.From.X, stroke.From.Y, stroke.To.X, stroke.To.Y, stroke.Dashed ? dashedPaint : strokePaint);
+            }
+
+            foreach (DrawingLabel label in shape.Labels)
+            {
+                canvas.DrawText(label.Text, label.Box.X, label.Box.Y - ascent, SKTextAlign.Left, font, textPaint);
+            }
+
+            if (shape.Underline is not null)
+            {
+                canvas.DrawLine(
+                    shape.Underline.From.X, shape.Underline.From.Y, shape.Underline.To.X, shape.Underline.To.Y, hitPaint);
+            }
+
+            foreach (DrawingHandle handle in shape.Handles)
+            {
+                canvas.DrawRect(
+                    new SKRect(handle.Box.X, handle.Box.Y, handle.Box.Right, handle.Box.Bottom),
+                    handle.Hit ? hitPaint : handlePaint);
             }
         }
 

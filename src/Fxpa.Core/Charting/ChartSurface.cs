@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Fxpa.Core.Data;
+using Fxpa.Core.Drawings;
 
 namespace Fxpa.Core.Charting;
 
@@ -44,6 +45,12 @@ public sealed record PaneSurface(
     /// drawn in. The flat overlay-lines list holds the same series' lines.
     /// </summary>
     public IReadOnlyList<OverlaySeriesSurface> OverlaySeries { get; init; } = Array.Empty<OverlaySeriesSurface>();
+
+    /// <summary>
+    /// The drawings this pane paints, in pixels, in the order they were
+    /// created. Only the price pane takes any.
+    /// </summary>
+    public IReadOnlyList<DrawingShape> Drawings { get; init; } = Array.Empty<DrawingShape>();
 }
 
 /// <summary>What a chart draws: its panes and the price pane's drawing-space display limit.</summary>
@@ -105,6 +112,16 @@ public sealed record ChartSurfaceRequest
     /// with no layout of its own gives every overlay a pane of its own.
     /// </summary>
     public IReadOnlyList<PaneLayout> Panes { get; init; } = Array.Empty<PaneLayout>();
+
+    /// <summary>The price pane's drawings, in its drawing space.</summary>
+    public IReadOnlyList<DrawingPlacement> Drawings { get; init; } = Array.Empty<DrawingPlacement>();
+
+    /// <summary>
+    /// The measured size of a string in the drawings' font. The
+    /// measurement is the render layer's; the rectangle it gives a text
+    /// is the core's.
+    /// </summary>
+    public Func<string, TextExtent> MeasureDrawingText { get; init; } = DrawingText.Estimate;
 }
 
 /// <summary>
@@ -226,6 +243,16 @@ public sealed class ChartSurfaceBuilder
             times.Add(bar.Time);
         }
 
+        var drawings = new List<DrawingShape>(request.Drawings.Count);
+        foreach (DrawingPlacement placement in request.Drawings)
+        {
+            drawings.Add(DrawingShapes.Build(
+                placement,
+                point => DrawingSpace.ToPixels(transform, point),
+                plotArea,
+                request.MeasureDrawingText));
+        }
+
         return new PaneSurface(
             pane.Name,
             plotArea,
@@ -240,7 +267,10 @@ public sealed class ChartSurfaceBuilder
                 limit, pitch, AxisLayout.XAxisLabelSpacingInItems, times, transform, plotArea,
                 request.OriginIndex),
             AxisLayout.BuildYAxisLabels(
-                limit, labelSpacing, leftMargin, request.MeasuredSampleWidth, transform, plotArea));
+                limit, labelSpacing, leftMargin, request.MeasuredSampleWidth, transform, plotArea))
+        {
+            Drawings = drawings,
+        };
     }
 
     private PaneSurface BuildOverlayPane(

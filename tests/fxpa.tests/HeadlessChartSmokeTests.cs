@@ -4,6 +4,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using Fxpa.Core.Charting;
 using Fxpa.Core.Data;
+using Fxpa.Core.Drawings;
 using Fxpa.Core.Indicators;
 using Fxpa.Render;
 using SkiaSharp;
@@ -264,6 +265,42 @@ public class HeadlessChartSmokeTests
 
         string measurement = AssertPinnedGolden("M4-golden-workspace.png", first);
         _output.WriteLine("M4-golden-workspace " + measurement);
+
+        Assert.Equal(Sha256(PngBytes(first)), Sha256(PngBytes(second)));
+    }
+
+    [Fact]
+    public void Renders_the_bundled_slice_with_one_drawing_of_each_kind()
+    {
+        // One drawing of each kind, built through the session's own rules
+        // at the fit view, all in the colour a new drawing takes.
+        Fxpa.Core.Session.AnalysisSession session = DrawingFixture.FittedSession();
+        PixelRect plot = session.View.PlotArea;
+        Pt At(float across, float down) => new(
+            MathF.Round(plot.X + plot.Width * across),
+            MathF.Round(plot.Y + plot.Height * down));
+
+        DrawingFixture.Build(session, DrawingKind.Segment, At(0.05f, 0.85f), At(0.30f, 0.60f));
+        DrawingFixture.Build(session, DrawingKind.Line, At(0.10f, 0.20f), At(0.40f, 0.25f));
+        DrawingFixture.Build(session, DrawingKind.HorizontalLine, At(0.50f, 0.10f));
+        DrawingFixture.Build(session, DrawingKind.VerticalLine, At(0.90f, 0.50f));
+        DrawingFixture.Build(session, DrawingKind.FibonacciRetracement, At(0.45f, 0.30f), At(0.80f, 0.90f));
+        session.Drawings.Arm(DrawingKind.Text);
+        session.Drawings.TextTyped("+50 ok");
+        session.Drawings.PointerPressed(At(0.15f, 0.45f), 1);
+        session.Drawings.KeyPressed(DrawingKey.Enter);
+        Assert.Equal(6, session.Drawings.Count);
+
+        using SKBitmap first = DrawingFixture.Paint(session, out ChartSurface surface);
+        using SKBitmap second = DrawingFixture.Paint(session, out _);
+
+        Assert.Equal(DrawingKinds.All, surface.Panes[0].Drawings.Select(shape => shape.Kind));
+        Assert.True(
+            DrawingFixture.Count(first, DrawingSet.DefaultColour, plot.X, plot.Y, plot.Right, plot.Bottom) > 2000,
+            "the drawing colour is all but absent from the plot");
+
+        string measurement = AssertPinnedGolden("M6-golden-drawings.png", first);
+        _output.WriteLine("M6-golden-drawings " + measurement);
 
         Assert.Equal(Sha256(PngBytes(first)), Sha256(PngBytes(second)));
     }
