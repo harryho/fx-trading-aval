@@ -28,16 +28,13 @@ public sealed record WorkspaceSnapshot(
     /// </summary>
     public string LastFailureText => LastFailure is null ? "none" : LastFailure.Kind + ": " + LastFailure.Detail;
 
-    /// <summary>The drawing tool being built, or none.</summary>
     public DrawingKind? ArmedTool { get; init; }
 
     /// <summary>Why the last attempt to arm a tool was refused, or none.</summary>
     public string? ArmRefusal { get; init; }
 
-    /// <summary>How many drawings the session holds.</summary>
     public int Drawings { get; init; }
 
-    /// <summary>How many of them are selected.</summary>
     public int SelectedDrawings { get; init; }
 
     /// <summary>

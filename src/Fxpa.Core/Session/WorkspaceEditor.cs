@@ -117,7 +117,6 @@ public sealed class WorkspaceEditor
         }
     }
 
-    /// <summary>The drawing tool armed on the bound session, or none.</summary>
     public DrawingKind? ArmedTool => _session?.Drawings.ArmedTool;
 
     /// <summary>Raised when the surface changes.</summary>
@@ -230,7 +229,9 @@ public sealed class WorkspaceEditor
     /// goes through the model's own path: the property's write, then the
     /// indicator's apply, which recomputes the values unless the property
     /// is a colour. A colour the painter could not read is not written,
-    /// and neither is a value that is only shown.
+    /// and neither is a value that is only shown, nor a wording with
+    /// nothing in it: a text that paints nothing has nowhere to be picked
+    /// again, so it keeps the wording it had.
     /// </summary>
     public void WriteProperty(int propertyIndex, object? value)
     {
@@ -242,7 +243,8 @@ public sealed class WorkspaceEditor
 
         IndicatorProperty property = properties[propertyIndex];
         if (property.Kind == IndicatorPropertyKind.ReadOnly
-            || (property.Kind == IndicatorPropertyKind.Colour && !IsColour(value as string)))
+            || (property.Kind == IndicatorPropertyKind.Colour && !IsColour(value as string))
+            || (property.Kind == IndicatorPropertyKind.Text && string.IsNullOrEmpty(value as string)))
         {
             return;
         }

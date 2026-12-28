@@ -12,6 +12,7 @@ using Fxpa.Core;
 using Fxpa.Core.Charting;
 using Fxpa.Core.Data;
 using Fxpa.Core.Drawings;
+using Fxpa.Core.Indicators;
 using Fxpa.Core.Session;
 using Fxpa.Render;
 using Xunit;
@@ -113,6 +114,17 @@ public class DrawingAdapterTests
     {
         HeadlessPlatform.Ensure();
         HeadlessPlatform.Run(() => work(Shown()));
+    }
+
+    /// <summary>
+    /// Runs the pending layout and one paint pass, so the view carries the
+    /// plot area of the chart as it now stands.
+    /// </summary>
+    private static void Repaint(Stage stage)
+    {
+        Dispatcher.UIThread.RunJobs();
+        using var target = new RenderTargetBitmap(new PixelSize(640, 480), new Vector(96, 96));
+        target.Render(stage.Window);
     }
 
     [Fact]
@@ -351,6 +363,201 @@ public class DrawingAdapterTests
                 HeadlessChartRenderer.MeasureDrawingText("note"),
                 stage.Session.Drawings.MeasureText("note"));
             Assert.NotEqual(DrawingText.Estimate("note"), stage.Session.Drawings.MeasureText("note"));
+        });
+    }
+
+    [Fact]
+    public void In_an_indicator_pane_under_a_vertical_line_the_double_click_the_drag_and_the_wheel_are_the_charts_own()
+    {
+        OnThePlatform(stage =>
+        {
+            stage.Workspace.Editor.Add(IndicatorPicker.Create("Sma"));
+            Repaint(stage);
+
+            Point onTheLine = stage.InPlot(0.5, 0.4);
+            stage.Arm(DrawingKind.VerticalLine);
+            stage.Click(onTheLine);
+            Assert.Equal(1, stage.Session.Drawings.Count);
+
+            // The indicator's pane is the chart's lowest band: its middle,
+            // in the line's own column, lies below the whole price plot.
+            Point origin = stage.Chart.TranslatePoint(new Point(0, 0), stage.Window)!.Value;
+            double paneHeight = stage.Chart.Binding!.Panes[0].Height;
+            var under = new Point(
+                onTheLine.X, Math.Round(origin.Y + stage.Chart.Bounds.Height - paneHeight / 2));
+            Assert.True(
+                under.Y - origin.Y > stage.Session.View.PlotArea.Bottom,
+                "the point is not below the price plot");
+
+            // No drawing is painted there, so a double-click selects
+            // nothing and toggles the crosshair.
+            stage.Click(under);
+            stage.Click(under);
+            Assert.Equal(0, stage.Session.Drawings.SelectedCount);
+            Assert.True(stage.Session.View.CrosshairVisible);
+
+            // Selected from inside the price plot, the line is still not
+            // grabbed from the pane below it: a Control-held drag pans.
+            Point pick = stage.InPlot(0.5, 0.7);
+            stage.Click(pick);
+            stage.Click(pick);
+            Assert.Equal(1, stage.Session.Drawings.SelectedCount);
+            float pan = stage.Session.View.ViewPan;
+            float lineAt = stage.Session.Drawings.Placements()[0].Points[0].X;
+
+            Point from = under + new Vector(3, 2);
+            stage.Window.MouseDown(from, MouseButton.Left, RawInputModifiers.Control);
+            stage.Window.MouseMove(from + new Vector(40, 0), RawInputModifiers.Control);
+            stage.Window.MouseUp(from + new Vector(40, 0), MouseButton.Left, RawInputModifiers.Control);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(pan + 40f, stage.Session.View.ViewPan);
+            Assert.Equal(lineAt, stage.Session.Drawings.Placements()[0].Points[0].X);
+
+            // The wheel acts only over the price plot, as it always has.
+            float zoom = stage.Session.View.ViewZoom;
+            stage.Window.MouseWheel(under, new Vector(0, 1), RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(zoom, stage.Session.View.ViewZoom);
+            Assert.Equal(pan + 40f, stage.Session.View.ViewPan);
+        });
+    }
+
+    [Fact]
+    public void A_click_on_a_list_row_takes_the_property_surface_back_from_a_drawing_the_selected_row_included()
+    {
+        OnThePlatform(stage =>
+        {
+            stage.Workspace.Editor.Add(IndicatorPicker.Create("Sma"));
+            stage.Workspace.Editor.Add(IndicatorPicker.Create("MovingAverage"));
+            Repaint(stage);
+            ListBox list = stage.Workspace.IndicatorList;
+            Assert.Equal(1, list.SelectedIndex);
+
+            stage.Arm(DrawingKind.HorizontalLine);
+            stage.Click(stage.InPlot(0.2, 0.3));
+            Drawing line = Assert.Single(stage.Session.Drawings.Items);
+            Point onTheLine = stage.InPlot(0.8, 0.3);
+            Point Row(int index)
+                => stage.Centre(Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(index)));
+
+            stage.Click(onTheLine);
+            stage.Click(onTheLine);
+            Assert.True(line.Selected);
+            Assert.Same(line.Properties, stage.Workspace.Editor.Properties);
+
+            // The list still highlights the second indicator, so a click
+            // on its row changes no selection - and is the trader's choice
+            // of that indicator all the same.
+            stage.Click(Row(1));
+
+            Assert.False(line.Selected);
+            Assert.Equal(1, list.SelectedIndex);
+            Assert.Same(stage.Session.Indicators[1].Properties, stage.Workspace.Editor.Properties);
+            Assert.Equal(
+                stage.Session.Indicators[1].Properties.Count, stage.Workspace.PropertyRows.Children.Count);
+            Assert.Contains("drawings: 1 (0 selected)", stage.Workspace.StatusText);
+
+            // A click on the other row is a choice the list reports itself.
+            stage.Click(onTheLine);
+            stage.Click(onTheLine);
+            Assert.True(line.Selected);
+
+            stage.Click(Row(0));
+
+            Assert.False(line.Selected);
+            Assert.Equal(0, list.SelectedIndex);
+            Assert.Equal(0, stage.Workspace.Editor.SelectedIndex);
+            Assert.Same(stage.Session.Indicators[0].Properties, stage.Workspace.Editor.Properties);
+        });
+    }
+
+    [Fact]
+    public void A_delivered_double_click_begun_with_a_tool_armed_is_the_builds_and_selects_nothing()
+    {
+        OnThePlatform(stage =>
+        {
+            // A one-point tool: the first press completes the line, and
+            // the second lands on it with no tool armed.
+            Point onTheNewLine = stage.InPlot(0.3, 0.3);
+            stage.Arm(DrawingKind.HorizontalLine);
+            stage.Click(onTheNewLine);
+            stage.Click(onTheNewLine);
+
+            Assert.Equal(1, stage.Session.Drawings.Count);
+            Assert.Equal(0, stage.Session.Drawings.SelectedCount);
+            Assert.False(stage.Session.View.CrosshairVisible);
+
+            // A two-point tool: each press of the pair places a point.
+            Point bothPoints = stage.InPlot(0.6, 0.7);
+            stage.Arm(DrawingKind.Segment);
+            stage.Click(bothPoints);
+            stage.Click(bothPoints);
+
+            Assert.Equal(2, stage.Session.Drawings.Count);
+            Assert.Null(stage.Session.Drawings.ArmedTool);
+            Assert.Equal(0, stage.Session.Drawings.SelectedCount);
+            Assert.False(stage.Session.View.CrosshairVisible);
+        });
+    }
+
+    [Fact]
+    public void The_release_ends_a_delivered_drag_and_a_later_pointer_move_moves_nothing()
+    {
+        OnThePlatform(stage =>
+        {
+            stage.Arm(DrawingKind.HorizontalLine);
+            stage.Click(stage.InPlot(0.2, 0.3));
+            Point onTheLine = stage.InPlot(0.8, 0.3);
+            stage.Click(onTheLine);
+            stage.Click(onTheLine);
+            float placed = stage.Session.Drawings.Placements()[0].Points[0].Y;
+
+            Point grab = stage.InPlot(0.5, 0.3);
+            stage.Window.MouseDown(grab, MouseButton.Left);
+            stage.Window.MouseMove(grab + new Vector(0, 40));
+            stage.Window.MouseUp(grab + new Vector(0, 40), MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            float dropped = stage.Session.Drawings.Placements()[0].Points[0].Y;
+            Assert.True(dropped < placed, "the line did not move down");
+
+            // The button is up: the pointer goes on and the line stays.
+            stage.Window.MouseMove(grab + new Vector(0, 90));
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(dropped, stage.Session.Drawings.Placements()[0].Points[0].Y);
+        });
+    }
+
+    [Fact]
+    public void A_control_held_delivered_double_click_keeps_the_earlier_selection()
+    {
+        OnThePlatform(stage =>
+        {
+            stage.Arm(DrawingKind.HorizontalLine);
+            stage.Click(stage.InPlot(0.2, 0.3));
+            stage.Arm(DrawingKind.VerticalLine);
+            stage.Click(stage.InPlot(0.4, 0.6));
+
+            Point onTheLevel = stage.InPlot(0.8, 0.3);
+            stage.Click(onTheLevel);
+            stage.Click(onTheLevel);
+            Assert.Equal(1, stage.Session.Drawings.SelectedCount);
+
+            Point onTheMoment = stage.InPlot(0.4, 0.8);
+            stage.Click(onTheMoment, RawInputModifiers.Control);
+            stage.Click(onTheMoment, RawInputModifiers.Control);
+
+            Assert.Equal(2, stage.Session.Drawings.SelectedCount);
+            Assert.Empty(stage.Workspace.PropertyRows.Children);
+
+            // Without Control the same double-click leaves only the
+            // drawing under it selected.
+            Point lowerOnTheMoment = stage.InPlot(0.4, 0.9);
+            stage.Click(lowerOnTheMoment);
+            stage.Click(lowerOnTheMoment);
+
+            Assert.Equal(1, stage.Session.Drawings.SelectedCount);
+            Assert.True(stage.Session.Drawings.Items[1].Selected);
         });
     }
 }

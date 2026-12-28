@@ -3,8 +3,11 @@ using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using Fxpa.Core;
 using Fxpa.Core.Data;
 using Fxpa.Core.Drawings;
@@ -129,6 +132,7 @@ public sealed class WorkspaceControl : ContentControl
         _remove.Click += (_, _) => RemoveSelected();
 
         _indicators.SelectionChanged += (_, _) => OnIndicatorChosen();
+        _indicators.AddHandler(PointerPressedEvent, OnIndicatorRowPressed, RoutingStrategies.Tunnel);
 
         _orders.SetHeaders(OrdersHeaders);
         _statisticsPanel.SetHeaders(StatisticsHeaders);
@@ -245,19 +249,17 @@ public sealed class WorkspaceControl : ContentControl
     /// </summary>
     public FxpaChart Chart => _chart;
 
-    /// <summary>The button that adds the picked indicator.</summary>
     public Button AddButton => _add;
 
-    /// <summary>The drop-down the trader picks the time period from.</summary>
     public ComboBox PeriodChooser => _periods;
 
-    /// <summary>The control that arms one drawing tool.</summary>
     public ToggleButton ToolButton(DrawingKind kind) => _tools[kind];
 
     /// <summary>
-    /// The workspace's own status line: the scheme in force and the last
-    /// failure, in the trader's language. It is the honest state made
-    /// visible when a load fails.
+    /// The workspace's own status line: the scheme in force, the last
+    /// failure, the armed drawing tool and the drawing counts, in the
+    /// trader's language. It is the honest state made visible when a load
+    /// fails or a tool is refused.
     /// </summary>
     public string StatusText => _readout.Text ?? string.Empty;
 
@@ -345,6 +347,28 @@ public sealed class WorkspaceControl : ContentControl
         }
 
         _editor.Select(index);
+    }
+
+    /// <summary>
+    /// A press on the row that is already the selected one changes no
+    /// selection, so the list reports nothing for it. It is the trader's
+    /// choice of that indicator all the same, and takes the property
+    /// surface back from a selected drawing.
+    /// </summary>
+    private void OnIndicatorRowPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(_indicators).Properties.IsLeftButtonPressed
+            || e.Source is not Visual source
+            || source.FindAncestorOfType<ListBoxItem>(includeSelf: true) is not { } row)
+        {
+            return;
+        }
+
+        int pressed = _indicators.IndexFromContainer(row);
+        if (pressed >= 0 && pressed == _editor.SelectedIndex)
+        {
+            _editor.Select(pressed);
+        }
     }
 
     private void AddSelected()
@@ -558,10 +582,11 @@ public sealed class WorkspaceControl : ContentControl
     }
 
     /// <summary>
-    /// Writes one property of the selected indicator. A row left behind by
-    /// a changed selection does not write: its event may arrive after the
-    /// selection moved, and the row the trader was typing in is not the
-    /// selection any more.
+    /// Writes one property of the surface's subject - the selected
+    /// indicator, or the one selected drawing. A row left behind by a
+    /// changed subject does not write: its event may arrive after the
+    /// subject changed, and the row the trader was typing in is not the
+    /// subject's any more.
     /// </summary>
     private void WriteProperty(IReadOnlyList<IndicatorProperty> built, int index, object? value)
     {

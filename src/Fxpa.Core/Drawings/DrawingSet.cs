@@ -19,7 +19,6 @@ public enum PressOutcome
     Move,
 }
 
-/// <summary>The keys the drawing rules answer.</summary>
 public enum DrawingKey
 {
     Escape,
@@ -78,7 +77,6 @@ public sealed class DrawingSet
         }
     }
 
-    /// <summary>The tool being built, or none.</summary>
     public DrawingKind? ArmedTool => _building?.Kind;
 
     /// <summary>Why the last attempt to arm a tool was refused, or none.</summary>
@@ -418,9 +416,7 @@ public sealed class DrawingSet
     private void AddBuildingPoint(Pt pixel)
     {
         Drawing building = _building!;
-        PixelRect plot = _session.View.PlotArea;
-        bool insidePlot = pixel.X >= plot.X && pixel.X < plot.Right
-                          && pixel.Y >= plot.Y && pixel.Y < plot.Bottom;
+        bool insidePlot = InsidePlot(pixel);
 
         // A press outside the price pane's plot area has no bar under it,
         // and a placed text keeps the point it has.
@@ -537,13 +533,22 @@ public sealed class DrawingSet
 
     private bool Hit(Drawing drawing, Pt pixel, List<int> hits)
     {
-        if (_session.Bars.Count == 0)
+        // A drawing is painted only inside the price pane's plot area, so
+        // nowhere else is there one under the pointer to pick.
+        if (_session.Bars.Count == 0 || !InsidePlot(pixel))
         {
             hits.Clear();
             return false;
         }
 
         return DrawingHits.Test(Placement(drawing), _session.View.PixelAt, MeasureText, pixel, hits);
+    }
+
+    private bool InsidePlot(Pt pixel)
+    {
+        PixelRect plot = _session.View.PlotArea;
+        return pixel.X >= plot.X && pixel.X < plot.Right
+               && pixel.Y >= plot.Y && pixel.Y < plot.Bottom;
     }
 
     private DrawingPlacement Placement(Drawing drawing)

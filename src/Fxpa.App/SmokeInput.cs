@@ -103,7 +103,6 @@ internal static class SmokeInput
             }
         }
 
-        // Escape leaves nothing behind.
         Click(window, Centre(workspace.ToolButton(DrawingKind.Segment), window));
         Click(window, At(0.30, 0.80));
         window.MouseMove(At(0.50, 0.85));
@@ -117,7 +116,6 @@ internal static class SmokeInput
             return 18;
         }
 
-        // One build at a time: the second tool is refused.
         Click(window, Centre(workspace.ToolButton(DrawingKind.Line), window));
         Click(window, Centre(workspace.ToolButton(DrawingKind.Segment), window));
         bool refused = Report("second-tool", session, DrawingKind.Line, StrokeTools.Length, 0)
@@ -184,7 +182,6 @@ internal static class SmokeInput
             return 22;
         }
 
-        // The workspace's own controls answer a click at their centre.
         int indicators = workspace.Editor.IndicatorNames.Count;
         Click(window, Centre(workspace.AddButton, window));
         bool added = workspace.Editor.IndicatorNames.Count == indicators + 1;

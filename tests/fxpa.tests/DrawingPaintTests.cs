@@ -182,6 +182,51 @@ public class DrawingPaintTests
     }
 
     [Fact]
+    public void A_filled_candle_body_hides_a_horizontal_line_and_a_text_shows_over_it()
+    {
+        AnalysisSession under = DrawingFixture.FittedSession();
+        using SKBitmap bare = DrawingFixture.Paint(under, out ChartSurface surface);
+
+        // The same falling candle the segment is aimed at, and the part
+        // of its body the fill alone covers: one pixel in from its outline.
+        PaneSurface pane = surface.Panes[0];
+        PixelRect body = pane.Candles
+            .Where(candle => candle.FillsBody)
+            .Select(candle => DrawingSpace.ToPixels(
+                pane.Transform,
+                new RectF(candle.BodyLeft, candle.BodyAnchorPrice, candle.BodyWidth, candle.BodyHeight)))
+            .First(rectangle => rectangle.Height >= 6f && rectangle.Width >= 5f);
+        float x = MathF.Floor(body.X + body.Width / 2f);
+        float y = MathF.Floor(body.Y + body.Height / 2f);
+        int FillChanged(SKBitmap image)
+            => Differing(bare, image, body.X + 1f, body.Y + 1f, body.Right - 1f, body.Bottom - 1f);
+
+        // An endless stroke is painted under the price series: the line
+        // crosses the plot on the body's own row and changes nothing
+        // inside the body.
+        DrawingFixture.Build(under, DrawingKind.HorizontalLine, new Pt(x - 40f, y));
+        using SKBitmap withLine = DrawingFixture.Paint(under, out _);
+
+        Assert.True(DrawingFixture.Count(withLine, Salmon, x - 40f, y - 1f, x + 40f, y + 2f) > 0);
+        Assert.Equal(0, FillChanged(withLine));
+
+        // A text is painted over it: laid across the same body, its
+        // glyphs change pixels of the fill.
+        AnalysisSession over = DrawingFixture.FittedSession();
+        over.Drawings.Arm(DrawingKind.Text);
+        over.Drawings.TextTyped("######");
+        over.Drawings.PointerPressed(new Pt(x - 20f, y - 6f), 1);
+        over.Drawings.KeyPressed(DrawingKey.Enter);
+        using SKBitmap withText = DrawingFixture.Paint(over, out ChartSurface lettered);
+
+        PixelRect box = Assert.Single(Assert.Single(lettered.Panes[0].Drawings).Labels).Box;
+        Assert.True(
+            box.X < body.X && box.Right > body.Right && box.Y < body.Y && box.Bottom > body.Bottom,
+            "the text does not lie across the candle's body");
+        Assert.True(FillChanged(withText) > 0, "the candle's body hides the text");
+    }
+
+    [Fact]
     public void Endless_strokes_reach_the_plots_own_edges_when_empty_plot_lies_right_of_the_newest_bar()
     {
         AnalysisSession session = DrawingFixture.FittedSession();

@@ -101,6 +101,33 @@ public class DrawingPropertyTests
     }
 
     [Fact]
+    public void An_emptied_wording_is_not_written_and_the_text_can_still_be_picked()
+    {
+        WorkspaceEditor editor = Editor(out AnalysisSession session);
+        Drawing text = SelectedText(session);
+        int announced = 0;
+        editor.Changed += _ => announced++;
+
+        editor.WriteProperty(2, "");
+        editor.WriteProperty(2, null);
+
+        Assert.Equal("note", text.Text);
+        Assert.Equal(0, announced);
+
+        // Deselected, it is picked again inside its rectangle: it was
+        // never left with nothing to paint and nothing to hit.
+        DrawingFixture.DoubleClick(session, new Pt(700f, 50f));
+        Assert.False(text.Selected);
+        DrawingFixture.DoubleClick(session, new Pt(410f, 106f));
+        Assert.True(text.Selected);
+
+        // The first character typed after the field was cleared is a
+        // wording again, and is written.
+        editor.WriteProperty(2, "n");
+        Assert.Equal("n", text.Text);
+    }
+
+    [Fact]
     public void The_kind_is_shown_and_is_not_written()
     {
         WorkspaceEditor editor = Editor(out AnalysisSession session);

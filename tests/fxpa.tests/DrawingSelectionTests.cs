@@ -125,6 +125,49 @@ public class DrawingSelectionTests
     }
 
     [Fact]
+    public void Outside_the_price_plot_no_drawing_is_hit_a_double_click_toggles_the_crosshair_and_a_press_pans()
+    {
+        AnalysisSession session = DrawingFixture.Session();
+        Drawing level = DrawingFixture.Build(session, DrawingKind.HorizontalLine, new Pt(100f, 150f));
+        Drawing moment = DrawingFixture.Build(session, DrawingKind.VerticalLine, new Pt(300f, 350f));
+
+        // The plot's rows end at 410 and its columns start at 40. Below
+        // it, where an indicator pane lies, straight under the vertical
+        // line; the first row past the plot; and the price axis margin,
+        // on the horizontal line's own row.
+        var underTheMoment = new Pt(300f, 430f);
+        var outside = new[] { underTheMoment, new Pt(300f, 410f), new Pt(20f, 150f) };
+
+        foreach (Pt pixel in outside)
+        {
+            bool crosshair = session.View.CrosshairVisible;
+            DrawingFixture.DoubleClick(session, pixel);
+
+            Assert.Equal(0, session.Drawings.SelectedCount);
+            Assert.NotEqual(crosshair, session.View.CrosshairVisible);
+        }
+
+        // The plot's own last row is inside it.
+        DrawingFixture.DoubleClick(session, new Pt(300f, 409f));
+        Assert.True(moment.Selected);
+
+        // A selected line is not grabbed from outside the plot either:
+        // the press pans and the pointer then moves no drawing.
+        Assert.Equal(PressOutcome.Pan, session.Drawings.PointerPressed(underTheMoment, 1));
+        Assert.False(session.Drawings.PointerMoved(new Pt(340f, 430f)));
+        session.Drawings.PointerReleased();
+        AssertPixel(300f, 350f, Placed(session, 1, 0));
+
+        // A double-click out there hits nothing, so it drops the selection
+        // as one on empty plot does - unless Control keeps it.
+        DrawingFixture.DoubleClick(session, underTheMoment, keepSelection: true);
+        Assert.True(moment.Selected);
+        DrawingFixture.DoubleClick(session, underTheMoment);
+        Assert.False(moment.Selected);
+        Assert.False(level.Selected);
+    }
+
+    [Fact]
     public void A_control_point_within_the_margin_is_hit_and_remembered()
     {
         AnalysisSession session = DrawingFixture.Session();
@@ -160,6 +203,16 @@ public class DrawingSelectionTests
         DrawingFixture.DoubleClick(session, new Pt(303f, 98f));
         Assert.True(retracement.Selected);
         Assert.Equal(new[] { 0 }, retracement.HitPoints);
+
+        // The baseline is hit only between its end points. Dead on its
+        // extension, forty pixels across and forty down past its second
+        // point, an endless line through the same two points is picked
+        // and the retracement is not.
+        Drawing through = DrawingFixture.Build(
+            session, DrawingKind.Line, new Pt(300f, 100f), new Pt(500f, 300f));
+        DrawingFixture.DoubleClick(session, new Pt(540f, 340f));
+        Assert.False(retracement.Selected);
+        Assert.True(through.Selected);
     }
 
     [Fact]
