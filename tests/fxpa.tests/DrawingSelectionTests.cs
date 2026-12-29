@@ -268,7 +268,7 @@ public class DrawingSelectionTests
     {
         AnalysisSession session = DrawingFixture.Session();
 
-        // Four characters under the stand-in measurement are 24 by 12,
+        // Four characters under the stand-in measurement are 32 by 16,
         // hanging from the anchor at (400, 200).
         Drawing text = DrawingFixture.Text(session, new Pt(400f, 200f), "note");
 
@@ -282,8 +282,8 @@ public class DrawingSelectionTests
         {
             new Pt(395f, 202f),  // left of it
             new Pt(400f, 195f),  // above it, straight over the anchor
-            new Pt(429f, 206f),  // right of it
-            new Pt(410f, 217f),  // below it
+            new Pt(437f, 206f),  // right of it
+            new Pt(410f, 221f),  // below it
         };
 
         foreach (Pt pixel in fivePixelsOutside)

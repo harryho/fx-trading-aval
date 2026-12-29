@@ -258,6 +258,7 @@ public class HeadlessChartSmokeTests
             BarCount = binding.Bars.Count,
             Overlays = binding.Overlays,
             Panes = binding.Panes,
+            Titles = session.PaneTitles(),
         };
 
         using SKBitmap first = HeadlessChartRenderer.Render(binding.Bars, options);

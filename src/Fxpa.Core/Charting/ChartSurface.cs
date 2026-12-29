@@ -58,6 +58,12 @@ public sealed record PaneSurface(
     /// drawn bare, and the price pane's times serve the panes under it.
     /// </summary>
     public bool ShowXLabels { get; init; } = true;
+
+    /// <summary>What the pane says at its plot's top-left corner, or nothing.</summary>
+    public PaneTitle? Title { get; init; }
+
+    /// <summary>The close mark's square, for a pane that can be closed.</summary>
+    public PixelRect? CloseBox { get; init; }
 }
 
 /// <summary>What a chart draws: its panes and the price pane's drawing-space display limit.</summary>
@@ -129,6 +135,12 @@ public sealed record ChartSurfaceRequest
     /// is the core's.
     /// </summary>
     public Func<string, TextExtent> MeasureDrawingText { get; init; } = DrawingText.Estimate;
+
+    /// <summary>
+    /// The panes' titles: the price pane's has no key, an indicator
+    /// pane's carries its pane's. A pane with no title draws none.
+    /// </summary>
+    public IReadOnlyList<PaneTitle> Titles { get; init; } = Array.Empty<PaneTitle>();
 }
 
 /// <summary>
@@ -273,6 +285,7 @@ public sealed class ChartSurfaceBuilder
                 limit, labelSpacing, leftMargin, request.MeasuredSampleWidth, transform, plotArea))
         {
             Drawings = drawings,
+            Title = TitleFor(request, null),
         };
     }
 
@@ -384,6 +397,7 @@ public sealed class ChartSurfaceBuilder
         float labelSpacing = AxisLayout.PriceSpacingWithRoom(
             PriceLadder.ComputeLabelSpacing(limit.Height), transform.DrawingSpaceTransform.Elements[3]);
 
+        PaneTitle? title = TitleFor(request, paneKey);
         var surfaces = new List<OverlaySeriesSurface>(series.Count);
         var allLines = new List<LineSegment>();
         for (int i = 0; i < series.Count; i++)
@@ -416,7 +430,22 @@ public sealed class ChartSurfaceBuilder
         {
             OverlaySeries = surfaces,
             ShowXLabels = false,
+            Title = title,
+            CloseBox = title is { Closable: true } ? PaneTitles.CloseBox(plotArea) : null,
         };
+    }
+
+    private static PaneTitle? TitleFor(ChartSurfaceRequest request, string? paneKey)
+    {
+        foreach (PaneTitle title in request.Titles)
+        {
+            if (title.PaneKey == paneKey)
+            {
+                return title;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

@@ -74,6 +74,29 @@ public sealed class WorkspaceEditor
         }
     }
 
+    /// <summary>
+    /// The rows of the trader's indicator list: each indicator's short
+    /// name and settings, in the order the session holds them.
+    /// </summary>
+    public IReadOnlyList<string> IndicatorTitles
+    {
+        get
+        {
+            if (_session is null)
+            {
+                return Array.Empty<string>();
+            }
+
+            var titles = new List<string>();
+            foreach (SessionIndicator indicator in _session.Indicators)
+            {
+                titles.Add(indicator.Title);
+            }
+
+            return titles;
+        }
+    }
+
     /// <summary>The bound session's period.</summary>
     public Interval Period => _session?.Period ?? Interval.MIN1;
 
@@ -117,6 +140,76 @@ public sealed class WorkspaceEditor
             SessionIndicator? selected = Selected;
             return selected is null ? Array.Empty<IndicatorProperty>() : selected.Properties;
         }
+    }
+
+    /// <summary>
+    /// What the property surface is showing, in the trader's words: the
+    /// selected drawing's kind, how many drawings are selected, the
+    /// selected indicator's full name - or nothing, with nothing selected.
+    /// </summary>
+    public string PropertiesSubject
+    {
+        get
+        {
+            if (_session is not null && _session.Drawings.SelectedCount > 0)
+            {
+                int selected = _session.Drawings.SelectedCount;
+                if (selected > 1)
+                {
+                    return selected + " drawings selected";
+                }
+
+                foreach (Drawing drawing in _session.Drawings.Items)
+                {
+                    if (drawing.Selected)
+                    {
+                        return DrawingKinds.Name(drawing.Kind);
+                    }
+                }
+            }
+
+            return Selected?.Name ?? string.Empty;
+        }
+    }
+
+    /// <summary>
+    /// A property's label as the trader reads it. An indicator's colour
+    /// is labelled by the series it colours, and plainly "Colour" where
+    /// the indicator has one series.
+    /// </summary>
+    public string PropertyLabel(int propertyIndex)
+    {
+        IReadOnlyList<IndicatorProperty> properties = Properties;
+        if (propertyIndex < 0 || propertyIndex >= properties.Count)
+        {
+            return string.Empty;
+        }
+
+        IndicatorProperty property = properties[propertyIndex];
+        if (property.Kind != IndicatorPropertyKind.Colour || property.Label == "Colour")
+        {
+            return ReadoutText.Words(property.Label);
+        }
+
+        int colours = 0;
+        foreach (IndicatorProperty other in properties)
+        {
+            if (other.Kind == IndicatorPropertyKind.Colour)
+            {
+                colours++;
+            }
+        }
+
+        return colours == 1 ? "Colour" : ReadoutText.Words(property.Label) + " colour";
+    }
+
+    /// <summary>A shown-only property's value as the trader reads it.</summary>
+    public string PropertyText(int propertyIndex)
+    {
+        IReadOnlyList<IndicatorProperty> properties = Properties;
+        return propertyIndex < 0 || propertyIndex >= properties.Count
+            ? string.Empty
+            : ReadoutText.Words(properties[propertyIndex].Value as string ?? string.Empty);
     }
 
     /// <summary>The armed drawing tool, or none: the cursor.</summary>
@@ -306,6 +399,75 @@ public sealed class WorkspaceEditor
         RaiseChanged();
         return removed;
     }
+
+    /// <summary>
+    /// Removes the indicator at that row from the bound session, as its
+    /// row's or its pane's close mark asks. The selection stays on the
+    /// indicator it was on, and is dropped with that indicator.
+    /// </summary>
+    public bool RemoveAt(int index)
+    {
+        if (_session is null || index < 0 || index >= _session.Indicators.Count)
+        {
+            return false;
+        }
+
+        bool removed = _session.RemoveIndicator(_session.Indicators[index]);
+        if (index == _selected)
+        {
+            _selected = -1;
+        }
+        else if (index < _selected)
+        {
+            _selected--;
+        }
+
+        RaiseChanged();
+        return removed;
+    }
+
+    /// <summary>
+    /// Closes a pane of the bound session: every indicator drawn in it is
+    /// removed, and the pane goes with the last of them.
+    /// </summary>
+    public bool ClosePane(string paneKey)
+    {
+        if (_session is null)
+        {
+            return false;
+        }
+
+        foreach (SessionPane pane in _session.Panes)
+        {
+            if (pane.Key != paneKey)
+            {
+                continue;
+            }
+
+            foreach (SessionIndicator indicator in new List<SessionIndicator>(pane.Indicators))
+            {
+                for (int i = 0; i < _session.Indicators.Count; i++)
+                {
+                    if (ReferenceEquals(_session.Indicators[i], indicator))
+                    {
+                        RemoveAt(i);
+                        break;
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Removes the selected drawings, as the Delete key does; the answer
+    /// is whether there were any.
+    /// </summary>
+    public bool DeleteSelectedDrawings()
+        => _session is not null && _session.Drawings.KeyPressed(DrawingKey.Delete);
 
     /// <summary>
     /// Writes one property of the surface's subject. An indicator's write

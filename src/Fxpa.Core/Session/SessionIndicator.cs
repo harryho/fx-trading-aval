@@ -53,6 +53,29 @@ public sealed class SessionIndicator
 
     public string Name { get; }
 
+    /// <summary>
+    /// The indicator as its pane and its row name it: the short name
+    /// traders know it by, then its settings as they now stand - "RSI (14)".
+    /// </summary>
+    public string Title
+    {
+        get
+        {
+            var settings = new List<string>();
+            foreach (IndicatorProperty property in _properties)
+            {
+                if (property.Kind is IndicatorPropertyKind.Number or IndicatorPropertyKind.MovingAverageType)
+                {
+                    settings.Add(System.Convert.ToString(property.Value, System.Globalization.CultureInfo.InvariantCulture)
+                        ?? string.Empty);
+                }
+            }
+
+            string shortName = IndicatorPicker.ShortNameOf(Indicator);
+            return settings.Count == 0 ? shortName : shortName + " (" + string.Join(", ", settings) + ")";
+        }
+    }
+
     public IReadOnlyList<IndicatorOutput> Outputs => _outputs;
 
     public IReadOnlyList<IndicatorProperty> Properties => _properties;

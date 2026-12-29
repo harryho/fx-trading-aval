@@ -28,6 +28,14 @@ public static class HeadlessChartRenderer
     private static readonly SKColor Handle = new(0xD3, 0xD3, 0xD3);
     private static readonly SKColor HitHandle = SKColors.Red;
 
+    // A drawing's text stands on a dark plate, so it can be read over the
+    // candles and on every scheme.
+    private static readonly SKColor TextPlate = new(0x00, 0x00, 0x00, 0x99);
+    public const float TextPlateMargin = 3f;
+
+    // How much of the plot's own colour stands behind a pane's title.
+    private const byte TitlePlateAlpha = 0xB0;
+
     /// <summary>
     /// The colour an overlay series is drawn in. The derivation lives in
     /// the core, so the core's session and this painter agree on it.
@@ -98,6 +106,7 @@ public static class HeadlessChartRenderer
             ViewPanY = options.ViewPanY,
             Drawings = options.Drawings,
             MeasureDrawingText = MeasureDrawingText,
+            Titles = options.Titles,
         };
 
         var chart = new ChartModel(new ChartPaneModel("main", isMain: true));
@@ -159,6 +168,7 @@ public static class HeadlessChartRenderer
             DrawSeries(canvas, pane, risingPaint, fallingPaint, fillPaint, volumePaint);
             DrawOverlay(canvas, pane, overlayIndex, labelPaint);
             DrawDrawings(canvas, pane, underSeries: false);
+            DrawTitle(canvas, pane, palette);
         }
 
         if (options.CrosshairVisible)
@@ -302,6 +312,7 @@ public static class HeadlessChartRenderer
         using var dash = SKPathEffect.CreateDash(new float[] { 3f, 3f }, 0f);
         using var handlePaint = new SKPaint { Color = Handle, StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
         using var hitPaint = new SKPaint { Color = HitHandle, StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
+        using var platePaint = new SKPaint { Color = TextPlate, IsAntialias = true, Style = SKPaintStyle.Fill };
 
         canvas.Save();
         canvas.ClipRect(
@@ -328,6 +339,20 @@ public static class HeadlessChartRenderer
 
             foreach (DrawingLabel label in shape.Labels)
             {
+                if (label.Text.Length == 0)
+                {
+                    continue;
+                }
+
+                canvas.DrawRoundRect(
+                    new SKRect(
+                        label.Box.X - TextPlateMargin,
+                        label.Box.Y - TextPlateMargin / 2f,
+                        label.Box.Right + TextPlateMargin,
+                        label.Box.Bottom + TextPlateMargin / 2f),
+                    TextPlateMargin,
+                    TextPlateMargin,
+                    platePaint);
                 canvas.DrawText(label.Text, label.Box.X, label.Box.Y - ascent, SKTextAlign.Left, font, textPaint);
             }
 
@@ -343,6 +368,102 @@ public static class HeadlessChartRenderer
                     new SKRect(handle.Box.X, handle.Box.Y, handle.Box.Right, handle.Box.Bottom),
                     handle.Hit ? hitPaint : handlePaint);
             }
+        }
+
+        canvas.Restore();
+    }
+
+    /// <summary>
+    /// The pane's title at its plot's top-left corner, where the source
+    /// draws its own, and the close mark at the top-right of a pane that
+    /// can be closed. Each run is drawn in its own colour, or the
+    /// scheme's title colour, over a plate of the plot's colour.
+    /// </summary>
+    private static void DrawTitle(SKCanvas canvas, PaneSurface pane, SchemePalette palette)
+    {
+        if (pane.Title is not { } title)
+        {
+            return;
+        }
+
+        using var font = new SKFont(SKTypeface.Default, PaneTitles.FontSize);
+        float height = font.Metrics.Descent - font.Metrics.Ascent;
+        SKColor background = Colour(palette.BackgroundFill);
+        using var platePaint = new SKPaint
+        {
+            Color = background.WithAlpha(TitlePlateAlpha),
+            IsAntialias = false,
+            Style = SKPaintStyle.Fill,
+        };
+
+        canvas.Save();
+        canvas.ClipRect(
+            new SKRect(pane.PlotArea.X, pane.PlotArea.Y, pane.PlotArea.Right, pane.PlotArea.Bottom),
+            SKClipOperation.Intersect,
+            false);
+
+        float width = 0f;
+        foreach (TitleRun run in title.Runs)
+        {
+            width += font.MeasureText(run.Text) + PaneTitles.RunGap;
+            if (run.Colour is not null)
+            {
+                width += PaneTitles.KeyWidth + PaneTitles.KeyGap;
+            }
+        }
+
+        float left = pane.PlotArea.X + PaneTitles.Inset;
+        float top = pane.PlotArea.Y + PaneTitles.Inset - 1f;
+        if (title.Runs.Count > 0)
+        {
+            canvas.DrawRect(
+                new SKRect(pane.PlotArea.X + 1f, pane.PlotArea.Y + 1f, left + width, top + height + 2f), platePaint);
+        }
+
+        using var textPaint = new SKPaint
+        {
+            Color = Colour(palette.TitleColour),
+            IsAntialias = true,
+        };
+
+        float x = left;
+        foreach (TitleRun run in title.Runs)
+        {
+            // A line's value is keyed to it by a dash of the line's own
+            // colour; the words stay in the title's, which every scheme
+            // keeps readable on its background.
+            if (run.Colour is { } keyed)
+            {
+                using var keyPaint = new SKPaint
+                {
+                    Color = Colour(keyed),
+                    IsAntialias = false,
+                    Style = SKPaintStyle.Fill,
+                };
+                float middle = top + height / 2f;
+                canvas.DrawRect(new SKRect(x, middle - 1.5f, x + PaneTitles.KeyWidth, middle + 1.5f), keyPaint);
+                x += PaneTitles.KeyWidth + PaneTitles.KeyGap;
+            }
+
+            canvas.DrawText(run.Text, x, top - font.Metrics.Ascent, SKTextAlign.Left, font, textPaint);
+            x += font.MeasureText(run.Text) + PaneTitles.RunGap;
+        }
+
+        if (pane.CloseBox is { } box)
+        {
+            canvas.DrawRect(new SKRect(box.X, box.Y, box.Right, box.Bottom), platePaint);
+            using var markPaint = new SKPaint
+            {
+                Color = Colour(palette.TitleColour),
+                StrokeWidth = 1.5f,
+                IsAntialias = true,
+                Style = SKPaintStyle.Stroke,
+            };
+            const float Arm = 3.5f;
+            float cx = box.X + box.Width / 2f;
+            float cy = box.Y + box.Height / 2f;
+            canvas.DrawLine(cx - Arm, cy - Arm, cx + Arm, cy + Arm, markPaint);
+            canvas.DrawLine(cx - Arm, cy + Arm, cx + Arm, cy - Arm, markPaint);
         }
 
         canvas.Restore();

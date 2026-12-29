@@ -147,7 +147,7 @@ public class ReadingPanelAdapterTests
             panel.SetHeaders(WatchlistModel.Headers);
 
             Assert.Equal(3, panel.Headers.Count);
-            Assert.Equal(new List<string> { "Symbol", "Bit", "Ask" }, panel.Headers);
+            Assert.Equal(new List<string> { "Symbol", "Bid", "Ask" }, panel.Headers);
         });
     }
 

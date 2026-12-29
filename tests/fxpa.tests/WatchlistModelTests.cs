@@ -17,7 +17,7 @@ public class WatchlistModelTests
     public void The_watchlist_declares_the_three_live_headers()
     {
         Assert.Equal(
-            new List<string> { "Symbol", "Bit", "Ask" },
+            new List<string> { "Symbol", "Bid", "Ask" },
             WatchlistModel.Headers);
         Assert.Equal(3, WatchlistModel.Headers.Count);
     }

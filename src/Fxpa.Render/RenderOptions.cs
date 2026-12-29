@@ -37,4 +37,6 @@ public record RenderOptions(
     public Pt CrosshairPosition { get; init; }
 
     public IReadOnlyList<DrawingPlacement> Drawings { get; init; } = Array.Empty<DrawingPlacement>();
+
+    public IReadOnlyList<PaneTitle> Titles { get; init; } = Array.Empty<PaneTitle>();
 }

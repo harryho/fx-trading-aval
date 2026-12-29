@@ -113,14 +113,17 @@ public class DrawingPaintTests
             Assert.True(painted >= (second.X - first.X) * 0.9f, $"level {fractions[i]}: {painted} pixels");
 
             // The label starts at the first point's x: its glyphs are
-            // under the level's stroke and nothing is to their left.
+            // under the level's stroke and nothing but the edge of their
+            // plate is to their left.
             PixelRect box = shape.Labels[i].Box;
             Assert.Equal(first.X, box.X);
             Assert.Equal(MathF.Round(level.From.Y), box.Y);
             Assert.True(
                 Differing(bare, image, box.X, box.Y + 3, box.Right, box.Bottom) > 0,
                 $"the label of level {fractions[i]} is not painted");
-            Assert.Equal(0, Differing(bare, image, box.X - 30, box.Y + 3, box.X - 2, box.Bottom));
+            Assert.Equal(
+                0,
+                Differing(bare, image, box.X - 30, box.Y + 3, box.X - 2 - HeadlessChartRenderer.TextPlateMargin, box.Bottom));
         }
     }
 

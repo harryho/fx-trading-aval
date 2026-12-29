@@ -13,10 +13,12 @@ public sealed class WatchlistModel
 {
     /// <summary>
     /// The headers the trader reads. The source declared a fourth header
-    /// but commented it out, so three are live and three are carried.
+    /// but commented it out, so three are live and three are carried. Its
+    /// second reads "Bit", a misspelling of the bid price the column is
+    /// for, and is spelt out here.
     /// </summary>
     public static IReadOnlyList<string> Headers { get; } =
-        new List<string> { "Symbol", "Bit", "Ask" };
+        new List<string> { "Symbol", "Bid", "Ask" };
 
     public IReadOnlyList<PanelRow> Rows(IReadOnlyList<Symbol> symbols)
     {

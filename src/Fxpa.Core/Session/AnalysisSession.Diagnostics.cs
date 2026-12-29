@@ -29,6 +29,7 @@ public sealed partial class AnalysisSession
             ArmRefusal = Drawings.ArmRefusal,
             Drawings = Drawings.Count,
             SelectedDrawings = Drawings.SelectedCount,
+            Bars = _bars.Count,
         };
     }
 

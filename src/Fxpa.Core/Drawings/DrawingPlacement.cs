@@ -27,12 +27,12 @@ public static class DrawingText
     /// The drawings' text size in pixels. It is fixed: a zoom does not
     /// change it.
     /// </summary>
-    public const float FontSize = 10f;
+    public const float FontSize = 13f;
 
     /// <summary>
     /// The size a host with no font measurement of its own works with.
     /// </summary>
-    public static TextExtent Estimate(string text) => new(text.Length * 6f, 12f);
+    public static TextExtent Estimate(string text) => new(text.Length * 8f, 16f);
 
     /// <summary>
     /// The rectangle a string is drawn in: it hangs from its anchor, its

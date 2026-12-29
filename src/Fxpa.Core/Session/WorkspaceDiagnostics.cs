@@ -8,7 +8,14 @@ namespace Fxpa.Core.Session;
 /// One failure the workspace hit: what failed and why. It is structured,
 /// not a formatted line.
 /// </summary>
-public sealed record WorkspaceFailure(string Kind, string Detail);
+public sealed record WorkspaceFailure(string Kind, string Detail)
+{
+    /// <summary>
+    /// The failure as one sentence for the trader: what failed, then why.
+    /// </summary>
+    public string Sentence
+        => (Kind.Length == 0 ? Kind : char.ToUpperInvariant(Kind[0]) + Kind.Substring(1)) + ": " + Detail;
+}
 
 /// <summary>
 /// What the workspace holds: the session's symbol, its time period, its
@@ -37,6 +44,9 @@ public sealed record WorkspaceSnapshot(
 
     public int SelectedDrawings { get; init; }
 
+    /// <summary>How many bars the session draws at its period.</summary>
+    public int Bars { get; init; }
+
     /// <summary>
     /// The armed tool, or the explicit "none" - with the reason, when the
     /// last attempt to arm one was refused.
@@ -44,6 +54,33 @@ public sealed record WorkspaceSnapshot(
     public string ArmedToolText => ArmedTool is not null
         ? ArmedTool.Value.ToString()
         : ArmRefusal is null ? "none" : "none (refused: " + ArmRefusal + ")";
+
+    /// <summary>
+    /// The snapshot as labelled lines, for a reader who wants to know what
+    /// the workspace holds: a trader reporting a fault, or a test.
+    /// </summary>
+    public IReadOnlyList<KeyValuePair<string, string>> Describe() => new[]
+    {
+        new KeyValuePair<string, string>("session", Symbol + " · " + Period),
+        new KeyValuePair<string, string>("bars", Bars.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+        new KeyValuePair<string, string>("indicators", Indicators.Count == 0 ? "none" : string.Join(", ", Indicators)),
+        new KeyValuePair<string, string>("scheme", Scheme.ToString()),
+        new KeyValuePair<string, string>("last failure", LastFailureText),
+        new KeyValuePair<string, string>("tool", ArmedToolText),
+        new KeyValuePair<string, string>("drawings", Drawings + " (" + SelectedDrawings + " selected)"),
+    };
+
+    /// <summary>The same lines as one, each "label: value".</summary>
+    public string DescribeOnOneLine()
+    {
+        var parts = new List<string>();
+        foreach (KeyValuePair<string, string> line in Describe())
+        {
+            parts.Add(line.Key + ": " + line.Value);
+        }
+
+        return string.Join(" · ", parts);
+    }
 }
 
 /// <summary>

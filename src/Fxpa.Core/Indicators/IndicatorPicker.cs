@@ -43,6 +43,62 @@ public static class IndicatorPicker
         return IndicatorCatalog.Get(name).DisplayName;
     }
 
+    /// <summary>
+    /// The short name traders know an offered indicator by: the
+    /// catalogue's function name in capitals, "RSI" for "Rsi". The general
+    /// moving average is "MA", and the five enhanced indicators say they
+    /// are the app's own.
+    /// </summary>
+    public static string ShortNameFor(string name)
+    {
+        if (EnhancedIndicators.Names.Contains(name, StringComparer.Ordinal))
+        {
+            return "FXPA " + name;
+        }
+
+        return name == "MovingAverage" ? "MA" : name.ToUpperInvariant();
+    }
+
+    /// <summary>The short name of an indicator the picker made.</summary>
+    public static string ShortNameOf(Indicator indicator) => indicator switch
+    {
+        CatalogueIndicator catalogue => ShortNameFor(catalogue.Entry.Function),
+        ATR => ShortNameFor("ATR"),
+        EMA => ShortNameFor("EMA"),
+        MACD => ShortNameFor("MACD"),
+        MFI => ShortNameFor("MFI"),
+        STO => ShortNameFor("STO"),
+        _ => indicator.Name,
+    };
+
+    /// <summary>
+    /// The row the picker shows for an offered name: the full name, then
+    /// the short one - "Relative Strength Index (RSI)".
+    /// </summary>
+    public static string LabelFor(string name) => DisplayNameFor(name) + " (" + ShortNameFor(name) + ")";
+
+    /// <summary>
+    /// The offered names whose row holds every word of the query, in the
+    /// rows' alphabetical order. Letter case does not count, and an empty
+    /// query offers them all.
+    /// </summary>
+    public static IReadOnlyList<string> Search(string? query)
+    {
+        string[] words = (query ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var found = new List<string>();
+        foreach (string name in All)
+        {
+            string label = LabelFor(name);
+            if (words.All(word => label.Contains(word, StringComparison.OrdinalIgnoreCase)))
+            {
+                found.Add(name);
+            }
+        }
+
+        found.Sort((a, b) => string.Compare(LabelFor(a), LabelFor(b), StringComparison.OrdinalIgnoreCase));
+        return found;
+    }
+
     private static string[] Build()
     {
         var names = new List<string>();
