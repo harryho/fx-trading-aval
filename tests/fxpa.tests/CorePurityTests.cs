@@ -230,7 +230,9 @@ public class CorePurityTests
         string[] rules =
         {
             nameof(Fxpa.Core.Charting.ChartViewState.Zoom),
+            nameof(Fxpa.Core.Charting.ChartViewState.ZoomAcross),
             nameof(Fxpa.Core.Charting.ChartViewState.Pan),
+            nameof(Fxpa.Core.Charting.ChartViewState.PanAcross),
             nameof(Fxpa.Core.Charting.ChartViewState.FitToScreen),
             nameof(Fxpa.Core.Charting.ChartViewState.ScrollToEnd),
             nameof(Fxpa.Core.Charting.ChartViewState.SyncGeometry),
@@ -272,6 +274,10 @@ public class CorePurityTests
             nameof(Fxpa.Core.Session.AnalysisSession.ApplyFit),
             nameof(Fxpa.Core.Session.AnalysisSession.FitView),
             nameof(Fxpa.Core.Session.AnalysisSession.FitPrices),
+            nameof(Fxpa.Core.Session.AnalysisSession.DragView),
+            nameof(Fxpa.Core.Session.AnalysisSession.WheelView),
+            nameof(Fxpa.Core.Session.AnalysisSession.ZoomView),
+            nameof(Fxpa.Core.Session.AnalysisSession.SyncView),
             nameof(Fxpa.Core.Session.AnalysisSession.AddIndicator),
             nameof(Fxpa.Core.Session.AnalysisSession.RemoveIndicator),
             nameof(Fxpa.Core.Session.AnalysisSession.SetPeriod),
@@ -337,6 +343,42 @@ public class CorePurityTests
                 + "and fills the reading store from nowhere, and reads the data file "
                 + "only through the provider chain, and reaches the drawings only "
                 + "through the session's drawing rules");
+        }
+    }
+
+    [Fact]
+    public void The_app_moves_the_view_through_the_sessions_moves_only()
+    {
+        // Every move that changes the bars in view is the session's, so
+        // that the prices follow the bars in one place. The check is the
+        // app's compiled member references: a move made past the session
+        // cannot hide behind a wording a source scan does not know.
+        string appAssemblyPath = Path.Combine(AppContext.BaseDirectory, "Fxpa.App.dll");
+        using var stream = File.OpenRead(appAssemblyPath);
+        using var peReader = new PEReader(stream);
+        MetadataReader reader = peReader.GetMetadataReader();
+
+        foreach (MemberReferenceHandle handle in reader.MemberReferences)
+        {
+            MemberReference member = reader.GetMemberReference(handle);
+            string? declaringType = DeclaringTypeName(reader, member.Parent);
+            if (declaringType is null)
+            {
+                continue;
+            }
+
+            string memberName = reader.GetString(member.Name);
+            bool movesTheViewItself =
+                (declaringType == "Fxpa.Core.Charting.ChartViewState"
+                    && memberName is "Pan" or "PanAcross" or "Zoom" or "ZoomAcross" or "ZoomVertical"
+                        or "FitToScreen" or "ScrollToEnd" or "SyncGeometry")
+                || declaringType is "Fxpa.Core.Charting.WheelDispatch" or "Fxpa.Core.Charting.WheelDecision"
+                || (declaringType == "Fxpa.Core.Session.AnalysisSession" && memberName == "FitPrices");
+
+            Assert.False(
+                movesTheViewItself,
+                $"Fxpa.App.dll references {declaringType}::{memberName} - "
+                + "the app moves the view through the session's moves only");
         }
     }
 

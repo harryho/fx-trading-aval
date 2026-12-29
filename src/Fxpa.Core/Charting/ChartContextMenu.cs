@@ -7,7 +7,8 @@ namespace Fxpa.Core.Charting;
 /// The chart's context menu: the five live items, each bound to the rule
 /// its name names. The source's own disabled menu items are not carried.
 /// A host with more to fit than the view state - a session, with its
-/// bars - hands in the fit its "Fit screen" runs.
+/// bars - hands in the fit its "Fit screen" runs and the zoom its two
+/// zoom items run.
 /// </summary>
 public sealed class ChartContextMenu
 {
@@ -19,11 +20,13 @@ public sealed class ChartContextMenu
 
     private readonly ChartViewState _state;
     private readonly Action? _fit;
+    private readonly Action<Pt, float>? _zoom;
 
-    public ChartContextMenu(ChartViewState state, Action? fit = null)
+    public ChartContextMenu(ChartViewState state, Action? fit = null, Action<Pt, float>? zoom = null)
     {
         _state = state;
         _fit = fit;
+        _zoom = zoom;
     }
 
     /// <summary>
@@ -48,10 +51,10 @@ public sealed class ChartContextMenu
         switch (item)
         {
             case ZoomInItem:
-                _state.Zoom(WindowCorner(), 2f);
+                Zoom(2f);
                 break;
             case ZoomOutItem:
-                _state.Zoom(WindowCorner(), 0.5f);
+                Zoom(0.5f);
                 break;
             case FitScreenItem:
                 if (_fit is null)
@@ -72,6 +75,18 @@ public sealed class ChartContextMenu
 
     public void ActivateScheme(string name)
         => _state.SetAppearanceScheme(Enum.Parse<AppearanceScheme>(name));
+
+    private void Zoom(float factor)
+    {
+        if (_zoom is null)
+        {
+            _state.ZoomAcross(WindowCorner(), factor, endKept: true);
+        }
+        else
+        {
+            _zoom(WindowCorner(), factor);
+        }
+    }
 
     private Pt WindowCorner()
     {

@@ -37,8 +37,15 @@ public class IndicatorChooserTests
 
             var window = new Window { Width = 640, Height = 480, Content = control };
             window.Show();
-            Dispatcher.UIThread.RunJobs();
-            work(window, control);
+            try
+            {
+                Dispatcher.UIThread.RunJobs();
+                work(window, control);
+            }
+            finally
+            {
+                window.Close();
+            }
         });
     }
 

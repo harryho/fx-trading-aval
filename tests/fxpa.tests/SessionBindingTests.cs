@@ -277,4 +277,42 @@ public class SessionBindingTests
         Assert.Same(first, host.Session);
         Assert.Equal(panes, host.Binding!.Panes.Count);
     }
+
+    [Fact]
+    public void A_binding_made_of_an_earlier_series_cannot_spend_the_fit_a_later_series_is_owed()
+    {
+        AnalysisSession session = Session();
+
+        var host = new ChartHostBinding();
+        host.Bind(session, 640);
+
+        // Made while the load's fit was still owed, and never applied.
+        SessionBinding ofTheMinutes = host.Binding!;
+        Assert.True(ofTheMinutes.Initial);
+
+        session.View.PlotArea = new PixelRect(43f, 5f, 981f, 315f);
+        session.View.DisplayLimit = new RectF(0f, 1.1f, 192f, 0.12f);
+        session.SetPeriod(Interval.MIN5);
+        float zoom = session.View.ViewZoom;
+
+        // It holds the minutes. The fit now owed is the five-minute
+        // series' own, and a frame painted with the minutes is not the
+        // geometry to fit it against.
+        Assert.False(session.ApplyFit(ofTheMinutes));
+        Assert.Equal(zoom, session.View.ViewZoom);
+
+        // The fit is still owed to the binding of the series it is for.
+        Assert.True(session.ApplyFit(host.Binding!));
+        Assert.Equal(981f / 192f, session.View.ViewZoom, 5);
+
+        // A reload is the same: the binding of the bars it replaced
+        // cannot spend the fit the new bars are owed.
+        session.LoadBars(MinuteBars(60));
+        SessionBinding ofTheFirstLoad = host.Binding!;
+        Assert.True(ofTheFirstLoad.Initial);
+        session.LoadBars(MinuteBars(90));
+
+        Assert.False(session.ApplyFit(ofTheFirstLoad));
+        Assert.True(session.ApplyFit(host.Binding!));
+    }
 }

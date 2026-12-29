@@ -81,6 +81,51 @@ public class ChartMenuSchemeTests
     }
 
     [Fact]
+    public void The_zoom_items_run_the_zoom_a_host_hands_in()
+    {
+        ChartViewState state = State();
+        state.Pan(new Pt(-100f, 0f), applySpaceLimit: false);
+        RectF window = state.DrawingSpaceWindow();
+
+        // A host with a session has prices to fit after a zoom, so its
+        // menu hands it the plot's corner and the factor and moves
+        // nothing itself.
+        var zooms = new List<(Pt Centre, float Factor)>();
+        var menu = new ChartContextMenu(state, zoom: (centre, factor) => zooms.Add((centre, factor)));
+        menu.Activate(ChartContextMenu.ZoomInItem);
+        menu.Activate(ChartContextMenu.ZoomOutItem);
+
+        var corner = new Pt(100f, window.Top);
+        Assert.Equal(new[] { (corner, 2f), (corner, 0.5f) }, zooms);
+        Assert.Equal(1f, state.ViewZoom, 5);
+        Assert.Equal(-100f, state.ViewPan, 5);
+    }
+
+    [Fact]
+    public void With_no_zoom_handed_in_the_zoom_items_keep_the_end_of_a_view_that_ends_at_its_limit()
+    {
+        // The whole series in the plot, edge to edge.
+        ChartViewState state = State();
+        state.FitToScreen(true, true);
+        var menu = new ChartContextMenu(state);
+
+        menu.Activate(ChartContextMenu.ZoomInItem);
+
+        // Twice as close, the plot holds the newer half of the series.
+        Assert.Equal(2f * 597f / 800f, state.ViewZoom, 4);
+        Assert.Equal(640f, state.PixelAt(new Pt(800f, 0f)).X, 2);
+        Assert.Equal(43f, state.PixelAt(new Pt(400f, 0f)).X, 2);
+
+        menu.Activate(ChartContextMenu.ZoomOutItem);
+        menu.Activate(ChartContextMenu.ZoomOutItem);
+
+        // Half as wide as the plot, the series keeps its right half.
+        Assert.Equal(0.5f * 597f / 800f, state.ViewZoom, 4);
+        Assert.Equal(640f, state.PixelAt(new Pt(800f, 0f)).X, 2);
+        Assert.Equal(341.5f, state.PixelAt(new Pt(0f, 0f)).X, 2);
+    }
+
+    [Fact]
     public void Every_scheme_fixes_the_same_shared_numeric_block()
     {
         foreach (string name in Enum.GetNames<AppearanceScheme>())

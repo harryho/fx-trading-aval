@@ -86,11 +86,13 @@ public sealed partial class AnalysisSession
     /// Fits the session's view when a fit is owed - the data has arrived,
     /// or the period has changed, and no host has fitted the view since.
     /// The host calls this with the geometry the painter built; the answer
-    /// is whether the view was fitted.
+    /// is whether the view was fitted. The fit is the series' own: a
+    /// binding of bars the session has since replaced, by a reload or a
+    /// change of period, was painted with those bars and cannot spend it.
     /// </summary>
     public bool ApplyFit(SessionBinding binding)
     {
-        if (!binding.Initial || !_fitOwed)
+        if (!_fitOwed || !ReferenceEquals(binding.Bars, _bars))
         {
             return false;
         }
@@ -118,9 +120,9 @@ public sealed partial class AnalysisSession
     /// Scales the prices to the bars the plot shows: their range by the
     /// rule the display limit is built with, widened to take in a segment,
     /// a retracement or a text that stands among them. With no bar in view
-    /// the vertical scale stays as it is. The fit ends with this, and a
-    /// host runs it after each step that pans the view or zooms it across,
-    /// as the source does after each step of its wheel and of a drag.
+    /// the vertical scale stays as it is. The fit ends with this, and so
+    /// does each of the session's moves that changes the bars in view, as
+    /// the source ends each step of its wheel and of a drag.
     /// </summary>
     public void FitPrices()
     {

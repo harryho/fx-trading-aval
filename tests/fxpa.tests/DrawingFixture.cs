@@ -122,8 +122,7 @@ internal static class DrawingFixture
         var bitmap = new SKBitmap(width, height);
         using var canvas = new SKCanvas(bitmap);
         surface = HeadlessChartRenderer.Render(canvas, binding.Bars, options);
-        view.PlotArea = surface.Panes[0].PlotArea;
-        view.DisplayLimit = surface.DrawingSpaceDisplayLimit;
+        session.SyncView(surface.Panes[0].PlotArea, surface.DrawingSpaceDisplayLimit);
         return bitmap;
     }
 

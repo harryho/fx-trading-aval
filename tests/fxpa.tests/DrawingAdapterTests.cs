@@ -474,6 +474,44 @@ public class DrawingAdapterTests
     }
 
     [Fact]
+    public void A_right_button_press_on_the_lists_selected_row_is_no_choice_and_leaves_the_drawing_its_surface()
+    {
+        OnThePlatform(stage =>
+        {
+            stage.Workspace.Editor.Add(IndicatorPicker.Create("Sma"));
+            Repaint(stage);
+            ListBox list = stage.Workspace.IndicatorList;
+            Assert.Equal(0, list.SelectedIndex);
+
+            stage.Arm(DrawingKind.HorizontalLine);
+            stage.Click(stage.InPlot(0.2, 0.3));
+            Drawing line = Assert.Single(stage.Session.Drawings.Items);
+            Point onTheLine = stage.InPlot(0.8, 0.3);
+            stage.Click(onTheLine);
+            stage.Click(onTheLine);
+            Assert.True(line.Selected);
+            Assert.Same(line.Properties, stage.Workspace.Editor.Properties);
+
+            // The right button chooses nothing in a list: the row stays
+            // the list's selected one and the drawing keeps the surface.
+            Point row = stage.Centre(Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(0)));
+            stage.Window.MouseDown(row, MouseButton.Right);
+            stage.Window.MouseUp(row, MouseButton.Right);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(line.Selected);
+            Assert.Equal(0, list.SelectedIndex);
+            Assert.Same(line.Properties, stage.Workspace.Editor.Properties);
+
+            // The left button on the same row is the choice.
+            stage.Click(row);
+
+            Assert.False(line.Selected);
+            Assert.Same(stage.Session.Indicators[0].Properties, stage.Workspace.Editor.Properties);
+        });
+    }
+
+    [Fact]
     public void A_delivered_double_click_begun_with_a_tool_armed_is_the_builds_and_selects_nothing()
     {
         OnThePlatform(stage =>

@@ -86,7 +86,7 @@ public sealed class FxpaChart : Control
                 value.Drawings.MeasureText = HeadlessChartRenderer.MeasureDrawingText;
             }
 
-            _menu = value is null ? null : new ChartContextMenu(value.View, value.FitView);
+            _menu = value is null ? null : new ChartContextMenu(value.View, value.FitView, value.ZoomView);
             BuildContextMenu();
             InvalidateVisual();
         }
@@ -164,13 +164,8 @@ public sealed class FxpaChart : Control
 
         if (_dragging)
         {
-            Vector delta = position - _dragLast;
-            bool applyLimit = view.LimitedView
-                              && !e.KeyModifiers.HasFlag(KeyModifiers.Control);
-            view.Pan(ToPt(delta), applyLimit);
-
-            // The prices follow the bars a pan brings into view.
-            _host.Session?.FitPrices();
+            bool free = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+            _host.Session?.DragView(ToPt(position - _dragLast), free);
             _dragLast = position;
             InvalidateVisual();
         }
@@ -229,54 +224,14 @@ public sealed class FxpaChart : Control
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
-        ChartViewState? view = View;
-        if (view is null)
-        {
-            return;
-        }
-
-        Point position = e.GetPosition(this);
         var modifiers = new GestureModifiers(
             e.KeyModifiers.HasFlag(KeyModifiers.Control),
             e.KeyModifiers.HasFlag(KeyModifiers.Shift));
 
-        WheelDecision decision = WheelDispatch.Decide(
-            view,
-            (float)e.Delta.Y,
-            modifiers,
-            ToPt(position));
-
-        if (decision.Action == WheelAction.None)
+        if (_host.Session?.WheelView((float)e.Delta.Y, modifiers, ToPt(e.GetPosition(this))) == true)
         {
-            return;
+            InvalidateVisual();
         }
-
-        switch (decision.Action)
-        {
-            case WheelAction.Pan:
-                view.Pan(decision.PanVector, applySpaceLimit: true);
-                break;
-            case WheelAction.ZoomHorizontal:
-                view.Zoom(decision.Anchor, decision.Scale);
-                break;
-            case WheelAction.ZoomVertical:
-                view.ZoomVertical(decision.Anchor, decision.Scale);
-                break;
-            case WheelAction.ZoomBoth:
-                view.Zoom(decision.Anchor, decision.Scale);
-                view.ZoomVertical(decision.Anchor, decision.Scale);
-                break;
-        }
-
-        // A step that moved or scaled the view across changed the bars in
-        // view, and the prices follow them. A vertical zoom alone is the
-        // trader's own and stays until the next such step.
-        if (decision.Action != WheelAction.ZoomVertical)
-        {
-            _host.Session?.FitPrices();
-        }
-
-        InvalidateVisual();
     }
 
     public override void Render(DrawingContext context)
@@ -299,23 +254,23 @@ public sealed class FxpaChart : Control
         }
 
         SessionBinding? binding = _host.Binding;
-        ChartViewState? view = View;
-        if (binding is null || view is null || binding.Bars.Count == 0)
+        AnalysisSession? session = _host.Session;
+        if (binding is null || session is null || binding.Bars.Count == 0)
         {
             return;
         }
 
-        SKBitmap bitmap = Paint(binding, view, width, height, out bool followed);
+        SKBitmap bitmap = Paint(binding, session, width, height, out bool followed);
         try
         {
             // The view follows a new size, and an owed fit is applied,
             // against the geometry the painter built: a frame painted
             // before either is painted again.
-            bool fitted = _host.Session is not null && _host.Session.ApplyFit(binding);
+            bool fitted = session.ApplyFit(binding);
             if (followed || fitted)
             {
                 bitmap.Dispose();
-                bitmap = Paint(binding, view, width, height, out _);
+                bitmap = Paint(binding, session, width, height, out _);
             }
 
             using var data = bitmap.Encode(SKEncodedImageFormat.Png, 100);
@@ -331,8 +286,9 @@ public sealed class FxpaChart : Control
         }
     }
 
-    private SKBitmap Paint(SessionBinding binding, ChartViewState view, int width, int height, out bool followed)
+    private static SKBitmap Paint(SessionBinding binding, AnalysisSession session, int width, int height, out bool followed)
     {
+        ChartViewState view = session.View;
         var bitmap = new SKBitmap(width, height);
         using (var canvas = new SKCanvas(bitmap))
         {
@@ -354,14 +310,14 @@ public sealed class FxpaChart : Control
                 ViewPanY = view.ViewPanY,
                 CrosshairVisible = view.CrosshairVisible,
                 CrosshairPosition = view.CrosshairPosition,
-                Drawings = _host.Session?.Drawings.Placements() ?? Array.Empty<DrawingPlacement>(),
+                Drawings = session.Drawings.Placements(),
             };
 
             ChartSurface surface = HeadlessChartRenderer.Render(canvas, binding.Bars, options);
 
             // The input rules act against the geometry the painter built:
-            // the view state syncs from the surface after every pass.
-            followed = view.SyncGeometry(surface.Panes[0].PlotArea, surface.DrawingSpaceDisplayLimit);
+            // the session's view syncs from the surface after every pass.
+            followed = session.SyncView(surface.Panes[0].PlotArea, surface.DrawingSpaceDisplayLimit);
         }
 
         return bitmap;
@@ -409,14 +365,6 @@ public sealed class FxpaChart : Control
                 menuItem.Click += (_, _) =>
                 {
                     menu.Activate(captured);
-
-                    // The menu's zooms change the bars in view as the
-                    // wheel's do, and the prices follow them.
-                    if (captured is ChartContextMenu.ZoomInItem or ChartContextMenu.ZoomOutItem)
-                    {
-                        _host.Session?.FitPrices();
-                    }
-
                     InvalidateVisual();
                 };
                 contextMenu.Items.Add(menuItem);

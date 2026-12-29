@@ -33,7 +33,10 @@ namespace fxpa.tests;
 /// the time labels and the grid stand clear at every period, a window
 /// that changes size keeps the same bars in view, the price plot keeps
 /// its half of the chart however many indicators are added, and every
-/// pane's price labels and grid lines keep their room as they are.
+/// pane's price labels and grid lines keep their room as they are. A
+/// zoom keeps the newest bar at the plot's right edge wherever the view
+/// ends there and leaves no plot empty beside it anywhere, and a window
+/// too narrow for its bars keeps the prices on the bars it still shows.
 /// </summary>
 public class WorkspaceViewTests
 {
@@ -153,12 +156,14 @@ public class WorkspaceViewTests
         }
 
         /// <summary>
-        /// Wheel notches over the plot's centre. A notch down pans toward
-        /// the older bars; with Shift held a notch zooms the prices.
+        /// Wheel notches over the plot, half way across it unless told
+        /// where. A notch down pans toward the older bars; with Shift
+        /// held a notch zooms the prices, with Control held it zooms
+        /// across, and with both it zooms both ways about the pointer.
         /// </summary>
-        public void Wheel(int notches, RawInputModifiers modifiers = RawInputModifiers.None)
+        public void Wheel(int notches, RawInputModifiers modifiers = RawInputModifiers.None, double across = 0.5)
         {
-            Point over = InPlot(0.5, 0.5);
+            Point over = InPlot(across, 0.5);
             for (int i = 0; i < Math.Abs(notches); i++)
             {
                 Window.MouseWheel(over, new Vector(0, Math.Sign(notches)), modifiers);
@@ -302,6 +307,18 @@ public class WorkspaceViewTests
         /// <summary>The pixel column the series' own start is drawn at.</summary>
         public float StartOfTheSeries()
             => View.PixelAt(new Pt(View.DisplayLimit.X, View.DisplayLimit.Y)).X;
+
+        /// <summary>
+        /// The series' end is drawn at the plot's right edge: no plot is
+        /// left empty right of the newest bar, and no bar lies beyond it.
+        /// </summary>
+        public void AssertEndsAtTheNewestBar(string where)
+        {
+            float edge = View.PlotArea.Right;
+            Assert.True(
+                Math.Abs(EndOfTheSeries() - edge) <= 0.5f,
+                $"{where}: the series ends at column {EndOfTheSeries()} and the plot at {edge}");
+        }
 
         /// <summary>
         /// How many pixels of the price plot, between two of its columns
@@ -667,6 +684,291 @@ public class WorkspaceViewTests
                     Assert.Equal(1, stage.Session.Drawings.Count);
                 }
             }
+        });
+    }
+
+    [Fact]
+    public void A_zoom_of_a_fitted_view_keeps_the_newest_bar_at_the_plots_right_edge_at_every_period()
+    {
+        foreach ((int width, int height) in new[] { (1024, 640), (1920, 1040) })
+        {
+            OnThePlatform(width, height, stage =>
+            {
+                stage.Shown().Dispose();
+                ChartViewState view = stage.View;
+
+                foreach (Interval period in new[] { Interval.MIN15, Interval.MIN60, Interval.DAY1 })
+                {
+                    string where = $"{width} wide, at {period}";
+                    stage.ChoosePeriod(period);
+                    stage.Shown().Dispose();
+                    PixelRect plot = view.PlotArea;
+                    float fitted = view.ViewZoom;
+                    float middle = plot.X + plot.Width / 2f;
+
+                    // The plot holds the whole series, edge to edge. Zoomed
+                    // out the series is half as wide, and it is the plot's
+                    // right half that it keeps: the empty half is the left.
+                    stage.ChooseFromMenu(ChartContextMenu.ZoomOutItem);
+                    using SKBitmap zoomedOut = stage.Shown();
+                    Assert.Equal(fitted / 2f, view.ViewZoom, 5);
+                    stage.AssertEndsAtTheNewestBar($"{where}, after Zoom Out");
+                    Assert.InRange(stage.StartOfTheSeries(), middle - 0.5f, middle + 0.5f);
+                    Assert.Equal(0, stage.CandlePixels(zoomedOut, plot.X, middle - 1f));
+                    Assert.True(
+                        stage.CandlePixels(zoomedOut, plot.Right - view.ViewZoom * view.Pitch, plot.Right) > 0,
+                        $"{where}, after Zoom Out: no bar is drawn at the plot's right edge");
+                    stage.AssertPricesAreTheBarsInView($"{where}, after Zoom Out");
+                    using SKBitmap repainted = stage.Repainted();
+                    Assert.True(
+                        stage.SameChart(zoomedOut, repainted),
+                        $"{where}: the frame shown after Zoom Out was painted before the view settled");
+
+                    // Nothing lies beyond either edge of the plot, so a
+                    // wheel notch and a drag are refused - and the series
+                    // is where it was after each.
+                    stage.Wheel(-1);
+                    stage.Shown().Dispose();
+                    stage.AssertEndsAtTheNewestBar($"{where}, after a wheel notch");
+                    Assert.InRange(stage.StartOfTheSeries(), middle - 0.5f, middle + 0.5f);
+                    stage.Drag(stage.InPlot(0.30, 0.40), stage.InPlot(0.60, 0.55));
+                    stage.Shown().Dispose();
+                    stage.AssertEndsAtTheNewestBar($"{where}, after a wheel notch and a drag");
+                    Assert.InRange(stage.StartOfTheSeries(), middle - 0.5f, middle + 0.5f);
+
+                    // Zoomed in again it fills the plot as it did; and
+                    // once more, the plot holds the newer half of its bars.
+                    stage.ChooseFromMenu(ChartContextMenu.ZoomInItem);
+                    stage.Shown().Dispose();
+                    Assert.Equal(fitted, view.ViewZoom, 5);
+                    Assert.InRange(stage.StartOfTheSeries(), plot.X - 0.5f, plot.X + 0.5f);
+                    stage.AssertEndsAtTheNewestBar($"{where}, zoomed back in");
+
+                    stage.ChooseFromMenu(ChartContextMenu.ZoomInItem);
+                    using SKBitmap zoomedIn = stage.Shown();
+                    Assert.Equal(fitted * 2f, view.ViewZoom, 4);
+                    stage.AssertEndsAtTheNewestBar($"{where}, after Zoom In");
+                    Assert.True(
+                        stage.CandlePixels(zoomedIn, plot.Right - view.ViewZoom * view.Pitch, plot.Right) > 0,
+                        $"{where}, after Zoom In: no bar is drawn at the plot's right edge");
+                    stage.AssertPricesAreTheBarsInView($"{where}, after Zoom In");
+
+                    // The wheel with Control held zooms the same way.
+                    stage.Wheel(-2, RawInputModifiers.Control);
+                    stage.Shown().Dispose();
+                    Assert.Equal(fitted * 2f * 0.88f * 0.88f, view.ViewZoom, 3);
+                    stage.AssertEndsAtTheNewestBar($"{where}, after two Control-held notches out");
+                    stage.AssertPricesAreTheBarsInView($"{where}, after two Control-held notches out");
+
+                    stage.Wheel(3, RawInputModifiers.Control);
+                    stage.Shown().Dispose();
+                    stage.AssertEndsAtTheNewestBar($"{where}, after three Control-held notches in");
+                    stage.AssertPricesAreTheBarsInView($"{where}, after three Control-held notches in");
+                }
+            });
+        }
+    }
+
+    [Fact]
+    public void From_the_opening_view_a_zoom_keeps_the_newest_bars_and_among_the_older_ones_it_keeps_the_plots_left_edge()
+    {
+        OnThePlatform(1024, 640, stage =>
+        {
+            stage.Shown().Dispose();
+            ChartViewState view = stage.View;
+            PixelRect plot = view.PlotArea;
+            (float Zoom, float Pan) opening = (view.ViewZoom, view.ViewPan);
+
+            // The opening view ends at the newest bar, at one pixel a bar.
+            // Twice as close, the plot holds the newer half of those bars.
+            stage.ChooseFromMenu(ChartContextMenu.ZoomInItem);
+            using SKBitmap zoomedIn = stage.Shown();
+            Assert.Equal(opening.Zoom * 2f, view.ViewZoom, 5);
+            stage.AssertEndsAtTheNewestBar("after Zoom In from the opening view");
+            Assert.True(
+                stage.CandlePixels(zoomedIn, plot.Right - 2f, plot.Right) > 0,
+                "after Zoom In from the opening view: no bar is drawn at the plot's right edge");
+
+            // Out again is the opening view. Out once more changes nothing:
+            // the scale is at its floor of one pixel a bar.
+            stage.ChooseFromMenu(ChartContextMenu.ZoomOutItem);
+            stage.Shown().Dispose();
+            Assert.Equal(opening.Zoom, view.ViewZoom, 5);
+            Assert.Equal(opening.Pan, view.ViewPan, 2);
+            stage.ChooseFromMenu(ChartContextMenu.ZoomOutItem);
+            stage.Shown().Dispose();
+            Assert.Equal(opening.Zoom, view.ViewZoom, 5);
+            Assert.Equal(opening.Pan, view.ViewPan, 2);
+
+            // Six notches back the view no longer ends at the newest bar,
+            // and there a zoom keeps the bar at the plot's left edge, as
+            // the Windows app's does.
+            stage.Wheel(-6);
+            stage.Shown().Dispose();
+            float left = view.DrawingSpaceWindow().X;
+            Assert.True(stage.EndOfTheSeries() > plot.Right + 700f, "the wheel did not leave the newest bars");
+
+            stage.ChooseFromMenu(ChartContextMenu.ZoomInItem);
+            stage.Shown().Dispose();
+            Assert.Equal(opening.Zoom * 2f, view.ViewZoom, 5);
+            Assert.Equal(left, view.DrawingSpaceWindow().X, 1);
+            stage.AssertPricesAreTheBarsInView("after Zoom In among the older bars");
+
+            stage.ChooseFromMenu(ChartContextMenu.ZoomOutItem);
+            stage.Shown().Dispose();
+            Assert.Equal(opening.Zoom, view.ViewZoom, 5);
+            Assert.Equal(left, view.DrawingSpaceWindow().X, 1);
+
+            // Sixty bars short of the newest, at two pixels a bar, a zoom
+            // out about the left edge would reach 278 bars past the series'
+            // end. It ends at the newest bar instead.
+            stage.ChooseFromMenu(ChartContextMenu.FitScreenItem);
+            stage.ChooseFromMenu(ChartContextMenu.ZoomInItem);
+            stage.Wheel(-1);
+            stage.Shown().Dispose();
+            Assert.InRange(stage.EndOfTheSeries(), plot.Right + 119.5f, plot.Right + 120.5f);
+
+            stage.ChooseFromMenu(ChartContextMenu.ZoomOutItem);
+            using SKBitmap shown = stage.Shown();
+            Assert.Equal(opening.Zoom, view.ViewZoom, 5);
+            stage.AssertEndsAtTheNewestBar("after a Zoom Out that would have passed the newest bar");
+            stage.AssertPricesAreTheBarsInView("after a Zoom Out that would have passed the newest bar");
+            using SKBitmap repainted = stage.Repainted();
+            Assert.True(
+                stage.SameChart(shown, repainted),
+                "the frame shown after that Zoom Out was painted before the view settled");
+        });
+    }
+
+    [Fact]
+    public void A_zoom_about_the_pointer_keeps_the_bar_under_it_and_leaves_no_plot_empty_beside_the_newest()
+    {
+        OnThePlatform(1024, 640, stage =>
+        {
+            stage.Shown().Dispose();
+            stage.ChoosePeriod(Interval.MIN60);
+            stage.Shown().Dispose();
+            ChartViewState view = stage.View;
+            PixelRect plot = view.PlotArea;
+            float fitted = view.ViewZoom;
+
+            // The bar a quarter of the way across the fitted hourly view.
+            Point origin = stage.Chart.TranslatePoint(new Point(0, 0), stage.Window)!.Value;
+            Point pointer = stage.InPlot(0.25, 0.5);
+            var onTheChart = new Pt((float)(pointer.X - origin.X), (float)(pointer.Y - origin.Y));
+            float under = view.DrawingPointAt(onTheChart).X;
+
+            // Control and Shift zoom about the pointer, where the trader
+            // put it: that bar stays under it, and the newest bars leave
+            // the plot at its right edge.
+            stage.Wheel(1, RawInputModifiers.Control | RawInputModifiers.Shift, 0.25);
+            stage.Shown().Dispose();
+            Assert.Equal(fitted * 1.12f, view.ViewZoom, 4);
+            Assert.Equal(under, view.DrawingPointAt(onTheChart).X, 1);
+            Assert.True(stage.EndOfTheSeries() > plot.Right + 50f, "the newest bars did not leave the plot");
+            stage.AssertPricesAreTheBarsInView("after a Control-and-Shift notch in");
+
+            // Three notches out about the same point would leave 120
+            // columns empty right of the newest bar. The view ends at the
+            // newest bar instead.
+            stage.Wheel(-3, RawInputModifiers.Control | RawInputModifiers.Shift, 0.25);
+            using SKBitmap shown = stage.Shown();
+            stage.AssertEndsAtTheNewestBar("after three Control-and-Shift notches out");
+            stage.AssertPricesAreTheBarsInView("after three Control-and-Shift notches out");
+            using SKBitmap repainted = stage.Repainted();
+            Assert.True(
+                stage.SameChart(shown, repainted),
+                "the frame shown after the notches out was painted before the view settled");
+        });
+    }
+
+    [Fact]
+    public void A_window_made_too_narrow_for_its_bars_keeps_the_prices_on_the_bars_it_still_shows()
+    {
+        OnThePlatform(1920, 1040, stage =>
+        {
+            stage.Shown().Dispose();
+            ChartViewState view = stage.View;
+            int BarsInView() => (int)Math.Round(view.DrawingSpaceWindow().Width / view.Pitch);
+            Assert.Equal(1573f, view.PlotArea.Width);
+            Assert.Equal(1573, BarsInView());
+
+            // Restored, and then smaller still. At one pixel a bar the plot
+            // keeps the newest of its bars each time, and the prices are
+            // theirs in the very frame the new size shows.
+            foreach ((int width, int height, int bars) in new[] { (1024, 640, 677), (800, 600, 453) })
+            {
+                string where = $"made {width} by {height}";
+                stage.Window.Width = width;
+                stage.Window.Height = height;
+                using SKBitmap shown = stage.Shown();
+                PixelRect plot = view.PlotArea;
+
+                Assert.Equal(bars, BarsInView());
+                stage.AssertEndsAtTheNewestBar(where);
+                stage.AssertPricesAreTheBarsInView(where);
+                Assert.True(
+                    stage.CandlePixels(shown, plot.X, plot.Right, 0.75f, 1f) > 0,
+                    $"{where}: no bar reaches the plot's bottom quarter");
+                using SKBitmap repainted = stage.Repainted();
+                Assert.True(
+                    stage.SameChart(shown, repainted),
+                    $"{where}: the frame shown was painted before the prices followed");
+            }
+
+            // Large again, the plot shows those 453 bars spread wider,
+            // under the prices they had.
+            RectF small = view.DrawingSpaceWindow();
+            stage.Window.Width = 1920;
+            stage.Window.Height = 1040;
+            stage.Shown().Dispose();
+            RectF large = view.DrawingSpaceWindow();
+
+            Assert.Equal(1573f, view.PlotArea.Width);
+            Assert.Equal(453, BarsInView());
+            stage.AssertEndsAtTheNewestBar("made 1920 by 1040 again");
+            stage.AssertPricesAreTheBarsInView("made 1920 by 1040 again");
+            Assert.Equal(small.Y, large.Y, 4);
+            Assert.Equal(small.Top, large.Top, 4);
+        });
+    }
+
+    [Fact]
+    public void The_prices_follow_the_bars_through_a_zoom_by_the_wheel_with_control_held_and_with_shift_as_well()
+    {
+        OnThePlatform(1024, 640, stage =>
+        {
+            stage.Shown().Dispose();
+            ChartViewState view = stage.View;
+
+            // Among the older bars, three notches back.
+            stage.Wheel(-3);
+            stage.Shown().Dispose();
+            float zoom = view.ViewZoom;
+            RectF wide = view.DrawingSpaceWindow();
+
+            // Three notches with Control held: fewer bars in view, from
+            // the same left edge, and the plot's prices are theirs - a
+            // narrower range than the wider stretch had.
+            stage.Wheel(3, RawInputModifiers.Control);
+            using SKBitmap shown = stage.Shown();
+            RectF closer = view.DrawingSpaceWindow();
+            Assert.Equal(zoom * 1.12f * 1.12f * 1.12f, view.ViewZoom, 4);
+            Assert.Equal(wide.X, closer.X, 1);
+            stage.AssertPricesAreTheBarsInView("after three Control-held notches in");
+            Assert.True(closer.Height < wide.Height, "the prices in view are still the wider stretch's");
+            using SKBitmap repainted = stage.Repainted();
+            Assert.True(
+                stage.SameChart(shown, repainted),
+                "the frame shown after the Control-held notches was painted before the prices followed");
+
+            // Three more with Shift held as well zoom both ways about the
+            // pointer. The prices' half of that does not last: they are
+            // the range of the bars then in view.
+            stage.Wheel(3, RawInputModifiers.Control | RawInputModifiers.Shift);
+            stage.Shown().Dispose();
+            Assert.True(view.DrawingSpaceWindow().Width < closer.Width * 0.75f, "the view was not zoomed across");
+            stage.AssertPricesAreTheBarsInView("after three Control-and-Shift notches in");
         });
     }
 }

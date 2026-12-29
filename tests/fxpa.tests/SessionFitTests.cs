@@ -260,4 +260,47 @@ public class SessionFitTests
         session.FitView();
         AssertNear(foot, view.DrawingSpaceWindow().Y);
     }
+
+    [Fact]
+    public void A_drawing_wholly_above_or_wholly_below_every_price_of_the_series_does_not_widen_the_fitted_prices()
+    {
+        AnalysisSession session = Bundled(out ChartHostBinding host);
+        session.ApplyFit(host.Binding!);
+        ChartViewState view = session.View;
+        RectF limit = view.DisplayLimit;
+        RectF fitted = view.DrawingSpaceWindow();
+        float across = fitted.X + fitted.Width / 2f;
+
+        // Zoomed far out, the plot shows prices the series never had,
+        // above its highest and below its lowest.
+        view.ZoomVertical(new Pt(0f, fitted.Y + fitted.Height / 2f), 0.1f);
+        RectF wide = view.DrawingSpaceWindow();
+        Assert.True(wide.Y < limit.Y - 0.05f && wide.Top > limit.Top + 0.05f);
+
+        // Among the bars in view, a segment drawn wholly under them and a
+        // text placed wholly over them.
+        DrawingFixture.Build(
+            session,
+            DrawingKind.Segment,
+            view.PixelAt(new Pt(across, limit.Y - 0.04f)),
+            view.PixelAt(new Pt(across + 400f, limit.Y - 0.01f)));
+        Assert.True(session.Drawings.Arm(DrawingKind.Text));
+        session.Drawings.TextTyped("note");
+        session.Drawings.KeyPressed(DrawingKey.Enter);
+        session.Drawings.PointerPressed(view.PixelAt(new Pt(across + 200f, limit.Top + 0.03f)), 1);
+        session.Drawings.PointerReleased();
+
+        IReadOnlyList<DrawingPlacement> placed = session.Drawings.Placements();
+        Assert.Equal(2, placed.Count);
+        Assert.True(placed[0].Points.Max(point => point.Y) < limit.Y, "the segment reaches the series' own prices");
+        Assert.True(placed[1].Points[0].Y > limit.Top, "the text is not above the series' own prices");
+
+        session.FitView();
+
+        // The fitted prices are the bars' own range, as they were with
+        // no drawing: taking either in would flatten the chart.
+        RectF window = view.DrawingSpaceWindow();
+        AssertNear(fitted.Y, window.Y);
+        AssertNear(fitted.Top, window.Top);
+    }
 }
