@@ -62,9 +62,11 @@ public sealed class OrderBook
 
     /// <summary>
     /// Opens a market order at the quote: a buy at the ask, a sell at
-    /// the bid. The answer is the order, or none with the refusal set.
+    /// the bid, with a stop loss, a take profit, both or neither. The
+    /// answer is the order, or none with the refusal set.
     /// </summary>
-    public SimulatedOrder? Open(OrderSide side, double volume, Quote quote, double stopLoss = 0d, double takeProfit = 0d)
+    public SimulatedOrder? Open(
+        OrderSide side, double volume, Quote quote, double? stopLoss = null, double? takeProfit = null)
     {
         string? refusal = !Tradable(volume, MaxVolume) ? VolumeRefusal : StopsRefusal(side, quote, stopLoss, takeProfit);
         if (refusal is not null)
@@ -125,9 +127,9 @@ public sealed class OrderBook
             }
 
             bool buy = order.Side == OrderSide.Buy;
-            bool stopped = IsSet(order.StopLoss)
+            bool stopped = order.StopLoss is not null
                            && (buy ? quote.Bid <= order.StopLoss : quote.Ask >= order.StopLoss);
-            bool taken = IsSet(order.TakeProfit)
+            bool taken = order.TakeProfit is not null
                          && (buy ? quote.Bid >= order.TakeProfit : quote.Ask <= order.TakeProfit);
             if (stopped || taken)
             {
@@ -232,7 +234,12 @@ public sealed class OrderBook
         return false;
     }
 
-    private static bool IsSet(double level) => level != 0d && !double.IsNaN(level) && !double.IsInfinity(level);
+    /// <summary>
+    /// Whether a level a request names is a price. No level at all is
+    /// said by naming none: nought is not read as none, so a level
+    /// typed as nought or under it is refused and not silently dropped.
+    /// </summary>
+    private static bool IsAPrice(double level) => level > 0d && double.IsFinite(level);
 
     /// <summary>Whether a volume is a whole number of hundredths of a lot, from one of them up to the most allowed.</summary>
     private static bool Tradable(double volume, double most)
@@ -242,24 +249,35 @@ public sealed class OrderBook
                && Math.Abs(hundredths - Math.Round(hundredths)) < 1e-6;
     }
 
-    private static string? StopsRefusal(OrderSide side, Quote quote, double stopLoss, double takeProfit)
+    private static string? StopsRefusal(OrderSide side, Quote quote, double? stopLoss, double? takeProfit)
     {
+        if (stopLoss is { } stop && !IsAPrice(stop))
+        {
+            return "a stop loss must be a price above zero";
+        }
+
+        if (takeProfit is { } target && !IsAPrice(target))
+        {
+            return "a take profit must be a price above zero";
+        }
+
+        // A level that is not named compares as false with any price.
         if (side == OrderSide.Buy)
         {
-            if (IsSet(stopLoss) && stopLoss >= quote.Bid)
+            if (stopLoss >= quote.Bid)
             {
                 return "a buy's stop loss must be below the bid";
             }
 
-            return IsSet(takeProfit) && takeProfit <= quote.Bid ? "a buy's take profit must be above the bid" : null;
+            return takeProfit <= quote.Bid ? "a buy's take profit must be above the bid" : null;
         }
 
-        if (IsSet(stopLoss) && stopLoss <= quote.Ask)
+        if (stopLoss <= quote.Ask)
         {
             return "a sell's stop loss must be above the ask";
         }
 
-        return IsSet(takeProfit) && takeProfit >= quote.Ask ? "a sell's take profit must be below the ask" : null;
+        return takeProfit >= quote.Ask ? "a sell's take profit must be below the ask" : null;
     }
 
     private SimulatedOrder? Find(int ticket)

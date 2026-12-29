@@ -45,13 +45,13 @@ public sealed class SimulatedOrder
     private double _realised;
 
     internal SimulatedOrder(
-        int ticket, Symbol symbol, OrderSide side, double volume, Quote quote, double stopLoss, double takeProfit)
+        int ticket, Symbol symbol, OrderSide side, double volume, Quote quote, double? stopLoss, double? takeProfit)
     {
         Ticket = ticket;
         Symbol = symbol;
         Side = side;
-        InitialVolume = volume;
-        CurrentVolume = volume;
+        InitialVolume = Hundredths(volume);
+        CurrentVolume = InitialVolume;
         OpenPrice = side == OrderSide.Buy ? quote.Ask : quote.Bid;
         OpenTime = quote.Time;
         StopLoss = stopLoss;
@@ -74,11 +74,11 @@ public sealed class SimulatedOrder
 
     public DateTime OpenTime { get; }
 
-    /// <summary>The price that closes the order at a loss; nought, or no number, for none.</summary>
-    public double StopLoss { get; }
+    /// <summary>The price that closes the order at a loss, or none.</summary>
+    public double? StopLoss { get; }
 
-    /// <summary>The price that closes the order at a profit; nought, or no number, for none.</summary>
-    public double TakeProfit { get; }
+    /// <summary>The price that closes the order at a profit, or none.</summary>
+    public double? TakeProfit { get; }
 
     public bool IsOpen => CurrentVolume > 0d;
 
@@ -118,12 +118,10 @@ public sealed class SimulatedOrder
     /// <summary>Closes that much of the order at the quote; the last of it closes the order.</summary>
     internal void Fill(double volume, Quote quote, FillReason reason)
     {
+        volume = Hundredths(volume);
         double price = ClosingPrice(quote);
         _realised += Math.Round(volume * Move(price), 6);
-
-        // Volumes are hundredths of a lot, and a difference of two of
-        // them is not always one to the last bit.
-        CurrentVolume = Math.Round(CurrentVolume - volume, 2);
+        CurrentVolume = Hundredths(CurrentVolume - volume);
         _fills.Add(new OrderFill(quote.Time, volume, price, reason));
         if (CurrentVolume <= 0d)
         {
@@ -132,6 +130,12 @@ public sealed class SimulatedOrder
             CloseTime = quote.Time;
         }
     }
+
+    /// <summary>
+    /// A volume as it is kept: in hundredths of a lot. A sum or a
+    /// difference of two such volumes is not always one to the last bit.
+    /// </summary>
+    private static double Hundredths(double volume) => Math.Round(volume, 2);
 
     private double ClosingPrice(Quote quote) => Side == OrderSide.Buy ? quote.Bid : quote.Ask;
 

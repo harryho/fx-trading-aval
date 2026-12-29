@@ -275,20 +275,81 @@ public class OrderEngineTests
         Assert.Equal(FillReason.TakeProfit, taken.Fills.Single().Reason);
     }
 
-    [Theory]
-    [InlineData(0d)]
-    [InlineData(double.NaN)]
-    [InlineData(double.PositiveInfinity)]
-    public void A_level_that_is_not_set_never_closes_an_order(double unset)
+    [Fact]
+    public void An_order_with_no_stop_and_no_target_is_closed_by_no_price()
     {
         OrderBook book = Book();
-        SimulatedOrder buy = book.Open(OrderSide.Buy, 0.10, Q(1.5000), unset, unset)!;
-        SimulatedOrder sell = book.Open(OrderSide.Sell, 0.10, Q(1.5000), unset, unset)!;
+        SimulatedOrder buy = book.Open(OrderSide.Buy, 0.10, Q(1.5000))!;
+        SimulatedOrder sell = book.Open(OrderSide.Sell, 0.10, Q(1.5000))!;
 
+        Assert.Null(buy.StopLoss);
+        Assert.Null(buy.TakeProfit);
+        Assert.Null(sell.StopLoss);
+        Assert.Null(sell.TakeProfit);
         Assert.Equal(0, book.Sweep(Q(0.0001)));
         Assert.Equal(0, book.Sweep(Q(9.0000)));
         Assert.True(buy.IsOpen);
         Assert.True(sell.IsOpen);
+    }
+
+    [Theory]
+    [InlineData(0d)]
+    [InlineData(-1d)]
+    [InlineData(-0.0001)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void A_stop_or_a_target_that_is_no_price_above_zero_is_refused(double level)
+    {
+        OrderBook book = Book();
+        Quote now = Q(1.5000);
+
+        foreach (OrderSide side in new[] { OrderSide.Buy, OrderSide.Sell })
+        {
+            Assert.Null(book.Open(side, 0.10, now, stopLoss: level));
+            Assert.Equal("a stop loss must be a price above zero", book.Refusal);
+            Assert.Null(book.Open(side, 0.10, now, takeProfit: level));
+            Assert.Equal("a take profit must be a price above zero", book.Refusal);
+
+            // A proper stop beside it does not carry it through.
+            double stop = side == OrderSide.Buy ? 1.4990 : 1.5010;
+            Assert.Null(book.Open(side, 0.10, now, stopLoss: stop, takeProfit: level));
+            Assert.Equal("a take profit must be a price above zero", book.Refusal);
+        }
+
+        Assert.Empty(book.Orders);
+
+        // Nothing was taken, so the next order is the book's first. The
+        // smallest price there is, is a level like any other.
+        SimulatedOrder sell = book.Open(OrderSide.Sell, 0.10, now, takeProfit: 0.0001)!;
+        Assert.Equal(1, sell.Ticket);
+        Assert.Equal(0.0001, sell.TakeProfit);
+        Assert.Null(book.Refusal);
+    }
+
+    [Fact]
+    public void A_volume_is_kept_in_hundredths_of_a_lot_where_it_is_opened_and_where_it_is_filled()
+    {
+        OrderBook book = Book();
+        double threeTenths = 0.1 + 0.2;
+        Assert.NotEqual(0.3, threeTenths);
+        Assert.NotEqual(0.6, threeTenths + 0.3);
+
+        SimulatedOrder order = book.Open(OrderSide.Buy, threeTenths + 0.3, Q(1.5000))!;
+        Assert.Equal(0.6, order.InitialVolume);
+        Assert.Equal(0.6, order.CurrentVolume);
+
+        Assert.True(book.Decrease(order.Ticket, threeTenths, Q(1.5012, minute: 1)));
+        Assert.Equal(0.3, order.Fills.Single().Volume);
+        Assert.Equal(0.3, order.CurrentVolume);
+
+        // The other three tenths, summed the same way, are all that is
+        // left and close the order.
+        Assert.True(book.Decrease(order.Ticket, threeTenths, Q(1.5012, minute: 2)));
+        Assert.False(order.IsOpen);
+        Assert.Equal(new[] { 0.3, 0.3 }, order.Fills.Select(fill => fill.Volume));
+        Assert.Equal(60.00, order.Result(ResultMode.Currency));
+        Assert.Equal(10.0, order.Result(ResultMode.Pips));
     }
 
     [Fact]

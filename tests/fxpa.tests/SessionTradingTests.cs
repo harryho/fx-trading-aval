@@ -58,6 +58,31 @@ public class SessionTradingTests
         Assert.StartsWith("the volume must be", session.Orders.Refusal);
         Assert.False(session.CloseOrder(99));
         Assert.Equal("there is no order #99", session.Orders.Refusal);
+        Assert.Null(session.PlaceOrder(OrderSide.Buy, 0.10, stopLoss: 0d));
+        Assert.Equal("a stop loss must be a price above zero", session.Orders.Refusal);
+        Assert.Null(session.PlaceOrder(OrderSide.Sell, 0.10, takeProfit: -1d));
+        Assert.Equal("a take profit must be a price above zero", session.Orders.Refusal);
+    }
+
+    [Fact]
+    public void A_session_with_no_price_refuses_a_decrease_and_a_close_and_says_why()
+    {
+        AppConst.InitAppSettings();
+        var session = new AnalysisSession(Symbol.GBPUSD);
+        Assert.Null(session.Quote);
+
+        Assert.False(session.DecreaseOrder(1, 0.01));
+        Assert.Equal(AnalysisSession.NoReplayRefusal, session.Orders.Refusal);
+
+        session.Orders.Clear();
+        Assert.Null(session.Orders.Refusal);
+        Assert.False(session.CloseOrder(1));
+        Assert.Equal(AnalysisSession.NoReplayRefusal, session.Orders.Refusal);
+
+        session.Orders.Clear();
+        Assert.Null(session.PlaceOrder(OrderSide.Buy, 0.01));
+        Assert.Equal(AnalysisSession.NoReplayRefusal, session.Orders.Refusal);
+        Assert.Empty(session.Orders.Orders);
     }
 
     [Fact]

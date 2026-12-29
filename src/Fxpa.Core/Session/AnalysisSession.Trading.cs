@@ -20,7 +20,7 @@ public sealed partial class AnalysisSession
     /// Opens a market order at the replay's price now. The answer is
     /// the order, or none with the book's refusal set.
     /// </summary>
-    public SimulatedOrder? PlaceOrder(OrderSide side, double volume, double stopLoss = 0d, double takeProfit = 0d)
+    public SimulatedOrder? PlaceOrder(OrderSide side, double volume, double? stopLoss = null, double? takeProfit = null)
     {
         if (!Replay.IsActive || Quote is not { } quote)
         {
@@ -31,10 +31,14 @@ public sealed partial class AnalysisSession
         return Orders.Open(side, volume, quote, stopLoss, takeProfit);
     }
 
-    /// <summary>Closes part of an open order at the session's price now.</summary>
+    /// <summary>
+    /// Closes part of an open order at the session's price now. The
+    /// answer is whether it did; where not, the book's refusal is set.
+    /// </summary>
     public bool DecreaseOrder(int ticket, double volume)
-        => Quote is { } quote && Orders.Decrease(ticket, volume, quote);
+        => Quote is { } quote ? Orders.Decrease(ticket, volume, quote) : Orders.Refuse(NoReplayRefusal);
 
-    /// <summary>Closes an open order at the session's price now.</summary>
-    public bool CloseOrder(int ticket) => Quote is { } quote && Orders.Close(ticket, quote);
+    /// <summary>Closes an open order at the session's price now, answering as a decrease does.</summary>
+    public bool CloseOrder(int ticket)
+        => Quote is { } quote ? Orders.Close(ticket, quote) : Orders.Refuse(NoReplayRefusal);
 }
