@@ -103,11 +103,7 @@ public class SessionFitTests
         // Among those bars: a segment that dips to a tenth of the way up
         // the whole range, and a text nearly at its top.
         DrawingFixture.Build(session, DrawingKind.Segment, At(newest, 0.10f), At(newest + 200f, 0.40f));
-        Assert.True(session.Drawings.Arm(DrawingKind.Text));
-        session.Drawings.TextTyped("note");
-        session.Drawings.KeyPressed(DrawingKey.Enter);
-        session.Drawings.PointerPressed(At(newest + 100f, 0.97f), 1);
-        session.Drawings.PointerReleased();
+        DrawingFixture.Text(session, At(newest + 100f, 0.97f), "note");
 
         // Lower still, and counted by nothing: a horizontal line, an
         // endless line, and - back at the series' start - a segment the
@@ -284,11 +280,7 @@ public class SessionFitTests
             DrawingKind.Segment,
             view.PixelAt(new Pt(across, limit.Y - 0.04f)),
             view.PixelAt(new Pt(across + 400f, limit.Y - 0.01f)));
-        Assert.True(session.Drawings.Arm(DrawingKind.Text));
-        session.Drawings.TextTyped("note");
-        session.Drawings.KeyPressed(DrawingKey.Enter);
-        session.Drawings.PointerPressed(view.PixelAt(new Pt(across + 200f, limit.Top + 0.03f)), 1);
-        session.Drawings.PointerReleased();
+        DrawingFixture.Text(session, view.PixelAt(new Pt(across + 200f, limit.Top + 0.03f)), "note");
 
         IReadOnlyList<DrawingPlacement> placed = session.Drawings.Placements();
         Assert.Equal(2, placed.Count);

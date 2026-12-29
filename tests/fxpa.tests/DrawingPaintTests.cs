@@ -213,10 +213,7 @@ public class DrawingPaintTests
         // A text is painted over it: laid across the same body, its
         // glyphs change pixels of the fill.
         AnalysisSession over = DrawingFixture.FittedSession();
-        over.Drawings.Arm(DrawingKind.Text);
-        over.Drawings.TextTyped("######");
-        over.Drawings.PointerPressed(new Pt(x - 20f, y - 6f), 1);
-        over.Drawings.KeyPressed(DrawingKey.Enter);
+        DrawingFixture.Text(over, new Pt(x - 20f, y - 6f), "######");
         using SKBitmap withText = DrawingFixture.Paint(over, out ChartSurface lettered);
 
         PixelRect box = Assert.Single(Assert.Single(lettered.Panes[0].Drawings).Labels).Box;
@@ -264,10 +261,7 @@ public class DrawingPaintTests
             AnalysisSession session = DrawingFixture.FittedSession();
             if (withDrawings)
             {
-                session.Drawings.Arm(DrawingKind.Text);
-                session.Drawings.TextTyped("note");
-                session.Drawings.PointerPressed(InPlot(session, 0.35f, 0.35f), 1);
-                session.Drawings.KeyPressed(DrawingKey.Enter);
+                DrawingFixture.Text(session, InPlot(session, 0.35f, 0.35f), "note");
                 DrawingFixture.Build(
                     session,
                     DrawingKind.FibonacciRetracement,
@@ -347,8 +341,8 @@ public class DrawingPaintTests
         using SKBitmap expected = DrawingFixture.Paint(untouched, out ChartSurface bare);
         Assert.Empty(bare.Panes[0].Drawings);
 
-        // A build that was cancelled, and a tool armed with no point
-        // placed, leave nothing on the chart.
+        // A build that was cancelled, and a two-point tool armed with no
+        // point placed, leave nothing on the chart.
         AnalysisSession session = DrawingFixture.FittedSession();
         session.Drawings.Arm(DrawingKind.Segment);
         session.Drawings.PointerPressed(InPlot(session, 0.3f, 0.3f), 1);
@@ -359,6 +353,15 @@ public class DrawingPaintTests
         using SKBitmap actual = DrawingFixture.Paint(session, out _);
 
         Assert.Equal(expected.Bytes, actual.Bytes);
+
+        // Neither does a text being worded: the host's field shows it.
+        session.Drawings.Arm(DrawingKind.Text);
+        session.Drawings.PointerPressed(InPlot(session, 0.5f, 0.5f), 1);
+        Assert.NotNull(session.Drawings.TextEntry);
+
+        using SKBitmap wording = DrawingFixture.Paint(session, out _);
+
+        Assert.Equal(expected.Bytes, wording.Bytes);
     }
 
     [Fact]
@@ -431,7 +434,7 @@ public class DrawingPaintTests
         Assert.Equal(0, DrawingFixture.Count(plain, Grey, from.X - 4, from.Y - 4, to.X + 5, to.Y + 5));
 
         // Selected on its first end point.
-        DrawingFixture.DoubleClick(session, from);
+        DrawingFixture.Click(session, from);
         using SKBitmap image = DrawingFixture.Paint(session, out ChartSurface surface);
 
         IReadOnlyList<DrawingHandle> handles = surface.Panes[0].Drawings[0].Handles;
@@ -447,7 +450,37 @@ public class DrawingPaintTests
     }
 
     [Fact]
-    public void A_text_shows_its_underline_while_it_is_typed_and_while_it_is_selected()
+    public void A_selected_drawings_strokes_are_painted_twice_as_wide_so_the_picked_line_stands_out()
+    {
+        // The level lies in empty plot right of the newest bar, where no
+        // candle crosses it, and is picked far from its one control point.
+        AnalysisSession session = DrawingFixture.FittedSession();
+        session.View.Pan(new Pt(-400f, 0f), applySpaceLimit: false);
+        DrawingFixture.Paint(session, out _).Dispose();
+        PixelRect plot = session.View.PlotArea;
+        float row = plot.Y + 120f;
+        DrawingFixture.Build(session, DrawingKind.HorizontalLine, new Pt(plot.X + 50f, row));
+        float column = plot.Right - 60f;
+
+        int SalmonInTheColumn(SKBitmap image)
+            => DrawingFixture.Count(image, Salmon, column, row - 6f, column + 1f, row + 7f);
+
+        using SKBitmap plain = DrawingFixture.Paint(session, out ChartSurface unselected);
+        Assert.Equal(1f, unselected.Panes[0].Drawings[0].StrokeWidth);
+        Assert.Equal(1, SalmonInTheColumn(plain));
+
+        DrawingFixture.Click(session, new Pt(column, row));
+        using SKBitmap picked = DrawingFixture.Paint(session, out ChartSurface selected);
+        Assert.Equal(DrawingShape.SelectedStrokeWidth, selected.Panes[0].Drawings[0].StrokeWidth);
+        Assert.Equal(2, SalmonInTheColumn(picked));
+
+        DrawingFixture.Click(session, new Pt(column, row + 60f));
+        using SKBitmap dropped = DrawingFixture.Paint(session, out _);
+        Assert.Equal(1, SalmonInTheColumn(dropped));
+    }
+
+    [Fact]
+    public void A_text_shows_its_underline_while_it_is_selected_and_not_otherwise()
     {
         const string Red = "#FF0000";
 
@@ -460,25 +493,17 @@ public class DrawingPaintTests
         int RedUnder(SKBitmap image, PixelRect box)
             => DrawingFixture.Count(image, Red, box.X, box.Bottom - 1, box.Right, box.Bottom + 2);
 
-        session.Drawings.Arm(DrawingKind.Text);
-        session.Drawings.PointerPressed(anchor, 1);
-        session.Drawings.TextTyped("note");
-
-        using SKBitmap typing = DrawingFixture.Paint(session, out ChartSurface whileTyping);
-        DrawingShape typed = Assert.Single(whileTyping.Panes[0].Drawings);
-        PixelRect box = Assert.Single(typed.Labels).Box;
+        DrawingFixture.Text(session, anchor, "note");
+        using SKBitmap placed = DrawingFixture.Paint(session, out ChartSurface afterPlacing);
+        DrawingShape text = Assert.Single(afterPlacing.Panes[0].Drawings);
+        PixelRect box = Assert.Single(text.Labels).Box;
         Assert.Equal(anchor.X, box.X);
         Assert.Equal(anchor.Y, box.Y);
-        Assert.NotNull(typed.Underline);
-        Assert.True(RedUnder(typing, box) >= box.Width - 2, "the text being typed has no underline");
+        Assert.Null(text.Underline);
+        Assert.Equal(0, RedUnder(placed, box));
 
-        session.Drawings.KeyPressed(DrawingKey.Enter);
-        using SKBitmap confirmed = DrawingFixture.Paint(session, out ChartSurface afterEnter);
-        Assert.Null(afterEnter.Panes[0].Drawings[0].Underline);
-        Assert.Equal(0, RedUnder(confirmed, box));
-
-        // Selected by a double-click inside its painted rectangle.
-        DrawingFixture.DoubleClick(session, new Pt(box.X + box.Width / 2f, box.Y + box.Height / 2f));
+        // Selected by a click inside its painted rectangle.
+        DrawingFixture.Click(session, new Pt(box.X + box.Width / 2f, box.Y + box.Height / 2f));
         using SKBitmap selected = DrawingFixture.Paint(session, out ChartSurface afterSelect);
         Assert.True(session.Drawings.Items[0].Selected);
         Assert.NotNull(afterSelect.Panes[0].Drawings[0].Underline);

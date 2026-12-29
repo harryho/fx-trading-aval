@@ -10,9 +10,9 @@ using Xunit;
 namespace fxpa.tests;
 
 /// <summary>
-/// Selection, move and delete: which double-click selects which drawing,
-/// what a press on a selected drawing moves, and what Delete removes. The
-/// view is the hand-set one, so every pixel below can be worked by hand.
+/// Selection, move and delete: which click selects which drawing, what a
+/// press on a drawing moves, and what Delete removes. The view is the
+/// hand-set one, so every pixel below can be worked by hand.
 /// </summary>
 public class DrawingSelectionTests
 {
@@ -32,15 +32,7 @@ public class DrawingSelectionTests
     private static Drawing Sloped(AnalysisSession session, DrawingKind kind = DrawingKind.Segment)
         => DrawingFixture.Build(session, kind, SlopedFrom, SlopedTo);
 
-    private static Drawing Text(AnalysisSession session, Pt anchor, string wording)
-    {
-        session.Drawings.Arm(DrawingKind.Text);
-        session.Drawings.TextTyped(wording);
-        session.Drawings.PointerPressed(anchor, 1);
-        session.Drawings.PointerReleased();
-        session.Drawings.KeyPressed(DrawingKey.Enter);
-        return session.Drawings.Items[session.Drawings.Count - 1];
-    }
+    private static readonly Pt EmptyPlot = new(700f, 50f);
 
     private static Pt Placed(AnalysisSession session, int drawing, int point)
         => session.View.PixelAt(session.Drawings.Placements()[drawing].Points[point]);
@@ -52,16 +44,67 @@ public class DrawingSelectionTests
     }
 
     [Fact]
-    public void A_single_click_never_selects()
+    public void A_click_on_a_drawing_selects_it_and_a_click_on_empty_plot_clears_the_selection()
     {
         AnalysisSession session = DrawingFixture.Session();
         Drawing segment = Sloped(session);
+        int announced = 0;
+        session.Drawings.Changed += _ => announced++;
 
-        Assert.Equal(PressOutcome.Pan, session.Drawings.PointerPressed(SlopedMiddle, 1));
+        // The press itself selects: the trader sees it before letting go.
+        Assert.Equal(PressOutcome.Move, session.Drawings.PointerPressed(SlopedMiddle, 1));
+        Assert.True(segment.Selected);
+        Assert.Equal(1, announced);
+        session.Drawings.PointerReleased();
+        Assert.True(segment.Selected);
+        Assert.Equal(1, session.Drawings.SelectedCount);
+
+        // On empty plot the press starts the pan and the release, with
+        // the pointer where it was pressed, is the click that clears.
+        Assert.Equal(PressOutcome.Pan, session.Drawings.PointerPressed(EmptyPlot, 1));
+        Assert.True(segment.Selected);
+        session.Drawings.PointerReleased();
+        Assert.False(segment.Selected);
+        Assert.Equal(2, announced);
+
+        // With nothing selected such a click announces nothing.
+        DrawingFixture.Click(session, EmptyPlot);
+        Assert.Equal(2, announced);
+    }
+
+    [Fact]
+    public void A_drag_begun_on_empty_plot_is_a_pan_and_keeps_the_selection()
+    {
+        AnalysisSession session = DrawingFixture.Session();
+        Drawing segment = Sloped(session);
+        DrawingFixture.Click(session, SlopedMiddle);
+
+        Assert.Equal(PressOutcome.Pan, session.Drawings.PointerPressed(EmptyPlot, 1));
+        Assert.False(session.Drawings.PointerMoved(new Pt(EmptyPlot.X - 40f, EmptyPlot.Y)));
+        session.Drawings.PointerReleased();
+
+        Assert.True(segment.Selected);
+
+        // A hand that strays inside the slop has still clicked.
+        session.Drawings.PointerPressed(EmptyPlot, 1);
+        session.Drawings.PointerMoved(new Pt(EmptyPlot.X + 2f, EmptyPlot.Y - 2f));
         session.Drawings.PointerReleased();
 
         Assert.False(segment.Selected);
-        Assert.Equal(0, session.Drawings.SelectedCount);
+    }
+
+    [Fact]
+    public void Escape_with_no_tool_armed_drops_the_selection()
+    {
+        AnalysisSession session = DrawingFixture.Session();
+        Drawing segment = Sloped(session);
+        DrawingFixture.Click(session, SlopedMiddle);
+
+        Assert.True(session.Drawings.KeyPressed(DrawingKey.Escape));
+
+        Assert.False(segment.Selected);
+        Assert.Equal(1, session.Drawings.Count);
+        Assert.False(session.Drawings.KeyPressed(DrawingKey.Escape));
     }
 
     [Fact]
@@ -73,17 +116,17 @@ public class DrawingSelectionTests
         // Seven pixels is not a whole number of floats on a diagonal, so
         // the edge is probed a tenth of a pixel inside it and half a
         // pixel outside.
-        DrawingFixture.DoubleClick(session, OffTheSlope(6.9f));
+        DrawingFixture.Click(session, OffTheSlope(6.9f));
         Assert.True(segment.Selected);
         Assert.Empty(segment.HitPoints);
 
-        DrawingFixture.DoubleClick(session, OffTheSlope(7.5f));
+        DrawingFixture.Click(session, OffTheSlope(7.5f));
         Assert.False(segment.Selected);
 
         // Six pixels off a sloped stroke is inside the margin at any
         // slope: measured the source's way - the foot found in the
         // drawing space - a stroke this steep would already be missed.
-        DrawingFixture.DoubleClick(session, OffTheSlope(-6f));
+        DrawingFixture.Click(session, OffTheSlope(-6f));
         Assert.True(segment.Selected);
     }
 
@@ -94,12 +137,12 @@ public class DrawingSelectionTests
 
         AnalysisSession withSegment = DrawingFixture.Session();
         Drawing segment = Sloped(withSegment);
-        DrawingFixture.DoubleClick(withSegment, onTheExtension);
+        DrawingFixture.Click(withSegment, onTheExtension);
         Assert.False(segment.Selected);
 
         AnalysisSession withLine = DrawingFixture.Session();
         Drawing line = Sloped(withLine, DrawingKind.Line);
-        DrawingFixture.DoubleClick(withLine, onTheExtension);
+        DrawingFixture.Click(withLine, onTheExtension);
         Assert.True(line.Selected);
     }
 
@@ -110,17 +153,17 @@ public class DrawingSelectionTests
         Drawing level = DrawingFixture.Build(session, DrawingKind.HorizontalLine, new Pt(100f, 150f));
         Drawing moment = DrawingFixture.Build(session, DrawingKind.VerticalLine, new Pt(300f, 350f));
 
-        DrawingFixture.DoubleClick(session, new Pt(700f, 156.9f));
+        DrawingFixture.Click(session, new Pt(700f, 156.9f));
         Assert.True(level.Selected);
         Assert.False(moment.Selected);
 
-        DrawingFixture.DoubleClick(session, new Pt(700f, 157.5f));
+        DrawingFixture.Click(session, new Pt(700f, 157.5f));
         Assert.False(level.Selected);
 
-        DrawingFixture.DoubleClick(session, new Pt(306.9f, 20f));
+        DrawingFixture.Click(session, new Pt(306.9f, 20f));
         Assert.True(moment.Selected);
 
-        DrawingFixture.DoubleClick(session, new Pt(307.5f, 20f));
+        DrawingFixture.Click(session, new Pt(307.5f, 20f));
         Assert.False(moment.Selected);
     }
 
@@ -140,6 +183,10 @@ public class DrawingSelectionTests
 
         foreach (Pt pixel in outside)
         {
+            Assert.Equal(DrawingPointer.Arrow, session.Drawings.PointerOver(pixel));
+            Assert.Equal(PressOutcome.Pan, DrawingFixture.Click(session, pixel));
+            Assert.Equal(0, session.Drawings.SelectedCount);
+
             bool crosshair = session.View.CrosshairVisible;
             DrawingFixture.DoubleClick(session, pixel);
 
@@ -148,7 +195,7 @@ public class DrawingSelectionTests
         }
 
         // The plot's own last row is inside it.
-        DrawingFixture.DoubleClick(session, new Pt(300f, 409f));
+        DrawingFixture.Click(session, new Pt(300f, 409f));
         Assert.True(moment.Selected);
 
         // A selected line is not grabbed from outside the plot either:
@@ -157,12 +204,13 @@ public class DrawingSelectionTests
         Assert.False(session.Drawings.PointerMoved(new Pt(340f, 430f)));
         session.Drawings.PointerReleased();
         AssertPixel(300f, 350f, Placed(session, 1, 0));
-
-        // A double-click out there hits nothing, so it drops the selection
-        // as one on empty plot does - unless Control keeps it.
-        DrawingFixture.DoubleClick(session, underTheMoment, keepSelection: true);
         Assert.True(moment.Selected);
-        DrawingFixture.DoubleClick(session, underTheMoment);
+
+        // A click out there hits nothing, so it drops the selection as
+        // one on empty plot does - unless Control keeps it.
+        DrawingFixture.Click(session, underTheMoment, keepSelection: true);
+        Assert.True(moment.Selected);
+        DrawingFixture.Click(session, underTheMoment);
         Assert.False(moment.Selected);
         Assert.False(level.Selected);
     }
@@ -174,7 +222,7 @@ public class DrawingSelectionTests
         Drawing segment = Sloped(session);
 
         // Just past the stroke's end, where only the end point is near.
-        DrawingFixture.DoubleClick(session, new Pt(204f, 196f));
+        DrawingFixture.Click(session, new Pt(204f, 196f));
 
         Assert.True(segment.Selected);
         Assert.Equal(new[] { 1 }, segment.HitPoints);
@@ -191,16 +239,16 @@ public class DrawingSelectionTests
 
         // The fifty per cent level runs along y = 200 from x = 300 to 500;
         // at x = 480 the baseline is eighty pixels below it.
-        DrawingFixture.DoubleClick(session, new Pt(480f, 200f));
+        DrawingFixture.Click(session, new Pt(480f, 200f));
         Assert.False(retracement.Selected);
 
-        DrawingFixture.DoubleClick(session, new Pt(400f, 204f));
+        DrawingFixture.Click(session, new Pt(400f, 204f));
         Assert.True(retracement.Selected);
 
-        DrawingFixture.DoubleClick(session, new Pt(700f, 380f));
+        DrawingFixture.Click(session, new Pt(700f, 380f));
         Assert.False(retracement.Selected);
 
-        DrawingFixture.DoubleClick(session, new Pt(303f, 98f));
+        DrawingFixture.Click(session, new Pt(303f, 98f));
         Assert.True(retracement.Selected);
         Assert.Equal(new[] { 0 }, retracement.HitPoints);
 
@@ -210,7 +258,7 @@ public class DrawingSelectionTests
         // and the retracement is not.
         Drawing through = DrawingFixture.Build(
             session, DrawingKind.Line, new Pt(300f, 100f), new Pt(500f, 300f));
-        DrawingFixture.DoubleClick(session, new Pt(540f, 340f));
+        DrawingFixture.Click(session, new Pt(540f, 340f));
         Assert.False(retracement.Selected);
         Assert.True(through.Selected);
     }
@@ -222,9 +270,9 @@ public class DrawingSelectionTests
 
         // Four characters under the stand-in measurement are 24 by 12,
         // hanging from the anchor at (400, 200).
-        Drawing text = Text(session, new Pt(400f, 200f), "note");
+        Drawing text = DrawingFixture.Text(session, new Pt(400f, 200f), "note");
 
-        DrawingFixture.DoubleClick(session, new Pt(410f, 206f));
+        DrawingFixture.Click(session, new Pt(410f, 206f));
         Assert.True(text.Selected);
         Assert.Empty(text.HitPoints);
 
@@ -240,16 +288,16 @@ public class DrawingSelectionTests
 
         foreach (Pt pixel in fivePixelsOutside)
         {
-            DrawingFixture.DoubleClick(session, new Pt(410f, 206f));
+            DrawingFixture.Click(session, new Pt(410f, 206f));
             Assert.True(text.Selected);
 
-            DrawingFixture.DoubleClick(session, pixel);
+            DrawingFixture.Click(session, pixel);
             Assert.False(text.Selected);
         }
     }
 
     [Fact]
-    public void Two_overlapping_drawings_yield_one_selection_the_earlier_created()
+    public void Two_overlapping_drawings_yield_one_selection_the_earlier_created_unless_the_later_is_already_selected()
     {
         AnalysisSession session = DrawingFixture.Session();
         Drawing earlier = Sloped(session);
@@ -257,56 +305,89 @@ public class DrawingSelectionTests
             session, DrawingKind.Segment, new Pt(100f, 200f), new Pt(200f, 300f));
 
         // The two cross at the first one's middle.
-        DrawingFixture.DoubleClick(session, SlopedMiddle);
+        DrawingFixture.Click(session, SlopedMiddle);
 
         Assert.True(earlier.Selected);
         Assert.False(later.Selected);
         Assert.Equal(1, session.Drawings.SelectedCount);
 
-        // A later drawing that was hit and not chosen loses its selection
-        // even while Control keeps the others'.
-        DrawingFixture.DoubleClick(session, new Pt(110f, 210f));
+        // The drawing the trader is working on is not lost under another:
+        // selected where it lies alone, the later one is the one pressed
+        // at the crossing too.
+        DrawingFixture.Click(session, new Pt(110f, 210f));
         Assert.True(later.Selected);
-        DrawingFixture.DoubleClick(session, SlopedMiddle, keepSelection: true);
-        Assert.True(earlier.Selected);
-        Assert.False(later.Selected);
+        Assert.False(earlier.Selected);
+
+        Assert.Equal(PressOutcome.Move, session.Drawings.PointerPressed(SlopedMiddle, 1));
+        session.Drawings.PointerMoved(new Pt(SlopedMiddle.X + 20f, SlopedMiddle.Y));
+        session.Drawings.PointerReleased();
+
+        Assert.True(later.Selected);
+        Assert.False(earlier.Selected);
+        AssertPixel(100f, 300f, Placed(session, 0, 0));
+        AssertPixel(120f, 200f, Placed(session, 1, 0));
     }
 
     [Fact]
-    public void Control_keeps_the_earlier_selection_and_a_plain_double_click_drops_it()
+    public void Control_adds_to_the_selection_and_a_plain_click_on_one_of_several_leaves_that_one_alone()
     {
         AnalysisSession session = DrawingFixture.Session();
         Drawing sloped = Sloped(session);
         Drawing level = DrawingFixture.Build(session, DrawingKind.HorizontalLine, new Pt(600f, 380f));
 
-        DrawingFixture.DoubleClick(session, SlopedMiddle);
-        DrawingFixture.DoubleClick(session, new Pt(700f, 380f), keepSelection: true);
+        DrawingFixture.Click(session, SlopedMiddle);
+        DrawingFixture.Click(session, new Pt(700f, 380f), keepSelection: true);
 
         Assert.True(sloped.Selected);
         Assert.True(level.Selected);
         Assert.Equal(2, session.Drawings.SelectedCount);
 
-        DrawingFixture.DoubleClick(session, new Pt(700f, 380f));
+        // With Control held a click on one of them, and one on empty
+        // plot, leave both selected.
+        DrawingFixture.Click(session, new Pt(650f, 380f), keepSelection: true);
+        DrawingFixture.Click(session, EmptyPlot, keepSelection: true);
+        Assert.Equal(2, session.Drawings.SelectedCount);
+
+        // A plain press on one of them keeps both - they may be dragged
+        // together - and only its release, as a click, leaves it alone.
+        session.Drawings.PointerPressed(new Pt(700f, 380f), 1);
+        Assert.Equal(2, session.Drawings.SelectedCount);
+        session.Drawings.PointerReleased();
 
         Assert.False(sloped.Selected);
         Assert.True(level.Selected);
+
+        // A plain click on another drawing moves the selection to it.
+        DrawingFixture.Click(session, SlopedMiddle);
+        Assert.True(sloped.Selected);
+        Assert.False(level.Selected);
     }
 
     [Fact]
-    public void A_selecting_double_click_leaves_the_crosshair_and_one_that_hits_nothing_toggles_it()
+    public void A_selecting_click_leaves_the_crosshair_and_only_a_double_click_on_empty_plot_toggles_it()
     {
         AnalysisSession session = DrawingFixture.Session();
         Drawing segment = Sloped(session);
 
+        DrawingFixture.Click(session, SlopedMiddle);
+        Assert.True(segment.Selected);
+        Assert.False(session.View.CrosshairVisible);
+
+        // A double-click on a drawing is the drawing's.
         DrawingFixture.DoubleClick(session, SlopedMiddle);
         Assert.True(segment.Selected);
         Assert.False(session.View.CrosshairVisible);
 
-        DrawingFixture.DoubleClick(session, new Pt(700f, 50f));
+        DrawingFixture.DoubleClick(session, EmptyPlot);
         Assert.False(segment.Selected);
         Assert.True(session.View.CrosshairVisible);
 
-        DrawingFixture.DoubleClick(session, new Pt(700f, 50f));
+        DrawingFixture.DoubleClick(session, EmptyPlot);
+        Assert.False(session.View.CrosshairVisible);
+
+        // Nor does one toggle it while a tool is armed.
+        session.Drawings.Arm(DrawingKind.Text);
+        session.Drawings.DoubleClicked(EmptyPlot);
         Assert.False(session.View.CrosshairVisible);
     }
 
@@ -321,7 +402,7 @@ public class DrawingSelectionTests
         session.View.DisplayLimit = new RectF(0f, 1.0f, 800f, 0.4f);
         editor.Add(IndicatorPicker.Create("Sma"));
         Drawing segment = Sloped(session);
-        DrawingFixture.DoubleClick(session, SlopedMiddle);
+        DrawingFixture.Click(session, SlopedMiddle);
         Assert.True(segment.Selected);
 
         editor.Select(0);
@@ -335,7 +416,7 @@ public class DrawingSelectionTests
     {
         AnalysisSession session = DrawingFixture.Session();
         Drawing segment = Sloped(session);
-        DrawingFixture.DoubleClick(session, SlopedMiddle);
+        DrawingFixture.Click(session, SlopedMiddle);
 
         Assert.Equal(PressOutcome.Move, session.Drawings.PointerPressed(new Pt(102f, 298f), 1));
         Assert.Equal(new[] { 0 }, segment.HitPoints);
@@ -359,7 +440,7 @@ public class DrawingSelectionTests
     {
         AnalysisSession session = DrawingFixture.Session();
         Sloped(session);
-        DrawingFixture.DoubleClick(session, SlopedMiddle);
+        DrawingFixture.Click(session, SlopedMiddle);
 
         Assert.Equal(PressOutcome.Move, session.Drawings.PointerPressed(SlopedMiddle, 1));
         session.Drawings.PointerMoved(new Pt(160f, 260f));
@@ -375,7 +456,7 @@ public class DrawingSelectionTests
     {
         AnalysisSession session = DrawingFixture.Session();
         Sloped(session);
-        DrawingFixture.DoubleClick(session, SlopedMiddle);
+        DrawingFixture.Click(session, SlopedMiddle);
 
         Assert.Equal(PressOutcome.Move, session.Drawings.PointerPressed(SlopedMiddle, 1));
 
@@ -404,8 +485,8 @@ public class DrawingSelectionTests
 
             // Both are selected by their end points, so each remembers a
             // hit point of its own from its selection.
-            DrawingFixture.DoubleClick(session, new Pt(100f, 300f));
-            DrawingFixture.DoubleClick(session, new Pt(500f, 300f), keepSelection: true);
+            DrawingFixture.Click(session, new Pt(100f, 300f));
+            DrawingFixture.Click(session, new Pt(500f, 300f), keepSelection: true);
             Assert.Equal(2, session.Drawings.SelectedCount);
 
             int pressed = pressTheLaterOne ? 1 : 0;
@@ -426,20 +507,49 @@ public class DrawingSelectionTests
     }
 
     [Fact]
-    public void A_press_on_no_selected_drawing_pans_as_it_always_has()
+    public void A_press_on_an_unselected_drawing_selects_it_and_the_drag_moves_it_in_the_one_gesture()
+    {
+        AnalysisSession session = DrawingFixture.Session();
+        Drawing sloped = Sloped(session);
+        Drawing level = DrawingFixture.Build(session, DrawingKind.HorizontalLine, new Pt(600f, 380f));
+        DrawingFixture.Click(session, new Pt(700f, 380f));
+        Assert.True(level.Selected);
+
+        Assert.Equal(PressOutcome.Move, session.Drawings.PointerPressed(SlopedMiddle, 1));
+        Assert.True(sloped.Selected);
+        Assert.False(level.Selected);
+        Assert.True(session.Drawings.PointerMoved(new Pt(160f, 260f)));
+        session.Drawings.PointerReleased();
+
+        // Ten pixels across and ten down, the segment alone.
+        AssertPixel(110f, 310f, Placed(session, 0, 0));
+        AssertPixel(210f, 210f, Placed(session, 0, 1));
+        AssertPixel(600f, 380f, Placed(session, 1, 0));
+        Assert.True(sloped.Selected);
+    }
+
+    [Fact]
+    public void A_press_that_stays_within_the_slop_is_a_click_and_moves_nothing()
     {
         AnalysisSession session = DrawingFixture.Session();
         Sloped(session);
-        Drawing level = DrawingFixture.Build(session, DrawingKind.HorizontalLine, new Pt(600f, 380f));
-        DrawingFixture.DoubleClick(session, new Pt(700f, 380f));
-        Assert.True(level.Selected);
 
-        // On empty plot, and on a drawing that is not selected.
-        Assert.Equal(PressOutcome.Pan, session.Drawings.PointerPressed(new Pt(700f, 50f), 1));
-        Assert.Equal(PressOutcome.Pan, session.Drawings.PointerPressed(SlopedMiddle, 1));
-        Assert.False(session.Drawings.PointerMoved(new Pt(160f, 260f)));
+        session.Drawings.PointerPressed(SlopedMiddle, 1);
+        Assert.False(session.Drawings.PointerMoved(new Pt(SlopedMiddle.X + 2f, SlopedMiddle.Y + 2f)));
+        Assert.False(session.Drawings.PointerMoved(new Pt(SlopedMiddle.X, SlopedMiddle.Y - 3f)));
+        session.Drawings.PointerReleased();
 
         AssertPixel(100f, 300f, Placed(session, 0, 0));
+        AssertPixel(200f, 200f, Placed(session, 0, 1));
+
+        // Past the slop the drawing moves by the pointer's whole
+        // displacement from the press, not by what lies beyond the slop.
+        session.Drawings.PointerPressed(SlopedMiddle, 1);
+        Assert.True(session.Drawings.PointerMoved(new Pt(SlopedMiddle.X + 4f, SlopedMiddle.Y)));
+        session.Drawings.PointerReleased();
+
+        AssertPixel(104f, 300f, Placed(session, 0, 0));
+        AssertPixel(204f, 200f, Placed(session, 0, 1));
     }
 
     [Fact]
@@ -454,8 +564,8 @@ public class DrawingSelectionTests
         Assert.False(session.Drawings.KeyPressed(DrawingKey.Delete));
         Assert.Equal(3, session.Drawings.Count);
 
-        DrawingFixture.DoubleClick(session, SlopedMiddle);
-        DrawingFixture.DoubleClick(session, new Pt(700f, 380f), keepSelection: true);
+        DrawingFixture.Click(session, SlopedMiddle);
+        DrawingFixture.Click(session, new Pt(700f, 380f), keepSelection: true);
 
         // A tool armed meanwhile does not shield the selection.
         session.Drawings.Arm(DrawingKind.Segment);

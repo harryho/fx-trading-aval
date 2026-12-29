@@ -10,9 +10,10 @@ using Xunit;
 namespace fxpa.tests;
 
 /// <summary>
-/// The build protocol: how a tool is armed, how its presses become a
-/// drawing, how a text is typed, and how long a session keeps what was
-/// drawn. Every rule is the session's own, driven without a chart host.
+/// The build protocol: how a tool is armed and put down, how its presses
+/// become a drawing, how a text takes its wording, and how long a session
+/// keeps what was drawn. Every rule is the session's own, driven without
+/// a chart host.
 /// </summary>
 public class DrawingBuildTests
 {
@@ -23,6 +24,12 @@ public class DrawingBuildTests
     {
         Assert.Equal(expected.X, actual.X, 2);
         Assert.Equal(expected.Y, actual.Y, 5);
+    }
+
+    private static void AssertPixel(Pt expected, Pt actual)
+    {
+        Assert.Equal(expected.X, actual.X, 1);
+        Assert.Equal(expected.Y, actual.Y, 1);
     }
 
     [Fact]
@@ -100,20 +107,80 @@ public class DrawingBuildTests
     }
 
     [Fact]
-    public void Choosing_a_tool_while_another_is_armed_is_refused_and_the_first_stays_armed()
+    public void Choosing_a_tool_while_another_is_armed_arms_it_at_once_and_abandons_the_unfinished_drawing()
     {
         AnalysisSession session = DrawingFixture.Session();
         Assert.True(session.Drawings.Arm(DrawingKind.Line));
+        session.Drawings.PointerPressed(First, 1);
+        session.Drawings.PointerMoved(Second);
+        Assert.Single(session.Drawings.Placements());
 
-        Assert.False(session.Drawings.Arm(DrawingKind.Segment));
+        Assert.True(session.Drawings.Arm(DrawingKind.Segment));
 
-        Assert.Equal(DrawingKind.Line, session.Drawings.ArmedTool);
+        Assert.Equal(DrawingKind.Segment, session.Drawings.ArmedTool);
+        Assert.Empty(session.Drawings.Placements());
+
+        // The new tool starts from nothing: its first press is its first
+        // point, not the abandoned line's second.
+        session.Drawings.PointerPressed(Second, 1);
+        Assert.Equal(0, session.Drawings.Count);
+        session.Drawings.PointerPressed(First, 1);
+        Drawing segment = Assert.Single(session.Drawings.Items);
+        Assert.Equal(DrawingKind.Segment, segment.Kind);
+        Assert.Equal(1.15d, segment.Anchors[0].Price, 5);
     }
 
     [Fact]
-    public void An_armed_press_is_the_builds_and_an_unarmed_one_pans()
+    public void Disarming_returns_to_the_cursor_and_says_whether_a_tool_was_armed()
     {
         AnalysisSession session = DrawingFixture.Session();
+        Assert.False(session.Drawings.Disarm());
+
+        session.Drawings.Arm(DrawingKind.FibonacciRetracement);
+        session.Drawings.PointerPressed(First, 1);
+
+        Assert.True(session.Drawings.Disarm());
+        Assert.Null(session.Drawings.ArmedTool);
+        Assert.Equal(0, session.Drawings.Count);
+        Assert.Empty(session.Drawings.Placements());
+        Assert.Equal(PressOutcome.Pan, session.Drawings.PointerPressed(First, 1));
+    }
+
+    [Fact]
+    public void The_finishing_press_returns_to_the_cursor_unless_the_tool_is_kept_for_another()
+    {
+        AnalysisSession session = DrawingFixture.Session();
+        session.Drawings.Arm(DrawingKind.Segment);
+
+        // Keeping the tool is asked on the press that finishes: on the
+        // first of two it means nothing yet.
+        session.Drawings.PointerPressed(First, 1, keepTool: true);
+        Assert.Equal(0, session.Drawings.Count);
+        session.Drawings.PointerPressed(Second, 1, keepTool: true);
+
+        Assert.Equal(1, session.Drawings.Count);
+        Assert.Equal(DrawingKind.Segment, session.Drawings.ArmedTool);
+
+        // The kept tool builds a drawing of its own, from its own points.
+        session.Drawings.PointerPressed(Second, 1);
+        session.Drawings.PointerPressed(First, 1);
+
+        Assert.Equal(2, session.Drawings.Count);
+        Assert.Null(session.Drawings.ArmedTool);
+        Assert.NotSame(session.Drawings.Items[0], session.Drawings.Items[1]);
+        Assert.Equal(session.Drawings.Items[0].Anchors[0], session.Drawings.Items[1].Anchors[1]);
+
+        session.Drawings.Arm(DrawingKind.HorizontalLine);
+        session.Drawings.PointerPressed(First, 1, keepTool: true);
+        Assert.Equal(3, session.Drawings.Count);
+        Assert.Equal(DrawingKind.HorizontalLine, session.Drawings.ArmedTool);
+    }
+
+    [Fact]
+    public void An_armed_press_is_the_builds_and_an_unarmed_one_on_empty_plot_pans()
+    {
+        AnalysisSession session = DrawingFixture.Session();
+        Pt empty = DrawingFixture.Pixel(60f, 1.05f);
 
         Assert.Equal(PressOutcome.Pan, session.Drawings.PointerPressed(First, 1));
 
@@ -121,8 +188,10 @@ public class DrawingBuildTests
         Assert.Equal(PressOutcome.Build, session.Drawings.PointerPressed(First, 1));
         Assert.Equal(PressOutcome.Build, session.Drawings.PointerPressed(Second, 1));
 
-        // The build is over, so the next press pans again.
-        Assert.Equal(PressOutcome.Pan, session.Drawings.PointerPressed(First, 1));
+        // The build is over: the next press pans again, unless it lands
+        // on the drawing, which it then picks up.
+        Assert.Equal(PressOutcome.Pan, session.Drawings.PointerPressed(empty, 1));
+        Assert.Equal(PressOutcome.Move, session.Drawings.PointerPressed(First, 1));
     }
 
     [Fact]
@@ -171,9 +240,63 @@ public class DrawingBuildTests
         AssertNear(session.View.DrawingPointAt(Second), preview.Points[1]);
         Assert.Equal(0, session.Drawings.Count);
 
+        // Outside the plot a click would place nothing, so the preview
+        // has no open end there; nor has it once the pointer has left.
+        session.Drawings.PointerMoved(new Pt(20f, 200f));
+        Assert.Empty(session.Drawings.Placements());
+        session.Drawings.PointerMoved(Second);
+        Assert.Single(session.Drawings.Placements());
+        session.Drawings.PointerLeft();
+        Assert.Empty(session.Drawings.Placements());
+
         // With no tool armed a pointer move changes nothing.
         session.Drawings.PointerPressed(Second, 1);
         Assert.False(session.Drawings.PointerMoved(First));
+    }
+
+    [Fact]
+    public void A_one_point_tool_is_previewed_under_the_pointer_before_its_click()
+    {
+        AnalysisSession session = DrawingFixture.Session();
+        session.Drawings.Arm(DrawingKind.HorizontalLine);
+        Assert.Empty(session.Drawings.Placements());
+
+        session.Drawings.PointerMoved(Second);
+
+        DrawingPlacement preview = Assert.Single(session.Drawings.Placements());
+        Assert.True(preview.Building);
+        Assert.Equal(DrawingKind.HorizontalLine, preview.Kind);
+        AssertNear(session.View.DrawingPointAt(Second), Assert.Single(preview.Points));
+        Assert.Equal(0, session.Drawings.Count);
+
+        session.Drawings.PointerPressed(Second, 1);
+        DrawingPlacement placed = Assert.Single(session.Drawings.Placements());
+        Assert.False(placed.Building);
+    }
+
+    [Fact]
+    public void The_pointer_is_a_crosshair_where_a_click_would_place_a_point_and_a_hand_over_a_drawing()
+    {
+        AnalysisSession session = DrawingFixture.Session();
+        var margin = new Pt(20f, 200f);
+        Assert.Equal(DrawingPointer.Arrow, session.Drawings.PointerOver(First));
+
+        session.Drawings.Arm(DrawingKind.Segment);
+        Assert.Equal(DrawingPointer.Crosshair, session.Drawings.PointerOver(First));
+        Assert.Equal(DrawingPointer.Arrow, session.Drawings.PointerOver(margin));
+
+        session.Drawings.PointerPressed(First, 1);
+        session.Drawings.PointerPressed(Second, 1);
+
+        // Back at the cursor: a hand over the segment, the arrow off it.
+        Assert.Equal(DrawingPointer.Hand, session.Drawings.PointerOver(First));
+        Assert.Equal(DrawingPointer.Arrow, session.Drawings.PointerOver(DrawingFixture.Pixel(60f, 1.05f)));
+
+        // While a text is being worded the next click places nothing.
+        session.Drawings.Arm(DrawingKind.Text);
+        Assert.Equal(DrawingPointer.Crosshair, session.Drawings.PointerOver(Second));
+        session.Drawings.PointerPressed(DrawingFixture.Pixel(60f, 1.05f), 1);
+        Assert.Equal(DrawingPointer.Arrow, session.Drawings.PointerOver(Second));
     }
 
     [Fact]
@@ -195,16 +318,29 @@ public class DrawingBuildTests
     }
 
     [Fact]
-    public void An_armed_double_click_adds_its_two_points_selects_nothing_and_leaves_the_crosshair()
+    public void An_armed_double_click_places_the_start_alone_and_the_end_is_taken_only_clear_of_it()
     {
         AnalysisSession session = DrawingFixture.Session();
         session.Drawings.Arm(DrawingKind.Segment);
 
         DrawingFixture.DoubleClick(session, First);
 
+        Assert.Equal(0, session.Drawings.Count);
+        Assert.Equal(DrawingKind.Segment, session.Drawings.ArmedTool);
+        Assert.Equal("Segment: click the end point (Esc cancels)", session.Drawings.Hint);
+        Assert.False(session.View.CrosshairVisible);
+
+        // Two pixels off is still the start; five is an end.
+        session.Drawings.PointerPressed(new Pt(First.X + 2f, First.Y), 1);
+        session.Drawings.PointerReleased();
+        Assert.Equal(0, session.Drawings.Count);
+        Assert.Equal(DrawingKind.Segment, session.Drawings.ArmedTool);
+
+        session.Drawings.PointerPressed(new Pt(First.X + 5f, First.Y), 1);
+        session.Drawings.PointerReleased();
+
         Drawing segment = Assert.Single(session.Drawings.Items);
-        Assert.Equal(2, segment.Anchors.Count);
-        Assert.Equal(segment.Anchors[0], segment.Anchors[1]);
+        Assert.NotEqual(segment.Anchors[0], segment.Anchors[1]);
         Assert.False(segment.Selected);
         Assert.False(session.View.CrosshairVisible);
         Assert.Null(session.Drawings.ArmedTool);
@@ -232,104 +368,113 @@ public class DrawingBuildTests
     }
 
     [Fact]
-    public void A_second_press_on_a_placed_text_keeps_its_point_and_leaves_the_tool_armed()
+    public void The_text_tools_press_opens_the_wording_where_it_landed_and_adds_nothing_yet()
     {
         AnalysisSession session = DrawingFixture.Session();
         session.Drawings.Arm(DrawingKind.Text);
-        session.Drawings.TextTyped("note");
-        session.Drawings.PointerPressed(First, 1);
+        Assert.Null(session.Drawings.TextEntry);
 
-        Assert.Equal(PressOutcome.Build, session.Drawings.PointerPressed(Second, 1));
+        Assert.Equal(PressOutcome.Build, session.Drawings.PointerPressed(First, 1));
 
         Assert.Equal(DrawingKind.Text, session.Drawings.ArmedTool);
-        DrawingPlacement typing = Assert.Single(session.Drawings.Placements());
-        Assert.Single(typing.Points);
-        AssertNear(session.View.DrawingPointAt(First), typing.Points[0]);
+        Assert.Equal(0, session.Drawings.Count);
+        AssertPixel(First, session.Drawings.TextEntry!.Value);
+
+        // A text being worded is shown by the host's field, not painted.
+        Assert.Empty(session.Drawings.Placements());
+
+        // A second press keeps the point where it is.
+        Assert.Equal(PressOutcome.Build, session.Drawings.PointerPressed(Second, 1));
+        AssertPixel(First, session.Drawings.TextEntry!.Value);
+        Assert.Equal(DrawingKind.Text, session.Drawings.ArmedTool);
     }
 
     [Fact]
-    public void A_text_keeps_symbols_drops_the_tab_and_loses_its_last_character_to_backspace()
+    public void A_committed_wording_becomes_the_text_keeps_its_symbols_and_drops_control_characters()
     {
         AnalysisSession session = DrawingFixture.Session();
         session.Drawings.Arm(DrawingKind.Text);
         session.Drawings.PointerPressed(First, 1);
 
-        Assert.True(session.Drawings.TextTyped("+50 ok"));
-        Assert.True(session.Drawings.TextTyped("\t"));
-
-        // The text is shown as it is typed.
-        DrawingPlacement typing = Assert.Single(session.Drawings.Placements());
-        Assert.Equal("+50 ok", typing.Text);
-        Assert.True(typing.Building);
-
-        Assert.True(session.Drawings.KeyPressed(DrawingKey.Backspace));
-        Assert.Equal(0, session.Drawings.Count);
-        Assert.True(session.Drawings.KeyPressed(DrawingKey.Enter));
+        Assert.True(session.Drawings.CommitText("+50\t ok\r\n"));
 
         Drawing text = Assert.Single(session.Drawings.Items);
         Assert.Equal(DrawingKind.Text, text.Kind);
-        Assert.Equal("+50 o", text.Text);
+        Assert.Equal("+50 ok", text.Text);
         Assert.Equal(session.Bars[10].Time, text.Anchors[0].Time);
         Assert.Null(session.Drawings.ArmedTool);
+        Assert.Null(session.Drawings.TextEntry);
     }
 
     [Fact]
-    public void A_text_typed_and_confirmed_before_its_point_is_placed_completes_on_the_press()
+    public void A_wording_with_nothing_to_read_adds_no_drawing_and_returns_to_the_cursor()
+    {
+        foreach (string nothing in new[] { string.Empty, "   ", "\t" })
+        {
+            AnalysisSession session = DrawingFixture.Session();
+            session.Drawings.Arm(DrawingKind.Text);
+            session.Drawings.PointerPressed(First, 1);
+
+            Assert.True(session.Drawings.CommitText(nothing));
+
+            Assert.Equal(0, session.Drawings.Count);
+            Assert.Null(session.Drawings.ArmedTool);
+        }
+    }
+
+    [Fact]
+    public void A_wording_is_taken_only_while_a_text_is_being_worded()
     {
         AnalysisSession session = DrawingFixture.Session();
+        Assert.False(session.Drawings.CommitText("note"));
+
+        // Armed, but its point not yet placed.
         session.Drawings.Arm(DrawingKind.Text);
-
-        session.Drawings.TextTyped("+50 ok");
-        session.Drawings.TextTyped("\t");
-        session.Drawings.KeyPressed(DrawingKey.Backspace);
-
-        // Before its point is placed the text follows the pointer.
-        session.Drawings.PointerMoved(Second);
-        AssertNear(
-            session.View.DrawingPointAt(Second),
-            Assert.Single(session.Drawings.Placements()).Points[0]);
-
-        session.Drawings.KeyPressed(DrawingKey.Enter);
-        Assert.Equal(0, session.Drawings.Count);
-        Assert.Equal(DrawingKind.Text, session.Drawings.ArmedTool);
-
-        // A confirmed wording is not typed into any more.
-        session.Drawings.TextTyped("zzz");
-        session.Drawings.KeyPressed(DrawingKey.Backspace);
-
-        session.Drawings.PointerPressed(First, 1);
-
-        Drawing text = Assert.Single(session.Drawings.Items);
-        Assert.Equal("+50 o", text.Text);
-        Assert.Equal(session.Bars[10].Time, text.Anchors[0].Time);
-        Assert.Null(session.Drawings.ArmedTool);
-    }
-
-    [Fact]
-    public void Enter_on_an_empty_text_cancels_the_build()
-    {
-        AnalysisSession session = DrawingFixture.Session();
-        session.Drawings.Arm(DrawingKind.Text);
-        session.Drawings.PointerPressed(First, 1);
-
-        Assert.True(session.Drawings.KeyPressed(DrawingKey.Enter));
-
-        Assert.Equal(0, session.Drawings.Count);
-        Assert.Null(session.Drawings.ArmedTool);
-    }
-
-    [Fact]
-    public void Typing_reaches_only_the_text_tool()
-    {
-        AnalysisSession session = DrawingFixture.Session();
-
-        Assert.False(session.Drawings.TextTyped("a"));
-        Assert.False(session.Drawings.KeyPressed(DrawingKey.Enter));
-        Assert.False(session.Drawings.KeyPressed(DrawingKey.Backspace));
+        Assert.False(session.Drawings.CommitText("note"));
 
         session.Drawings.Arm(DrawingKind.Segment);
-        Assert.False(session.Drawings.TextTyped("a"));
-        Assert.False(session.Drawings.KeyPressed(DrawingKey.Enter));
+        session.Drawings.PointerPressed(First, 1);
+        Assert.False(session.Drawings.CommitText("note"));
+
+        Assert.Equal(0, session.Drawings.Count);
+        Assert.Equal(DrawingKind.Segment, session.Drawings.ArmedTool);
+    }
+
+    [Fact]
+    public void A_text_placed_with_the_tool_kept_leaves_it_armed_after_the_wording()
+    {
+        AnalysisSession session = DrawingFixture.Session();
+        session.Drawings.Arm(DrawingKind.Text);
+        session.Drawings.PointerPressed(First, 1, keepTool: true);
+
+        session.Drawings.CommitText("first");
+
+        Assert.Equal(1, session.Drawings.Count);
+        Assert.Equal(DrawingKind.Text, session.Drawings.ArmedTool);
+        Assert.Null(session.Drawings.TextEntry);
+
+        // The next text is placed without the tool kept.
+        session.Drawings.PointerPressed(Second, 1);
+        session.Drawings.CommitText("second");
+
+        Assert.Equal(2, session.Drawings.Count);
+        Assert.Equal("second", session.Drawings.Items[1].Text);
+        Assert.Null(session.Drawings.ArmedTool);
+    }
+
+    [Fact]
+    public void Escape_abandons_a_text_being_worded()
+    {
+        AnalysisSession session = DrawingFixture.Session();
+        session.Drawings.Arm(DrawingKind.Text);
+        session.Drawings.PointerPressed(First, 1);
+
+        Assert.True(session.Drawings.KeyPressed(DrawingKey.Escape));
+
+        Assert.Null(session.Drawings.TextEntry);
+        Assert.Null(session.Drawings.ArmedTool);
+        Assert.False(session.Drawings.CommitText("note"));
+        Assert.Equal(0, session.Drawings.Count);
     }
 
     [Fact]
@@ -371,15 +516,22 @@ public class DrawingBuildTests
         session.Drawings.Arm(DrawingKind.Segment);
         Assert.Equal(1, announced);
 
+        // A placed point moves the trader on a step, and is announced.
         session.Drawings.PointerPressed(First, 1);
+        Assert.Equal(2, announced);
         session.Drawings.PointerMoved(Second);
-        Assert.Equal(1, announced);
+        Assert.Equal(2, announced);
 
         session.Drawings.PointerPressed(Second, 1);
-        Assert.Equal(2, announced);
+        Assert.Equal(3, announced);
 
         session.Drawings.Arm(DrawingKind.Line);
         session.Drawings.KeyPressed(DrawingKey.Escape);
-        Assert.Equal(4, announced);
+        Assert.Equal(5, announced);
+
+        // A press outside the plot places nothing and announces nothing.
+        session.Drawings.Arm(DrawingKind.Line);
+        session.Drawings.PointerPressed(new Pt(20f, 200f), 1);
+        Assert.Equal(6, announced);
     }
 }

@@ -79,16 +79,41 @@ internal static class DrawingFixture
     }
 
     /// <summary>
+    /// Arms the text tool, places its point and hands over the wording,
+    /// as the host's text field does.
+    /// </summary>
+    public static Drawing Text(AnalysisSession session, Pt anchor, string wording)
+    {
+        if (!session.Drawings.Arm(DrawingKind.Text))
+        {
+            throw new InvalidOperationException("the tool did not arm");
+        }
+
+        session.Drawings.PointerPressed(anchor, 1);
+        session.Drawings.PointerReleased();
+        session.Drawings.CommitText(wording);
+        return session.Drawings.Items[session.Drawings.Count - 1];
+    }
+
+    /// <summary>A click as the host delivers it: a press and its release on one pixel.</summary>
+    public static PressOutcome Click(AnalysisSession session, Pt pixel, bool keepSelection = false)
+    {
+        PressOutcome outcome = session.Drawings.PointerPressed(pixel, 1, keepSelection);
+        session.Drawings.PointerReleased();
+        return outcome;
+    }
+
+    /// <summary>
     /// A double-click as the host delivers it: two presses on one pixel,
     /// the second counted two, then the double-click itself.
     /// </summary>
-    public static void DoubleClick(AnalysisSession session, Pt pixel, bool keepSelection = false)
+    public static void DoubleClick(AnalysisSession session, Pt pixel)
     {
         session.Drawings.PointerPressed(pixel, 1);
         session.Drawings.PointerReleased();
         session.Drawings.PointerPressed(pixel, 2);
         session.Drawings.PointerReleased();
-        session.Drawings.DoubleClicked(pixel, keepSelection);
+        session.Drawings.DoubleClicked(pixel);
     }
 
     /// <summary>

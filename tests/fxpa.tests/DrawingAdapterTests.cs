@@ -147,14 +147,7 @@ public class DrawingAdapterTests
             }
 
             Assert.Contains("tool: Line", stage.Workspace.StatusText);
-
-            // One build at a time: the second tool is refused and does
-            // not stay pressed in.
-            stage.Arm(DrawingKind.Segment);
-
-            Assert.Equal(DrawingKind.Line, stage.Session.Drawings.ArmedTool);
-            Assert.True(stage.Workspace.ToolButton(DrawingKind.Line).IsChecked);
-            Assert.False(stage.Workspace.ToolButton(DrawingKind.Segment).IsChecked);
+            Assert.False(stage.Workspace.CursorButton.IsChecked);
         });
     }
 
@@ -223,26 +216,6 @@ public class DrawingAdapterTests
     }
 
     [Fact]
-    public void Typed_text_backspace_and_enter_reach_the_text_tool_through_the_chart()
-    {
-        OnThePlatform(stage =>
-        {
-            stage.Arm(DrawingKind.Text);
-            stage.Click(stage.InPlot(0.4, 0.4));
-
-            stage.Window.KeyTextInput("+50 ok");
-            stage.Window.KeyTextInput("\t");
-            stage.Key(PhysicalKey.Backspace);
-            stage.Key(PhysicalKey.Enter);
-
-            Drawing text = Assert.Single(stage.Session.Drawings.Items);
-            Assert.Equal(DrawingKind.Text, text.Kind);
-            Assert.Equal("+50 o", text.Text);
-            Assert.Null(stage.Session.Drawings.ArmedTool);
-        });
-    }
-
-    [Fact]
     public void A_pointer_move_over_the_chart_takes_the_focus_back_only_while_a_tool_is_armed()
     {
         OnThePlatform(stage =>
@@ -268,7 +241,7 @@ public class DrawingAdapterTests
     }
 
     [Fact]
-    public void A_delivered_double_click_selects_the_drawing_shows_its_properties_and_delete_removes_it()
+    public void A_delivered_click_selects_the_drawing_shows_its_properties_and_delete_removes_it()
     {
         OnThePlatform(stage =>
         {
@@ -276,9 +249,7 @@ public class DrawingAdapterTests
             stage.Click(stage.InPlot(0.2, 0.3));
             Assert.Equal(1, stage.Session.Drawings.Count);
 
-            Point onTheLine = stage.InPlot(0.8, 0.3);
-            stage.Click(onTheLine);
-            stage.Click(onTheLine);
+            stage.Click(stage.InPlot(0.8, 0.3));
 
             Assert.Equal(1, stage.Session.Drawings.SelectedCount);
             Assert.False(stage.Session.View.CrosshairVisible);
@@ -295,7 +266,7 @@ public class DrawingAdapterTests
             TextBox colour = ((Panel)stage.Workspace.PropertyRows.Children[1]).Children.OfType<TextBox>().Single();
             Assert.Equal("#E9967A", colour.Text);
 
-            // The double-click's own presses left the keys with the chart.
+            // The click's own press left the keys with the chart.
             stage.Key(PhysicalKey.Delete);
 
             Assert.Equal(0, stage.Session.Drawings.Count);
@@ -310,9 +281,8 @@ public class DrawingAdapterTests
         {
             stage.Arm(DrawingKind.HorizontalLine);
             stage.Click(stage.InPlot(0.2, 0.3));
-            Point onTheLine = stage.InPlot(0.8, 0.3);
-            stage.Click(onTheLine);
-            stage.Click(onTheLine);
+            stage.Click(stage.InPlot(0.8, 0.3));
+            Assert.Equal(1, stage.Session.Drawings.SelectedCount);
             float pan = stage.Session.View.ViewPan;
             float panY = stage.Session.View.ViewPanY;
             float price = stage.Session.Drawings.Placements()[0].Points[0].Y;
@@ -400,9 +370,7 @@ public class DrawingAdapterTests
 
             // Selected from inside the price plot, the line is still not
             // grabbed from the pane below it: a Control-held drag pans.
-            Point pick = stage.InPlot(0.5, 0.7);
-            stage.Click(pick);
-            stage.Click(pick);
+            stage.Click(stage.InPlot(0.5, 0.7));
             Assert.Equal(1, stage.Session.Drawings.SelectedCount);
             float pan = stage.Session.View.ViewPan;
             float lineAt = stage.Session.Drawings.Placements()[0].Points[0].X;
@@ -443,7 +411,6 @@ public class DrawingAdapterTests
                 => stage.Centre(Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(index)));
 
             stage.Click(onTheLine);
-            stage.Click(onTheLine);
             Assert.True(line.Selected);
             Assert.Same(line.Properties, stage.Workspace.Editor.Properties);
 
@@ -460,7 +427,6 @@ public class DrawingAdapterTests
             Assert.Contains("drawings: 1 (0 selected)", stage.Workspace.StatusText);
 
             // A click on the other row is a choice the list reports itself.
-            stage.Click(onTheLine);
             stage.Click(onTheLine);
             Assert.True(line.Selected);
 
@@ -486,9 +452,7 @@ public class DrawingAdapterTests
             stage.Arm(DrawingKind.HorizontalLine);
             stage.Click(stage.InPlot(0.2, 0.3));
             Drawing line = Assert.Single(stage.Session.Drawings.Items);
-            Point onTheLine = stage.InPlot(0.8, 0.3);
-            stage.Click(onTheLine);
-            stage.Click(onTheLine);
+            stage.Click(stage.InPlot(0.8, 0.3));
             Assert.True(line.Selected);
             Assert.Same(line.Properties, stage.Workspace.Editor.Properties);
 
@@ -527,11 +491,18 @@ public class DrawingAdapterTests
             Assert.Equal(0, stage.Session.Drawings.SelectedCount);
             Assert.False(stage.Session.View.CrosshairVisible);
 
-            // A two-point tool: each press of the pair places a point.
-            Point bothPoints = stage.InPlot(0.6, 0.7);
+            // A two-point tool: the pair places the start and no more,
+            // and the tool waits for an end clear of it.
+            Point start = stage.InPlot(0.6, 0.7);
             stage.Arm(DrawingKind.Segment);
-            stage.Click(bothPoints);
-            stage.Click(bothPoints);
+            stage.Click(start);
+            stage.Click(start);
+
+            Assert.Equal(1, stage.Session.Drawings.Count);
+            Assert.Equal(DrawingKind.Segment, stage.Session.Drawings.ArmedTool);
+            Assert.False(stage.Session.View.CrosshairVisible);
+
+            stage.Click(stage.InPlot(0.8, 0.8));
 
             Assert.Equal(2, stage.Session.Drawings.Count);
             Assert.Null(stage.Session.Drawings.ArmedTool);
@@ -547,9 +518,7 @@ public class DrawingAdapterTests
         {
             stage.Arm(DrawingKind.HorizontalLine);
             stage.Click(stage.InPlot(0.2, 0.3));
-            Point onTheLine = stage.InPlot(0.8, 0.3);
-            stage.Click(onTheLine);
-            stage.Click(onTheLine);
+            stage.Click(stage.InPlot(0.8, 0.3));
             float placed = stage.Session.Drawings.Placements()[0].Points[0].Y;
 
             Point grab = stage.InPlot(0.5, 0.3);
@@ -569,7 +538,7 @@ public class DrawingAdapterTests
     }
 
     [Fact]
-    public void A_control_held_delivered_double_click_keeps_the_earlier_selection()
+    public void A_control_held_delivered_click_adds_to_the_selection_and_a_plain_one_leaves_one()
     {
         OnThePlatform(stage =>
         {
@@ -578,23 +547,17 @@ public class DrawingAdapterTests
             stage.Arm(DrawingKind.VerticalLine);
             stage.Click(stage.InPlot(0.4, 0.6));
 
-            Point onTheLevel = stage.InPlot(0.8, 0.3);
-            stage.Click(onTheLevel);
-            stage.Click(onTheLevel);
+            stage.Click(stage.InPlot(0.8, 0.3));
             Assert.Equal(1, stage.Session.Drawings.SelectedCount);
 
-            Point onTheMoment = stage.InPlot(0.4, 0.8);
-            stage.Click(onTheMoment, RawInputModifiers.Control);
-            stage.Click(onTheMoment, RawInputModifiers.Control);
+            stage.Click(stage.InPlot(0.4, 0.8), RawInputModifiers.Control);
 
             Assert.Equal(2, stage.Session.Drawings.SelectedCount);
             Assert.Empty(stage.Workspace.PropertyRows.Children);
 
-            // Without Control the same double-click leaves only the
-            // drawing under it selected.
-            Point lowerOnTheMoment = stage.InPlot(0.4, 0.9);
-            stage.Click(lowerOnTheMoment);
-            stage.Click(lowerOnTheMoment);
+            // Without Control a click on one of the two leaves only it
+            // selected.
+            stage.Click(stage.InPlot(0.4, 0.9));
 
             Assert.Equal(1, stage.Session.Drawings.SelectedCount);
             Assert.True(stage.Session.Drawings.Items[1].Selected);

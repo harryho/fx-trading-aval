@@ -22,7 +22,19 @@ public sealed record DrawingShape(
     IReadOnlyList<DrawingStroke> Strokes,
     IReadOnlyList<DrawingLabel> Labels,
     IReadOnlyList<DrawingHandle> Handles,
-    DrawingStroke? Underline);
+    DrawingStroke? Underline)
+{
+    /// <summary>The width of the drawing's strokes while it is selected.</summary>
+    public const float SelectedStrokeWidth = 2f;
+
+    /// <summary>
+    /// How wide the drawing's strokes are painted: a selected drawing's
+    /// are doubled, so the trader can tell at a glance which line a click
+    /// picked - a line's one control point may lie far along it, or off
+    /// the plot.
+    /// </summary>
+    public float StrokeWidth { get; init; } = 1f;
+}
 
 /// <summary>
 /// The drawings' geometry: what each kind is on screen, given its points,
@@ -89,7 +101,7 @@ public static class DrawingShapes
             case DrawingKind.Text:
                 PixelRect box = DrawingText.Box(first, measure(placement.Text));
                 labels.Add(new DrawingLabel(placement.Text, box));
-                if (placement.Selected || placement.Building)
+                if (placement.Selected)
                 {
                     underline = new DrawingStroke(
                         new Pt(box.X, box.Bottom), new Pt(box.Right, box.Bottom), false);
@@ -123,7 +135,10 @@ public static class DrawingShapes
             strokes,
             labels,
             handles,
-            underline);
+            underline)
+        {
+            StrokeWidth = placement.Selected ? DrawingShape.SelectedStrokeWidth : 1f,
+        };
     }
 
     /// <summary>

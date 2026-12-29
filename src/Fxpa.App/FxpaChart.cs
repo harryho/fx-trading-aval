@@ -24,14 +24,35 @@ namespace Fxpa.App;
 /// The chart control: it hosts the core's view state and maps pointer,
 /// wheel, key and menu events onto the core's rules. Every pixel comes
 /// from the render layer's painter; this class does no chart arithmetic
-/// of its own.
+/// of its own. The one control it owns is the field a text is worded in,
+/// shown where the session says the text stands.
 /// </summary>
 public sealed class FxpaChart : Control
 {
+    // The field's own frame and padding: the typed wording starts where
+    // the placed text will.
+    private const double EntryInset = 5;
+
     private readonly ChartHostBinding _host = new();
+    private readonly TextBox _entry = new()
+    {
+        IsVisible = false,
+        MinWidth = 180,
+        Padding = new Thickness(4, 2),
+        BorderThickness = new Thickness(1),
+        BorderBrush = Brushes.DodgerBlue,
+        Background = Brushes.White,
+        Foreground = Brushes.Black,
+        PlaceholderText = "Type the note, then Enter",
+    };
+
     private ChartContextMenu? _menu;
+    private Cursor? _crosshair;
+    private Cursor? _hand;
     private bool _dragging;
     private Point _dragLast;
+    private Point? _pointerAt;
+    private bool _menuWithheld;
     private int _boundHeight;
 
     public FxpaChart()
@@ -41,25 +62,29 @@ public sealed class FxpaChart : Control
         MinWidth = 320;
         MinHeight = 240;
 
-        // Escape, Delete and typed text reach the chart only while it
-        // holds the keyboard focus.
+        // Escape and Delete reach the chart only while it holds the
+        // keyboard focus.
         Focusable = true;
+
+        VisualChildren.Add(_entry);
+        LogicalChildren.Add(_entry);
+        _entry.KeyDown += OnEntryKeyDown;
+        _entry.LostFocus += (_, _) => CommitEntry();
 
         _host.Changed += OnHostChanged;
         BuildContextMenu();
         DoubleTapped += (_, e) =>
         {
             AnalysisSession? session = _host.Session;
-            if (session is null)
+            if (session is null || !ReferenceEquals(e.Source, this))
             {
                 return;
             }
 
-            // The session decides what the double-click is: a selection,
-            // or the crosshair's toggle when it lands on no drawing.
-            session.Drawings.DoubleClicked(
-                ToPt(e.GetPosition(this)),
-                e.KeyModifiers.HasFlag(KeyModifiers.Control));
+            // The session decides what the double-click is: the
+            // crosshair's toggle, unless it lands on a drawing or belongs
+            // to a build.
+            session.Drawings.DoubleClicked(ToPt(e.GetPosition(this)));
             InvalidateVisual();
         };
     }
@@ -79,15 +104,22 @@ public sealed class FxpaChart : Control
                 return;
             }
 
+            if (_host.Session is { } left)
+            {
+                left.Drawings.Changed -= OnDrawingsChanged;
+            }
+
             _host.Bind(value, HostHeight());
             if (value is not null)
             {
                 // The hit rule measures a text with the painter's own font.
                 value.Drawings.MeasureText = HeadlessChartRenderer.MeasureDrawingText;
+                value.Drawings.Changed += OnDrawingsChanged;
             }
 
             _menu = value is null ? null : new ChartContextMenu(value.View, value.FitView, value.ZoomView);
             BuildContextMenu();
+            SyncDrawingState();
             InvalidateVisual();
         }
     }
@@ -109,22 +141,49 @@ public sealed class FxpaChart : Control
         InvalidateVisual();
     }
 
+    /// <summary>
+    /// The field a text is worded in. It is shown, focused, at the point
+    /// the text tool was clicked on, and at no other time.
+    /// </summary>
+    public TextBox TextEntry => _entry;
+
+    /// <summary>The pointer the chart shows where the pointer now is.</summary>
+    public DrawingPointer Pointer { get; private set; }
+
     private ChartViewState? View => _host.Session?.View;
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
+        if (!ReferenceEquals(e.Source, this))
+        {
+            return;
+        }
+
         PointerPoint point = e.GetCurrentPoint(this);
+        DrawingSet? drawings = _host.Session?.Drawings;
+        if (point.Properties.IsRightButtonPressed)
+        {
+            // A right click with a tool armed puts the tool down; the
+            // menu is for the click after it.
+            _menuWithheld = drawings is not null && drawings.Disarm();
+            return;
+        }
+
         if (!point.Properties.IsLeftButtonPressed)
         {
             return;
         }
 
-        // An armed tool or a selected drawing under the pointer takes the
-        // press; otherwise it starts the pan.
-        PressOutcome outcome = _host.Session is null
+        // An armed tool or a drawing under the pointer takes the press;
+        // otherwise it starts the pan.
+        PressOutcome outcome = drawings is null
             ? PressOutcome.Pan
-            : _host.Session.Drawings.PointerPressed(ToPt(e.GetPosition(this)), e.ClickCount);
+            : drawings.PointerPressed(
+                ToPt(e.GetPosition(this)),
+                e.ClickCount,
+                keepSelection: e.KeyModifiers.HasFlag(KeyModifiers.Control),
+                keepTool: e.KeyModifiers.HasFlag(KeyModifiers.Shift));
         if (outcome == PressOutcome.Pan)
         {
             _dragging = true;
@@ -134,6 +193,8 @@ public sealed class FxpaChart : Control
         {
             InvalidateVisual();
         }
+
+        SyncPointer();
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
@@ -146,13 +207,14 @@ public sealed class FxpaChart : Control
         }
 
         Point position = e.GetPosition(this);
+        _pointerAt = position;
         DrawingSet? drawings = _host.Session?.Drawings;
         if (drawings is not null)
         {
-            if (drawings.ArmedTool is not null)
+            if (drawings.ArmedTool is not null && !_entry.IsVisible)
             {
-                // The build needs the keys, so the pointer brings the
-                // focus back from whichever control was clicked last.
+                // The build needs Escape, so the pointer brings the focus
+                // back from whichever control was clicked last.
                 Focus();
             }
 
@@ -161,6 +223,8 @@ public sealed class FxpaChart : Control
                 InvalidateVisual();
             }
         }
+
+        SyncPointer();
 
         if (_dragging)
         {
@@ -179,11 +243,33 @@ public sealed class FxpaChart : Control
         }
     }
 
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        _pointerAt = null;
+        _host.Session?.Drawings.PointerLeft();
+        InvalidateVisual();
+    }
+
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
+        if (e.InitialPressMouseButton == MouseButton.Right && _menuWithheld)
+        {
+            // The base class opens the context menu on a right button's
+            // release it finds unhandled.
+            _menuWithheld = false;
+            e.Handled = true;
+        }
+
         base.OnPointerReleased(e);
+        if (e.InitialPressMouseButton != MouseButton.Left)
+        {
+            return;
+        }
+
         _dragging = false;
         _host.Session?.Drawings.PointerReleased();
+        SyncPointer();
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -192,27 +278,14 @@ public sealed class FxpaChart : Control
         DrawingKey? key = e.Key switch
         {
             Key.Escape => DrawingKey.Escape,
-            Key.Enter => DrawingKey.Enter,
-            Key.Back => DrawingKey.Backspace,
-            Key.Delete => DrawingKey.Delete,
+
+            // In the text field Delete is the field's own key.
+            Key.Delete when !_entry.IsVisible => DrawingKey.Delete,
             _ => null,
         };
 
         DrawingSet? drawings = _host.Session?.Drawings;
         if (key is null || drawings is null || !drawings.KeyPressed(key.Value))
-        {
-            return;
-        }
-
-        e.Handled = true;
-        InvalidateVisual();
-    }
-
-    protected override void OnTextInput(TextInputEventArgs e)
-    {
-        base.OnTextInput(e);
-        DrawingSet? drawings = _host.Session?.Drawings;
-        if (drawings is null || e.Text is null || !drawings.TextTyped(e.Text))
         {
             return;
         }
@@ -231,6 +304,11 @@ public sealed class FxpaChart : Control
         if (_host.Session?.WheelView((float)e.Delta.Y, modifiers, ToPt(e.GetPosition(this))) == true)
         {
             InvalidateVisual();
+            if (_entry.IsVisible)
+            {
+                // The field stands on a bar and a price, which have moved.
+                InvalidateArrange();
+            }
         }
     }
 
@@ -323,7 +401,101 @@ public sealed class FxpaChart : Control
         return bitmap;
     }
 
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        if (_entry.IsVisible && _host.Session?.Drawings.TextEntry is { } at)
+        {
+            // The field stays on the chart however near the edge it was
+            // asked for.
+            Size size = _entry.DesiredSize;
+            double x = Math.Clamp(at.X - EntryInset, 0, Math.Max(0, finalSize.Width - size.Width));
+            double y = Math.Clamp(at.Y - EntryInset, 0, Math.Max(0, finalSize.Height - size.Height));
+            _entry.Arrange(new Rect(x, y, size.Width, size.Height));
+        }
+
+        return finalSize;
+    }
+
     private void OnHostChanged(ChartHostBinding host) => InvalidateVisual();
+
+    private void OnDrawingsChanged(DrawingSet drawings)
+    {
+        SyncDrawingState();
+        InvalidateVisual();
+    }
+
+    /// <summary>
+    /// Shows the text field while the session has a text being worded and
+    /// hides it when it has none. The keys go with it: to the field when
+    /// it opens, and back to the chart when it closes with them.
+    /// </summary>
+    private void SyncDrawingState()
+    {
+        bool wording = _host.Session?.Drawings.TextEntry is not null;
+        if (wording && !_entry.IsVisible)
+        {
+            _entry.Text = string.Empty;
+            _entry.IsVisible = true;
+            InvalidateArrange();
+            _entry.Focus();
+        }
+        else if (!wording && _entry.IsVisible)
+        {
+            bool heldTheKeys = _entry.IsFocused;
+            _entry.IsVisible = false;
+            if (heldTheKeys)
+            {
+                Focus();
+            }
+        }
+
+        SyncPointer();
+    }
+
+    private void OnEntryKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter)
+        {
+            return;
+        }
+
+        CommitEntry();
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// Hands the typed wording to the session. Enter does, and so does
+    /// the field losing the keys - a click anywhere else - so what was
+    /// typed is not thrown away; Escape cancels through the chart's keys.
+    /// </summary>
+    private void CommitEntry()
+    {
+        if (_host.Session?.Drawings.CommitText(_entry.Text ?? string.Empty) == true)
+        {
+            InvalidateVisual();
+        }
+    }
+
+    private void SyncPointer()
+    {
+        // A pan in progress sweeps over drawings it is not about to pick.
+        DrawingSet? drawings = _host.Session?.Drawings;
+        DrawingPointer pointer = drawings is null || _pointerAt is null || _dragging
+            ? DrawingPointer.Arrow
+            : drawings.PointerOver(ToPt(_pointerAt.Value));
+        if (pointer == Pointer)
+        {
+            return;
+        }
+
+        Pointer = pointer;
+        Cursor = pointer switch
+        {
+            DrawingPointer.Crosshair => _crosshair ??= new Cursor(StandardCursorType.Cross),
+            DrawingPointer.Hand => _hand ??= new Cursor(StandardCursorType.Hand),
+            _ => null,
+        };
+    }
 
     private int HostHeight() => (int)Math.Ceiling(Bounds.Height);
 

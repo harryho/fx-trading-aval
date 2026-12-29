@@ -120,31 +120,34 @@ internal static class SmokeInput
             return 18;
         }
 
+        // A click on a second tool arms it in place of the first, and a
+        // second click on the armed tool hands back to the cursor.
         Click(window, Centre(workspace.ToolButton(DrawingKind.Line), window));
         Click(window, Centre(workspace.ToolButton(DrawingKind.Segment), window));
-        bool refused = Report("second-tool", session, DrawingKind.Line, StrokeTools.Length, 0)
-                       && workspace.ToolButton(DrawingKind.Line).IsChecked == true
-                       && workspace.ToolButton(DrawingKind.Segment).IsChecked != true;
+        bool switched = Report("second-tool", session, DrawingKind.Segment, StrokeTools.Length, 0)
+                        && workspace.ToolButton(DrawingKind.Segment).IsChecked == true
+                        && workspace.ToolButton(DrawingKind.Line).IsChecked != true
+                        && workspace.CursorButton.IsChecked != true;
         window.MouseMove(At(0.40, 0.10));
         Dispatcher.UIThread.RunJobs();
-        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
-        window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
-        Dispatcher.UIThread.RunJobs();
-        if (!refused || session.Drawings.ArmedTool is not null)
+        Click(window, Centre(workspace.ToolButton(DrawingKind.Segment), window));
+        bool putDown = Report("same-tool-again", session, null, StrokeTools.Length, 0)
+                       && workspace.ToolButton(DrawingKind.Segment).IsChecked != true
+                       && workspace.CursorButton.IsChecked == true;
+        if (!switched || !putDown)
         {
-            Console.WriteLine("avalonia-smoke second-tool=NOT-REFUSED");
+            Console.WriteLine("avalonia-smoke second-tool=DID-NOT-TAKE-OVER-OR-THE-ARMED-ONE-DID-NOT-HAND-BACK");
             return 19;
         }
 
-        // A double-click on the horizontal line selects it and leaves the
+        // One click on the horizontal line selects it and leaves the
         // crosshair alone.
         bool crosshair = session.View.CrosshairVisible;
-        Click(window, onTheHorizontalLine);
         Click(window, onTheHorizontalLine);
         if (!Report("selected", session, null, StrokeTools.Length, 1)
             || session.View.CrosshairVisible != crosshair)
         {
-            Console.WriteLine("avalonia-smoke double-click=DID-NOT-SELECT-THE-DRAWING");
+            Console.WriteLine("avalonia-smoke click=DID-NOT-SELECT-THE-DRAWING");
             return 20;
         }
 
@@ -174,9 +177,9 @@ internal static class SmokeInput
             return 21;
         }
 
-        // A press on the chart brings the keys back to it, and Delete
-        // removes the selection.
-        Click(window, At(0.45, 0.92));
+        // A press on the selected line brings the keys back to the chart
+        // and keeps it selected, and Delete removes it.
+        Click(window, new Point(At(0.80, 0).X, onTheHorizontalLine.Y));
         window.KeyPressQwerty(PhysicalKey.Delete, RawInputModifiers.None);
         window.KeyReleaseQwerty(PhysicalKey.Delete, RawInputModifiers.None);
         Dispatcher.UIThread.RunJobs();
@@ -184,6 +187,27 @@ internal static class SmokeInput
         {
             Console.WriteLine("avalonia-smoke delete=DID-NOT-REMOVE-THE-SELECTION");
             return 22;
+        }
+
+        // The text tool: its click opens a field on the chart that holds
+        // the keys, and Enter places what was typed into it.
+        Click(window, Centre(workspace.ToolButton(DrawingKind.Text), window));
+        Click(window, At(0.15, 0.85));
+        TextBox entry = chart.TextEntry;
+        bool shown = entry.IsVisible && entry.IsFocused;
+        window.KeyTextInput("note");
+        Dispatcher.UIThread.RunJobs();
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        IReadOnlyList<DrawingPlacement> withText = session.Drawings.Placements();
+        string wording = withText.Count == StrokeTools.Length ? withText[withText.Count - 1].Text : string.Empty;
+        Console.WriteLine(
+            $"avalonia-smoke text field-shown-and-focused={shown} closed-by-enter={!entry.IsVisible} wording=\"{wording}\"");
+        if (!Report("text", session, null, StrokeTools.Length, 0) || !shown || entry.IsVisible || wording != "note")
+        {
+            Console.WriteLine("avalonia-smoke text=NOT-TYPED-INTO-A-VISIBLE-FIELD-AND-PLACED-BY-ENTER");
+            return 27;
         }
 
         int indicators = workspace.Editor.IndicatorNames.Count;

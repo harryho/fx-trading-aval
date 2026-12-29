@@ -317,8 +317,8 @@ public static class HeadlessChartRenderer
             }
 
             // A drawing's colour is its own: no scheme role reaches it.
-            using var strokePaint = new SKPaint { Color = Colour(shape.Colour), StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
-            using var dashedPaint = new SKPaint { Color = Colour(shape.Colour), StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke, PathEffect = dash };
+            using var strokePaint = new SKPaint { Color = Colour(shape.Colour), StrokeWidth = shape.StrokeWidth, IsAntialias = false, Style = SKPaintStyle.Stroke };
+            using var dashedPaint = new SKPaint { Color = Colour(shape.Colour), StrokeWidth = shape.StrokeWidth, IsAntialias = false, Style = SKPaintStyle.Stroke, PathEffect = dash };
             using var textPaint = new SKPaint { Color = Colour(shape.Colour), IsAntialias = true };
 
             foreach (DrawingStroke stroke in shape.Strokes)

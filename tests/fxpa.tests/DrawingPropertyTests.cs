@@ -37,19 +37,15 @@ public class DrawingPropertyTests
     private static Drawing SelectedSegment(AnalysisSession session)
     {
         Drawing segment = DrawingFixture.Build(session, DrawingKind.Segment, From, To);
-        DrawingFixture.DoubleClick(session, Middle);
+        DrawingFixture.Click(session, Middle);
         return segment;
     }
 
     private static Drawing SelectedText(AnalysisSession session)
     {
-        session.Drawings.Arm(DrawingKind.Text);
-        session.Drawings.TextTyped("note");
-        session.Drawings.PointerPressed(new Pt(400f, 100f), 1);
-        session.Drawings.PointerReleased();
-        session.Drawings.KeyPressed(DrawingKey.Enter);
-        DrawingFixture.DoubleClick(session, new Pt(410f, 106f));
-        return session.Drawings.Items[session.Drawings.Count - 1];
+        Drawing text = DrawingFixture.Text(session, new Pt(400f, 100f), "note");
+        DrawingFixture.Click(session, new Pt(410f, 106f));
+        return text;
     }
 
     [Fact]
@@ -116,9 +112,9 @@ public class DrawingPropertyTests
 
         // Deselected, it is picked again inside its rectangle: it was
         // never left with nothing to paint and nothing to hit.
-        DrawingFixture.DoubleClick(session, new Pt(700f, 50f));
+        DrawingFixture.Click(session, new Pt(700f, 50f));
         Assert.False(text.Selected);
-        DrawingFixture.DoubleClick(session, new Pt(410f, 106f));
+        DrawingFixture.Click(session, new Pt(410f, 106f));
         Assert.True(text.Selected);
 
         // The first character typed after the field was cleared is a
@@ -156,7 +152,7 @@ public class DrawingPropertyTests
         PixelRect plot = session.View.PlotArea;
         var onTheLine = new Pt(plot.X + 300f, plot.Y + 80f);
         Drawing line = DrawingFixture.Build(session, DrawingKind.HorizontalLine, onTheLine);
-        DrawingFixture.DoubleClick(session, new Pt(plot.X + 500f, plot.Y + 80f));
+        DrawingFixture.Click(session, new Pt(plot.X + 500f, plot.Y + 80f));
         int announced = 0;
         editor.Changed += _ => announced++;
 
@@ -205,7 +201,7 @@ public class DrawingPropertyTests
         editor.Add(IndicatorPicker.Create("Sma"));
         Drawing segment = SelectedSegment(session);
         Drawing level = DrawingFixture.Build(session, DrawingKind.HorizontalLine, new Pt(600f, 380f));
-        DrawingFixture.DoubleClick(session, new Pt(700f, 380f), keepSelection: true);
+        DrawingFixture.Click(session, new Pt(700f, 380f), keepSelection: true);
         Assert.Equal(2, session.Drawings.SelectedCount);
 
         Assert.Empty(editor.Properties);
@@ -237,9 +233,9 @@ public class DrawingPropertyTests
         Assert.Equal(DrawingKind.FibonacciRetracement, Published().ArmedTool);
         Assert.Equal("FibonacciRetracement", Published().ArmedToolText);
 
-        // The second tool is refused and the first is still the armed one.
-        Assert.False(editor.ArmTool(DrawingKind.Text));
-        Assert.Equal("FibonacciRetracement", Published().ArmedToolText);
+        // A second tool takes over at once.
+        Assert.True(editor.ArmTool(DrawingKind.Segment));
+        Assert.Equal("Segment", Published().ArmedToolText);
 
         session.Drawings.PointerPressed(From, 1);
         session.Drawings.PointerPressed(To, 1);
@@ -247,7 +243,7 @@ public class DrawingPropertyTests
         Assert.Equal(1, Published().Drawings);
         Assert.Equal(0, Published().SelectedDrawings);
 
-        DrawingFixture.DoubleClick(session, Middle);
+        DrawingFixture.Click(session, Middle);
         Assert.Equal(1, Published().SelectedDrawings);
 
         session.Drawings.KeyPressed(DrawingKey.Delete);
@@ -283,15 +279,125 @@ public class DrawingPropertyTests
         session.Drawings.Arm(DrawingKind.Segment);
         session.Drawings.PointerPressed(From, 1);
         session.Drawings.PointerPressed(To, 1);
-        Assert.Equal(2, announced);
-
-        DrawingFixture.DoubleClick(session, Middle);
         Assert.Equal(3, announced);
+
+        DrawingFixture.Click(session, Middle);
+        Assert.Equal(4, announced);
 
         // A session that is no longer bound is no longer heard.
         editor.Bind(Symbol.EURUSD);
         int afterBind = announced;
         session.Drawings.KeyPressed(DrawingKey.Delete);
         Assert.Equal(afterBind, announced);
+    }
+
+    [Fact]
+    public void A_press_on_a_tool_arms_it_at_once_whatever_was_armed_and_a_press_on_the_armed_one_puts_it_down()
+    {
+        WorkspaceEditor editor = Editor(out AnalysisSession session);
+
+        Assert.True(editor.ChooseTool(DrawingKind.Text));
+        Assert.Equal(DrawingKind.Text, editor.ArmedTool);
+
+        // With the text's point already placed, the next tool still takes
+        // over: the unfinished text is abandoned.
+        session.Drawings.PointerPressed(From, 1);
+        Assert.True(editor.ChooseTool(DrawingKind.Segment));
+        Assert.Equal(DrawingKind.Segment, editor.ArmedTool);
+        Assert.Null(session.Drawings.TextEntry);
+
+        Assert.False(editor.ChooseTool(DrawingKind.Segment));
+        Assert.Null(editor.ArmedTool);
+        Assert.Equal(0, session.Drawings.Count);
+
+        // The cursor puts a half-built drawing down too.
+        editor.ChooseTool(DrawingKind.Line);
+        session.Drawings.PointerPressed(From, 1);
+        editor.ChooseCursor();
+        Assert.Null(editor.ArmedTool);
+        Assert.Equal(0, session.Drawings.Count);
+        Assert.Empty(session.Drawings.Placements());
+    }
+
+    [Fact]
+    public void Leaving_a_session_puts_its_tool_down()
+    {
+        WorkspaceEditor editor = Editor(out AnalysisSession session);
+        editor.ChooseTool(DrawingKind.FibonacciRetracement);
+
+        editor.Bind(Symbol.EURUSD);
+        Assert.Null(editor.ArmedTool);
+
+        Assert.Same(session, editor.Bind(Symbol.GBPUSD));
+        Assert.Null(editor.ArmedTool);
+    }
+
+    [Fact]
+    public void The_hint_says_the_next_step_of_each_tool_and_what_the_cursor_can_do()
+    {
+        WorkspaceEditor editor = Editor(out AnalysisSession session);
+        Assert.Equal("Cursor: pick a tool to draw; drag the chart to pan", editor.ToolHint);
+
+        var steps = new Dictionary<DrawingKind, string[]>
+        {
+            [DrawingKind.Segment] = new[]
+            {
+                "Segment: click the start point (Esc cancels)",
+                "Segment: click the end point (Esc cancels)",
+            },
+            [DrawingKind.Line] = new[]
+            {
+                "Line: click a first point on the line (Esc cancels)",
+                "Line: click a second point on the line (Esc cancels)",
+            },
+            [DrawingKind.HorizontalLine] = new[] { "Horizontal line: click the price level (Esc cancels)" },
+            [DrawingKind.VerticalLine] = new[] { "Vertical line: click the bar (Esc cancels)" },
+            [DrawingKind.FibonacciRetracement] = new[]
+            {
+                "Fibonacci retracement: click where the move starts (Esc cancels)",
+                "Fibonacci retracement: click where the move ends (Esc cancels)",
+            },
+            [DrawingKind.Text] = new[]
+            {
+                "Text: click where the note goes (Esc cancels)",
+                "Text: type the note, then press Enter (Esc cancels)",
+            },
+        };
+
+        foreach (KeyValuePair<DrawingKind, string[]> tool in steps)
+        {
+            editor.ChooseTool(tool.Key);
+            Assert.Equal(tool.Value[0], editor.ToolHint);
+            if (tool.Value.Length == 2)
+            {
+                session.Drawings.PointerPressed(From, 1);
+                Assert.Equal(tool.Value[1], editor.ToolHint);
+            }
+
+            editor.ChooseCursor();
+        }
+
+        DrawingFixture.Build(session, DrawingKind.Segment, From, To);
+        Assert.Equal("Cursor: click a drawing to select it; drag the chart to pan", editor.ToolHint);
+
+        DrawingFixture.Click(session, Middle);
+        Assert.Equal("1 drawing selected: drag to move it, Delete removes it", editor.ToolHint);
+
+        DrawingFixture.Build(session, DrawingKind.HorizontalLine, new Pt(600f, 380f));
+        DrawingFixture.Click(session, new Pt(700f, 380f), keepSelection: true);
+        Assert.Equal("2 drawings selected: drag to move them, Delete removes them", editor.ToolHint);
+    }
+
+    [Fact]
+    public void A_refused_tool_is_said_in_the_hint()
+    {
+        AppConst.InitAppSettings();
+        var editor = new WorkspaceEditor(SessionCatalogue.Default());
+        AnalysisSession empty = editor.Bind(Symbol.USDJPY);
+        empty.LoadBars(Array.Empty<Bar>());
+
+        Assert.False(editor.ChooseTool(DrawingKind.Segment));
+
+        Assert.Equal("Nothing to draw on: the session holds no bars", editor.ToolHint);
     }
 }

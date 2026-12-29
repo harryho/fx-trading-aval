@@ -15,16 +15,26 @@ public enum PressOutcome
     /// <summary>The armed tool took the press, whether or not it added a point.</summary>
     Build,
 
-    /// <summary>The press landed on a selected drawing and started moving it.</summary>
+    /// <summary>The press landed on a drawing: it is selected, and a drag moves it.</summary>
     Move,
 }
 
 public enum DrawingKey
 {
     Escape,
-    Enter,
-    Backspace,
     Delete,
+}
+
+/// <summary>The pointer the chart shows over a pixel.</summary>
+public enum DrawingPointer
+{
+    Arrow,
+
+    /// <summary>A click here places a point of the armed tool.</summary>
+    Crosshair,
+
+    /// <summary>A click here selects a drawing, and a drag moves it.</summary>
+    Hand,
 }
 
 /// <summary>
@@ -32,7 +42,8 @@ public enum DrawingKey
 /// the selection, the move and the delete. The chart host maps its pointer
 /// and key events onto these rules and does no drawing arithmetic of its
 /// own. A point is kept as a moment and a price; its place in the drawing
-/// space is derived from them each time it is asked for.
+/// space is derived from them each time it is asked for. With no tool
+/// armed the pointer is the cursor: it selects, moves and pans.
 /// </summary>
 public sealed class DrawingSet
 {
@@ -41,14 +52,22 @@ public sealed class DrawingSet
 
     public const string NoBarsRefusal = "the session holds no bars";
 
+    /// <summary>
+    /// How far, in pixels, the pointer may stray between a press and its
+    /// release and still be a click. A hand on a mouse is never quite
+    /// still: without it every selecting click would nudge the drawing.
+    /// </summary>
+    public const float ClickSlop = 3f;
+
     private readonly AnalysisSession _session;
     private readonly List<Drawing> _items = new();
     private readonly Handlers<Action<DrawingSet>> _changed = new();
     private Drawing? _building;
-    private bool _textConfirmed;
+    private bool _keepTool;
     private Pt? _pointer;
     private bool _pairStartedByBuild;
     private Move? _move;
+    private EmptyPress? _emptyPress;
 
     internal DrawingSet(AnalysisSession session)
     {
@@ -77,10 +96,56 @@ public sealed class DrawingSet
         }
     }
 
+    /// <summary>The armed tool, or none: the pointer is then the cursor.</summary>
     public DrawingKind? ArmedTool => _building?.Kind;
 
     /// <summary>Why the last attempt to arm a tool was refused, or none.</summary>
     public string? ArmRefusal { get; private set; }
+
+    /// <summary>
+    /// The pixel of the chart the text being worded stands at, or none.
+    /// While it stands the host shows a text field there and hands the
+    /// wording back through <see cref="CommitText"/>.
+    /// </summary>
+    public Pt? TextEntry => _building is { Kind: DrawingKind.Text, AnchorList.Count: 1 } && _session.Bars.Count > 0
+        ? _session.View.PixelAt(ToDrawingPoint(_building.AnchorList[0]))
+        : null;
+
+    /// <summary>
+    /// The trader's next step, in plain words: what the armed tool waits
+    /// for, or what the cursor can do with the drawings there are.
+    /// </summary>
+    public string Hint
+    {
+        get
+        {
+            if (_building is not null)
+            {
+                return DrawingKinds.Name(_building.Kind) + ": "
+                       + DrawingKinds.NextStep(_building.Kind, _building.AnchorList.Count) + " (Esc cancels)";
+            }
+
+            if (ArmRefusal is not null)
+            {
+                return "Nothing to draw on: " + ArmRefusal;
+            }
+
+            int selected = SelectedCount;
+            if (selected == 1)
+            {
+                return "1 drawing selected: drag to move it, Delete removes it";
+            }
+
+            if (selected > 1)
+            {
+                return selected + " drawings selected: drag to move them, Delete removes them";
+            }
+
+            return _items.Count == 0
+                ? "Cursor: pick a tool to draw; drag the chart to pan"
+                : "Cursor: click a drawing to select it; drag the chart to pan";
+        }
+    }
 
     /// <summary>
     /// How a string's on-screen size is measured. The host that paints
@@ -118,9 +183,10 @@ public sealed class DrawingSet
     }
 
     /// <summary>
-    /// Raised when a tool is armed or disarmed, a drawing is added or
-    /// removed, or the selection changes. A preview or a move in progress
-    /// raises nothing: the host that drives them repaints itself.
+    /// Raised when a tool is armed or disarmed, a point of a build is
+    /// placed, a drawing is added or removed, or the selection changes. A
+    /// preview or a move in progress raises nothing: the host that drives
+    /// them repaints itself.
     /// </summary>
     public event Action<DrawingSet>? Changed
     {
@@ -141,17 +207,13 @@ public sealed class DrawingSet
     }
 
     /// <summary>
-    /// Arms a tool. One build runs at a time, so a tool chosen while
-    /// another is armed is refused; and a session with no bars has no time
-    /// axis to anchor a point to, so it arms nothing.
+    /// Arms a tool at once: a build left unfinished is abandoned, as a
+    /// trader who picks another tool has changed their mind. A session
+    /// with no bars has no time axis to anchor a point to, so it arms
+    /// nothing.
     /// </summary>
     public bool Arm(DrawingKind kind)
     {
-        if (_building is not null)
-        {
-            return false;
-        }
-
         if (_session.Bars.Count == 0)
         {
             ArmRefusal = NoBarsRefusal;
@@ -161,20 +223,44 @@ public sealed class DrawingSet
 
         ArmRefusal = null;
         _building = new Drawing(kind, DefaultColour);
-        _textConfirmed = false;
+        _keepTool = false;
         _pointer = null;
+        _move = null;
+        _emptyPress = null;
         RaiseChanged();
+        return true;
+    }
+
+    /// <summary>
+    /// Returns to the cursor, abandoning the build; the answer is whether
+    /// a tool was armed.
+    /// </summary>
+    public bool Disarm()
+    {
+        if (_building is null)
+        {
+            return false;
+        }
+
+        EndBuild(keepTool: false);
         return true;
     }
 
     /// <summary>
     /// A left press at a pixel of the chart. The click count is the
     /// host's: an odd count opens a click pair, and a pair opened while a
-    /// tool is armed belongs to the build to its end.
+    /// tool is armed belongs to the build to its end. With a tool armed
+    /// the press places a point, and the press that completes the drawing
+    /// returns to the cursor unless the tool is kept for another. With
+    /// none armed, a press on a drawing selects it - alone, unless the
+    /// selection is kept - and a drag then moves it; a press on one of
+    /// several already selected leaves them all selected, so they can be
+    /// dragged together. A press on no drawing is the host's pan.
     /// </summary>
-    public PressOutcome PointerPressed(Pt pixel, int clickCount)
+    public PressOutcome PointerPressed(Pt pixel, int clickCount, bool keepSelection = false, bool keepTool = false)
     {
         bool opensPair = clickCount % 2 == 1;
+        _emptyPress = null;
 
         if (_building is not null)
         {
@@ -183,7 +269,7 @@ public sealed class DrawingSet
                 _pairStartedByBuild = true;
             }
 
-            AddBuildingPoint(pixel);
+            AddBuildingPoint(pixel, keepTool);
             return PressOutcome.Build;
         }
 
@@ -191,26 +277,73 @@ public sealed class DrawingSet
         {
             _pairStartedByBuild = false;
         }
+        else if (_pairStartedByBuild)
+        {
+            // The second press of a double-click whose first completed a
+            // drawing lands on that drawing; it is not a choice of it.
+            return PressOutcome.Build;
+        }
 
-        return StartMove(pixel) ? PressOutcome.Move : PressOutcome.Pan;
+        var hits = new List<int>();
+        Drawing? pressed = Under(pixel, hits);
+        if (pressed is null)
+        {
+            _emptyPress = new EmptyPress(pixel, keepSelection);
+            return PressOutcome.Pan;
+        }
+
+        bool changed = !pressed.Selected;
+        if (changed && !keepSelection)
+        {
+            DeselectAll();
+        }
+
+        pressed.Selected = true;
+        pressed.HitPointList.Clear();
+        pressed.HitPointList.AddRange(hits);
+        StartMove(pressed, pixel, aloneOnClick: !changed && !keepSelection);
+        if (changed)
+        {
+            RaiseChanged();
+        }
+
+        return PressOutcome.Move;
     }
 
     /// <summary>
     /// A pointer move over the chart. It carries the preview while a tool
     /// is armed and the drawings while a move is on; the answer is whether
-    /// the drawings changed.
+    /// the drawings changed. A move begins only once the pointer has left
+    /// the click's slop, and then by its whole displacement.
     /// </summary>
     public bool PointerMoved(Pt pixel)
     {
+        if (_emptyPress is not null && Distance(_emptyPress.At, pixel) > ClickSlop)
+        {
+            _emptyPress = null;
+        }
+
         if (_building is not null)
         {
-            _pointer = _session.View.DrawingPointAt(pixel);
+            // Outside the plot a click places nothing, so there is nothing
+            // to preview.
+            _pointer = InsidePlot(pixel) ? _session.View.DrawingPointAt(pixel) : null;
             return true;
         }
 
         if (_move is null)
         {
             return false;
+        }
+
+        if (!_move.Started)
+        {
+            if (Distance(_move.PressedAt, pixel) <= ClickSlop)
+            {
+                return false;
+            }
+
+            _move.Started = true;
         }
 
         Pt now = _session.View.DrawingPointAt(pixel);
@@ -237,119 +370,134 @@ public sealed class DrawingSet
         return true;
     }
 
-    public void PointerReleased() => _move = null;
+    /// <summary>The pointer left the chart: the preview has no open end.</summary>
+    public void PointerLeft() => _pointer = null;
 
     /// <summary>
-    /// A double-click at a pixel of the chart. A pair the build opened is
-    /// the build's and does nothing more. Otherwise the earliest-created
-    /// drawing under the pointer becomes selected; the others lose their
-    /// selection unless it is kept, and a later drawing that was also hit
-    /// loses it regardless. A double-click that hits nothing toggles the
-    /// crosshair, as it always has.
+    /// The left button is up. It ends a move. A press that never left the
+    /// click's slop was a click: on one of several selected drawings it
+    /// leaves that one alone selected, and on empty chart it drops the
+    /// selection - in both cases unless the selection was to be kept.
     /// </summary>
-    public void DoubleClicked(Pt pixel, bool keepSelection)
+    public void PointerReleased()
     {
-        if (_pairStartedByBuild || _building is not null)
+        Move? move = _move;
+        EmptyPress? emptyClick = _emptyPress;
+        _move = null;
+        _emptyPress = null;
+
+        if (move is { Started: false, AloneOnClick: true } && SelectedCount > 1)
+        {
+            foreach (Drawing drawing in _items)
+            {
+                if (!ReferenceEquals(drawing, move.Pressed))
+                {
+                    drawing.Selected = false;
+                    drawing.HitPointList.Clear();
+                }
+            }
+
+            RaiseChanged();
+        }
+        else if (emptyClick is { KeepSelection: false } && SelectedCount > 0)
+        {
+            DeselectAll();
+            RaiseChanged();
+        }
+    }
+
+    /// <summary>
+    /// A double-click at a pixel of the chart. On empty chart with no tool
+    /// armed it toggles the crosshair, as it always has. A pair the build
+    /// opened is the build's, and one on a drawing is that drawing's: its
+    /// first press already selected it.
+    /// </summary>
+    public void DoubleClicked(Pt pixel)
+    {
+        if (_pairStartedByBuild || _building is not null || Under(pixel, new List<int>()) is not null)
         {
             return;
         }
 
-        bool selected = false;
-        var hits = new List<int>();
-        foreach (Drawing drawing in _items)
-        {
-            bool hit = Hit(drawing, pixel, hits);
-            if (hit && !selected)
-            {
-                selected = true;
-                drawing.Selected = true;
-                drawing.HitPointList.Clear();
-                drawing.HitPointList.AddRange(hits);
-            }
-            else if (hit || !keepSelection)
-            {
-                drawing.Selected = false;
-                drawing.HitPointList.Clear();
-            }
-        }
-
-        if (!selected)
-        {
-            _session.View.ToggleCrosshair();
-        }
-
-        RaiseChanged();
+        _session.View.ToggleCrosshair();
     }
 
     /// <summary>
     /// A key pressed on the chart; the answer is whether a rule took it.
+    /// Escape returns an armed tool to the cursor, or with none armed
+    /// drops the selection; Delete removes the selected drawings.
     /// </summary>
     public bool KeyPressed(DrawingKey key)
     {
-        switch (key)
+        if (key == DrawingKey.Delete)
         {
-            case DrawingKey.Escape:
-                if (_building is null)
-                {
-                    return false;
-                }
-
-                EndBuild();
-                return true;
-
-            case DrawingKey.Enter:
-                if (_building is null || _building.Kind != DrawingKind.Text)
-                {
-                    return false;
-                }
-
-                ConfirmText(_building);
-                return true;
-
-            case DrawingKey.Backspace:
-                if (_building is null || _building.Kind != DrawingKind.Text)
-                {
-                    return false;
-                }
-
-                if (!_textConfirmed && _building.Text.Length > 0)
-                {
-                    _building.Text = _building.Text.Substring(0, _building.Text.Length - 1);
-                }
-
-                return true;
-
-            default:
-                return DeleteSelected();
-        }
-    }
-
-    /// <summary>
-    /// Text typed on the chart. While the text tool is armed and its
-    /// wording is not yet confirmed, every character that is not a control
-    /// character is appended.
-    /// </summary>
-    public bool TextTyped(string text)
-    {
-        if (_building is null || _building.Kind != DrawingKind.Text)
-        {
-            return false;
+            return DeleteSelected();
         }
 
-        if (_textConfirmed)
+        if (Disarm())
         {
             return true;
         }
 
-        foreach (char character in text)
+        if (SelectedCount == 0)
+        {
+            return false;
+        }
+
+        DeselectAll();
+        RaiseChanged();
+        return true;
+    }
+
+    /// <summary>
+    /// Ends the wording of the text whose point is placed; the answer is
+    /// whether one was being worded. Control characters are dropped, and
+    /// a wording with nothing to read adds no drawing: it would be
+    /// invisible and unselectable.
+    /// </summary>
+    public bool CommitText(string wording)
+    {
+        if (TextEntry is null)
+        {
+            return false;
+        }
+
+        Drawing building = _building!;
+        var kept = new System.Text.StringBuilder(wording.Length);
+        foreach (char character in wording)
         {
             if (!char.IsControl(character))
             {
-                _building.Text += character;
+                kept.Append(character);
             }
         }
 
+        if (!string.IsNullOrWhiteSpace(kept.ToString()))
+        {
+            building.Text = kept.ToString();
+            _items.Add(building);
+        }
+
+        EndBuild(_keepTool);
         return true;
+    }
+
+    /// <summary>
+    /// The pointer the chart shows over a pixel: a crosshair where a click
+    /// would place a point of the armed tool, a hand over a drawing the
+    /// cursor can pick and while one is being moved, and the arrow
+    /// everywhere else.
+    /// </summary>
+    public DrawingPointer PointerOver(Pt pixel)
+    {
+        if (_building is not null)
+        {
+            return TextEntry is null && InsidePlot(pixel) ? DrawingPointer.Crosshair : DrawingPointer.Arrow;
+        }
+
+        return _move is not null || Under(pixel, new List<int>()) is not null
+            ? DrawingPointer.Hand
+            : DrawingPointer.Arrow;
     }
 
     /// <summary>
@@ -383,7 +531,8 @@ public sealed class DrawingSet
             placements.Add(Placement(drawing));
         }
 
-        if (_building is null)
+        // A text being worded is shown by the host's text field.
+        if (_building is null || _building.Kind == DrawingKind.Text)
         {
             return placements;
         }
@@ -394,17 +543,14 @@ public sealed class DrawingSet
             points.Add(ToDrawingPoint(anchor));
         }
 
-        // The pointer is the open end of a two-point drawing with one
-        // point placed, and the place of a text not yet placed.
-        bool openEnd = _building.Kind == DrawingKind.Text
-            ? points.Count == 0
-            : points.Count == 1 && DrawingKinds.PointsNeeded(_building.Kind) == 2;
-        if (openEnd && _pointer is not null)
+        // The pointer is the open end: the last point still to be placed.
+        int needed = DrawingKinds.PointsNeeded(_building.Kind);
+        if (_pointer is not null && points.Count == needed - 1)
         {
             points.Add(_pointer.Value);
         }
 
-        if (points.Count > 0)
+        if (points.Count == needed)
         {
             placements.Add(new DrawingPlacement(
                 _building.Kind, points, _building.Colour, _building.Text, false, Array.Empty<int>(), true));
@@ -413,90 +559,102 @@ public sealed class DrawingSet
         return placements;
     }
 
-    private void AddBuildingPoint(Pt pixel)
+    private void AddBuildingPoint(Pt pixel, bool keepTool)
     {
         Drawing building = _building!;
-        bool insidePlot = InsidePlot(pixel);
+        int needed = DrawingKinds.PointsNeeded(building.Kind);
 
         // A press outside the price pane's plot area has no bar under it,
-        // and a placed text keeps the point it has.
-        if (!insidePlot || building.AnchorList.Count == DrawingKinds.PointsNeeded(building.Kind))
+        // and a text being worded keeps the point it has.
+        if (!InsidePlot(pixel) || building.AnchorList.Count == needed)
+        {
+            return;
+        }
+
+        // A second point on top of the first would end the drawing with
+        // nothing to see: a double-click places the start and no more.
+        if (building.AnchorList.Count == 1
+            && Distance(_session.View.PixelAt(ToDrawingPoint(building.AnchorList[0])), pixel) <= ClickSlop)
         {
             return;
         }
 
         building.AnchorList.Add(ToAnchor(_session.View.DrawingPointAt(pixel)));
-        if (building.AnchorList.Count < DrawingKinds.PointsNeeded(building.Kind))
+        if (building.Kind == DrawingKind.Text)
         {
+            _keepTool = keepTool;
+            RaiseChanged();
             return;
         }
 
-        if (building.Kind == DrawingKind.Text && !_textConfirmed)
+        if (building.AnchorList.Count < needed)
         {
-            return;
-        }
-
-        _items.Add(building);
-        EndBuild();
-    }
-
-    private void ConfirmText(Drawing building)
-    {
-        if (_textConfirmed)
-        {
-            return;
-        }
-
-        if (building.Text.Length == 0)
-        {
-            // An empty text would be invisible and unselectable.
-            EndBuild();
-            return;
-        }
-
-        if (building.AnchorList.Count == 0)
-        {
-            _textConfirmed = true;
+            RaiseChanged();
             return;
         }
 
         _items.Add(building);
-        EndBuild();
+        EndBuild(keepTool);
     }
 
-    private void EndBuild()
+    /// <summary>
+    /// Ends the build and returns to the cursor - or, when the tool is
+    /// kept, arms it again for another drawing.
+    /// </summary>
+    private void EndBuild(bool keepTool)
     {
-        _building = null;
-        _textConfirmed = false;
-        _pointer = null;
+        _building = keepTool && _building is not null ? new Drawing(_building.Kind, DefaultColour) : null;
+        _keepTool = false;
+        if (_building is null)
+        {
+            _pointer = null;
+        }
+
         RaiseChanged();
     }
 
-    private bool StartMove(Pt pixel)
+    /// <summary>
+    /// The drawing a press at the pixel lands on, and the control points
+    /// of it the press is within reach of. A selected drawing comes first,
+    /// so the one the trader is working on is not lost under another;
+    /// otherwise it is the earliest created.
+    /// </summary>
+    private Drawing? Under(Pt pixel, List<int> hits)
     {
-        if (_session.Bars.Count == 0)
-        {
-            return false;
-        }
-
-        Drawing? pressed = null;
-        var hits = new List<int>();
+        var found = new List<int>();
+        Drawing? earliest = null;
         foreach (Drawing drawing in _items)
         {
-            if (drawing.Selected && Hit(drawing, pixel, hits))
+            if (!Hit(drawing, pixel, found))
             {
-                pressed = drawing;
-                drawing.HitPointList.Clear();
-                drawing.HitPointList.AddRange(hits);
-                break;
+                continue;
+            }
+
+            if (drawing.Selected)
+            {
+                hits.Clear();
+                hits.AddRange(found);
+                return drawing;
+            }
+
+            if (earliest is null)
+            {
+                earliest = drawing;
+                hits.Clear();
+                hits.AddRange(found);
             }
         }
 
-        if (pressed is null)
+        if (earliest is null)
         {
-            return false;
+            hits.Clear();
         }
 
+        return earliest;
+    }
+
+    private void StartMove(Drawing pressed, Pt pixel, bool aloneOnClick)
+    {
         var moved = new List<MovedDrawing>();
         foreach (Drawing drawing in _items)
         {
@@ -514,8 +672,7 @@ public sealed class DrawingSet
             moved.Add(new MovedDrawing(drawing, start));
         }
 
-        _move = new Move(_session.View.DrawingPointAt(pixel), pressed, moved);
-        return true;
+        _move = new Move(pixel, _session.View.DrawingPointAt(pixel), pressed, moved, aloneOnClick);
     }
 
     private bool DeleteSelected()
@@ -587,7 +744,16 @@ public sealed class DrawingSet
         }
     }
 
+    private static float Distance(Pt a, Pt b)
+        => MathF.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
+
     private sealed record MovedDrawing(Drawing Drawing, Pt[] Start);
 
-    private sealed record Move(Pt Origin, Drawing Pressed, IReadOnlyList<MovedDrawing> Drawings);
+    private sealed record Move(
+        Pt PressedAt, Pt Origin, Drawing Pressed, IReadOnlyList<MovedDrawing> Drawings, bool AloneOnClick)
+    {
+        public bool Started { get; set; }
+    }
+
+    private sealed record EmptyPress(Pt At, bool KeepSelection);
 }

@@ -285,10 +285,7 @@ public class HeadlessChartSmokeTests
         DrawingFixture.Build(session, DrawingKind.HorizontalLine, At(0.50f, 0.10f));
         DrawingFixture.Build(session, DrawingKind.VerticalLine, At(0.90f, 0.50f));
         DrawingFixture.Build(session, DrawingKind.FibonacciRetracement, At(0.45f, 0.30f), At(0.80f, 0.90f));
-        session.Drawings.Arm(DrawingKind.Text);
-        session.Drawings.TextTyped("+50 ok");
-        session.Drawings.PointerPressed(At(0.15f, 0.45f), 1);
-        session.Drawings.KeyPressed(DrawingKey.Enter);
+        DrawingFixture.Text(session, At(0.15f, 0.45f), "+50 ok");
         Assert.Equal(6, session.Drawings.Count);
 
         using SKBitmap first = DrawingFixture.Paint(session, out ChartSurface surface);

@@ -119,7 +119,11 @@ public sealed class WorkspaceEditor
         }
     }
 
+    /// <summary>The armed drawing tool, or none: the cursor.</summary>
     public DrawingKind? ArmedTool => _session?.Drawings.ArmedTool;
+
+    /// <summary>The trader's next step with the drawings, in plain words.</summary>
+    public string ToolHint => _session?.Drawings.Hint ?? string.Empty;
 
     /// <summary>
     /// The indicator type the trader has chosen to add, or none. Nothing is
@@ -161,7 +165,10 @@ public sealed class WorkspaceEditor
     {
         if (_session is not null)
         {
+            // A tool left armed would still be armed when the trader came
+            // back to the session, long after they chose it.
             _session.Drawings.Changed -= OnDrawingsChanged;
+            _session.Drawings.Disarm();
         }
 
         _session = _catalogue.For(symbol);
@@ -202,6 +209,30 @@ public sealed class WorkspaceEditor
     /// armed.
     /// </summary>
     public bool ArmTool(DrawingKind kind) => _session is not null && _session.Drawings.Arm(kind);
+
+    /// <summary>
+    /// The trader's press on a tool of the tool row: it arms the tool at
+    /// once, whatever was armed - and a press on the armed tool itself
+    /// puts it down again. The answer is whether a tool is armed after it.
+    /// </summary>
+    public bool ChooseTool(DrawingKind kind)
+    {
+        if (_session is null)
+        {
+            return false;
+        }
+
+        if (_session.Drawings.ArmedTool == kind)
+        {
+            _session.Drawings.Disarm();
+            return false;
+        }
+
+        return _session.Drawings.Arm(kind);
+    }
+
+    /// <summary>Returns to the cursor, abandoning an unfinished drawing.</summary>
+    public void ChooseCursor() => _session?.Drawings.Disarm();
 
     /// <summary>
     /// Adds an indicator to the bound session. It is computed before it

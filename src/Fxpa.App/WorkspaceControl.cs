@@ -61,16 +61,25 @@ public sealed class WorkspaceControl : ContentControl
     // The six tools, in the source's order. The source's buttons are
     // images: the segment's tooltip and the last two's are its own
     // wording, and it gives the three lines between them none, so those
-    // three name their tool in the rewrite's words.
+    // three name their tool in the rewrite's words. Each tip goes on to
+    // say how the tool is used.
     private static readonly (DrawingKind Kind, string Caption, string Tip)[] Tools =
     {
-        (DrawingKind.Segment, "Segment", "Draw Line Segment"),
-        (DrawingKind.Line, "Line", "Draw Line"),
-        (DrawingKind.HorizontalLine, "H-Line", "Draw Horizontal Line"),
-        (DrawingKind.VerticalLine, "V-Line", "Draw Vertical Line"),
-        (DrawingKind.FibonacciRetracement, "Fib", "Fibonacci Retracement"),
-        (DrawingKind.Text, "Text", "Text"),
+        (DrawingKind.Segment, "Segment", "Draw Line Segment: click the start point, then the end point."),
+        (DrawingKind.Line, "Line", "Draw Line: click two points the line runs through."),
+        (DrawingKind.HorizontalLine, "H-Line", "Draw Horizontal Line: click the price level."),
+        (DrawingKind.VerticalLine, "V-Line", "Draw Vertical Line: click the bar."),
+        (DrawingKind.FibonacciRetracement, "Fib", "Fibonacci Retracement: click where the move starts, then where it ends."),
+        (DrawingKind.Text, "Text", "Text: click where the note goes, type it, then press Enter."),
     };
+
+    private const string CursorTip =
+        "Cursor: click a drawing to select it (Control+click selects more), drag it to move it, "
+        + "Delete removes it. Drag the chart to pan.";
+
+    private const string HowToCancelTip =
+        "\nEsc, a right click on the chart or a second click on this button cancels and returns to the Cursor. "
+        + "Hold Shift on the click that places it to keep the tool for another.";
 
     private const string ChooserPrompt = "Choose an indicator";
 
@@ -84,7 +93,9 @@ public sealed class WorkspaceControl : ContentControl
     private readonly ComboBox _picker = new();
     private readonly Button _add = new() { Content = "Add" };
     private readonly Button _remove = new() { Content = "Remove" };
+    private readonly ToggleButton _cursor = new() { Content = "Cursor" };
     private readonly Dictionary<DrawingKind, ToggleButton> _tools = new();
+    private readonly TextBlock _hint = new();
     private readonly ListBox _indicators = new();
     private readonly StackPanel _properties = new();
     private readonly TextBlock _session = new();
@@ -186,16 +197,38 @@ public sealed class WorkspaceControl : ContentControl
         };
 
         // One compact tool row above the chart, the source's own place
-        // for its drawing tools.
-        var toolRow = new StackPanel { Orientation = Orientation.Horizontal };
+        // for its drawing tools. The cursor comes first and is the one
+        // pressed in whenever no drawing tool is.
+        var toolButtons = new StackPanel { Orientation = Orientation.Horizontal };
+        ToolTip.SetTip(_cursor, CursorTip);
+        _cursor.Margin = new Thickness(0, 0, 6, 0);
+        _cursor.Click += (_, _) => ChooseCursor();
+        toolButtons.Children.Add(_cursor);
         foreach ((DrawingKind kind, string caption, string tip) in Tools)
         {
             var tool = new ToggleButton { Content = caption };
-            ToolTip.SetTip(tool, tip);
-            tool.Click += (_, _) => ArmTool(kind);
+            ToolTip.SetTip(tool, tip + HowToCancelTip);
+            tool.Click += (_, _) => ChooseTool(kind);
             _tools.Add(kind, tool);
-            toolRow.Children.Add(tool);
+            toolButtons.Children.Add(tool);
         }
+
+        // The next step is said beside the tools, in the row they already
+        // take, so the chart gives up no height for it.
+        _hint.VerticalAlignment = VerticalAlignment.Center;
+        _hint.Margin = new Thickness(12, 0, 0, 0);
+        _hint.TextTrimming = TextTrimming.CharacterEllipsis;
+        var toolRow = new Grid();
+        toolRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        toolRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+        Grid.SetColumn(toolButtons, 0);
+        Grid.SetColumn(_hint, 1);
+        toolRow.Children.Add(toolButtons);
+        toolRow.Children.Add(_hint);
+
+        // Escape puts an armed tool down wherever in the workspace the
+        // keys happen to be.
+        AddHandler(KeyDownEvent, OnKeyDownAnywhere, RoutingStrategies.Bubble);
 
         var right = new Grid();
         right.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
@@ -260,6 +293,15 @@ public sealed class WorkspaceControl : ContentControl
     public ComboBox PeriodChooser => _periods;
 
     public ToggleButton ToolButton(DrawingKind kind) => _tools[kind];
+
+    /// <summary>
+    /// The cursor's button: pressed in exactly while no drawing tool is
+    /// armed.
+    /// </summary>
+    public ToggleButton CursorButton => _cursor;
+
+    /// <summary>The next step, as the tool row says it.</summary>
+    public string HintText => _hint.Text ?? string.Empty;
 
     /// <summary>
     /// The workspace's own status line: the scheme in force, the last
@@ -391,25 +433,61 @@ public sealed class WorkspaceControl : ContentControl
 
     private void RemoveSelected() => _editor.RemoveSelected();
 
-    private void ArmTool(DrawingKind kind)
+    private void ChooseTool(DrawingKind kind)
     {
-        if (_editor.ArmTool(kind))
+        _editor.ChooseTool(kind);
+
+        // Escape and Delete are the chart's keys.
+        _chart.Focus();
+
+        // The buttons show the session's armed tool, not the last click:
+        // a refused tool must not stay pressed in.
+        SyncTools();
+    }
+
+    private void ChooseCursor()
+    {
+        _editor.ChooseCursor();
+        _chart.Focus();
+        SyncTools();
+    }
+
+    private void OnKeyDownAnywhere(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || _editor.ArmedTool is null)
         {
-            // The build takes Escape and typed text from the chart.
-            _chart.Focus();
+            return;
         }
 
-        // A refused tool must not stay pressed in: the buttons show the
-        // session's armed tool, not the last click.
-        SyncTools();
+        _editor.ChooseCursor();
+        e.Handled = true;
     }
 
     private void SyncTools()
     {
         DrawingKind? armed = _editor.ArmedTool;
+        Press(_cursor, armed is null);
         foreach (KeyValuePair<DrawingKind, ToggleButton> tool in _tools)
         {
-            tool.Value.IsChecked = tool.Key == armed;
+            Press(tool.Value, tool.Key == armed);
+        }
+
+        _hint.Text = _editor.ToolHint;
+        _hint.FontWeight = armed is null ? FontWeight.Normal : FontWeight.SemiBold;
+    }
+
+    private static void Press(ToggleButton button, bool pressed)
+    {
+        button.IsChecked = pressed;
+
+        // The theme darkens a pressed button and leaves its caption dark.
+        if (pressed)
+        {
+            button.Foreground = Brushes.White;
+        }
+        else
+        {
+            button.ClearValue(ForegroundProperty);
         }
     }
 
