@@ -50,6 +50,9 @@ public sealed record WorkspaceSnapshot(
     /// <summary>The replay's state, place and speed, or the explicit "off".</summary>
     public string Replay { get; init; } = "off";
 
+    /// <summary>The simulated orders: how many are open and closed and their net result, or the explicit "none".</summary>
+    public string Orders { get; init; } = "none";
+
     /// <summary>
     /// The armed tool, or the explicit "none" - with the reason, when the
     /// last attempt to arm one was refused.
@@ -72,6 +75,7 @@ public sealed record WorkspaceSnapshot(
         new KeyValuePair<string, string>("tool", ArmedToolText),
         new KeyValuePair<string, string>("drawings", Drawings + " (" + SelectedDrawings + " selected)"),
         new KeyValuePair<string, string>("replay", Replay),
+        new KeyValuePair<string, string>("orders", Orders),
     };
 
     /// <summary>The same lines as one, each "label: value".</summary>

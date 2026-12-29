@@ -31,6 +31,7 @@ public sealed partial class AnalysisSession
             SelectedDrawings = Drawings.SelectedCount,
             Bars = _bars.Count,
             Replay = Replay.Place,
+            Orders = Orders.Describe(),
         };
     }
 

@@ -107,6 +107,7 @@ public class ReadoutTests
                 "tool: none",
                 "drawings: 0 (0 selected)",
                 "replay: off",
+                "orders: none",
             },
             snapshot.Describe().Select(line => line.Key + ": " + line.Value));
         Assert.Equal(

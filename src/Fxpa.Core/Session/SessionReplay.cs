@@ -205,12 +205,18 @@ public sealed class SessionReplay
 
         IsPlaying = false;
         _feed.Start(_startedAt);
+
+        // The orders were filled at times the replay has gone back before.
+        _session.Orders.Clear();
         _session.ShowReplay(follow: true);
         RaiseChanged();
         return true;
     }
 
-    /// <summary>Ends the replay: the session draws its whole history again.</summary>
+    /// <summary>
+    /// Ends the replay: the open orders are closed at its last price,
+    /// and the session draws its whole history again.
+    /// </summary>
     public void Stop()
     {
         if (_feed is null)
@@ -218,6 +224,7 @@ public sealed class SessionReplay
             return;
         }
 
+        _session.Orders.CloseAll(_feed.Current, FillReason.ReplayStopped);
         _feed = null;
         IsPlaying = false;
         _session.ShowReplay(follow: true);
@@ -225,8 +232,8 @@ public sealed class SessionReplay
     }
 
     /// <summary>
-    /// Drops a replay whose history the session is replacing, and shows
-    /// nothing: the load that follows does.
+    /// Drops a replay whose history the session is replacing, with its
+    /// orders, and shows nothing: the load that follows does.
     /// </summary>
     internal void Abandon()
     {
@@ -237,6 +244,7 @@ public sealed class SessionReplay
 
         _feed = null;
         IsPlaying = false;
+        _session.Orders.Clear();
         RaiseChanged();
     }
 
@@ -249,6 +257,9 @@ public sealed class SessionReplay
         int played = 0;
         while (played < ticks && _feed!.Step())
         {
+            // A stop or a target is met by the tick that reaches it,
+            // not by the last tick of a pulse.
+            _session.Orders.Sweep(_feed.Current);
             played++;
         }
 
@@ -339,6 +350,7 @@ public sealed class SessionReplay
         _startedAt = _session.ReplayStart();
         _feed = new ReplayFeed(_history, Instruments.Spread(_session.Symbol));
         _feed.Start(_startedAt);
+        _session.Orders.Clear();
         _session.ShowReplay(follow: true, readable: true);
         return true;
     }
