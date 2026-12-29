@@ -51,9 +51,9 @@ public sealed partial class WorkspaceControl : ContentControl
         "",
     };
 
-    // The price columns are never filled: there is no feed, and the
-    // trader is told so where the columns are.
-    private const string EmptyColumnsReason = "No live feed: prices stay empty.";
+    // There is no feed, and the trader is told where a price comes from
+    // and why a row has none, where the columns are.
+    private const string EmptyColumnsReason = "No live feed: prices are from history.";
 
     // Nothing in the app writes a signal yet, and the two panels say so
     // rather than show bare headers.
@@ -89,7 +89,6 @@ public sealed partial class WorkspaceControl : ContentControl
     private readonly SignalBoard _board;
     private readonly SignalsPanelModel _signals;
     private readonly StatisticsPanelModel _statistics;
-    private readonly WatchlistModel _watchlistModel = new();
     private readonly ReadingPanel _orders = new("Orders");
     private readonly ReadingPanel _statisticsPanel = new("Statistics");
     private readonly WatchlistPanel _watchlist = new();
@@ -459,9 +458,7 @@ public sealed partial class WorkspaceControl : ContentControl
 
         WorkspaceSnapshot snapshot = new WorkspaceDiagnostics(session).Publish();
 
-        _summary.Text = snapshot.Symbol + " · " + Intervals.Label(snapshot.Period) + " · "
-                        + snapshot.Bars.ToString("N0", CultureInfo.InvariantCulture)
-                        + (snapshot.Bars == 1 ? " bar" : " bars");
+        WriteSummary(snapshot);
 
         WorkspaceFailure? failure = snapshot.LastFailure;
         _failure.IsVisible = failure is not null;
@@ -475,6 +472,7 @@ public sealed partial class WorkspaceControl : ContentControl
 
         SyncTools();
         SyncView();
+        SyncReplay();
 
         bool bars = snapshot.Bars > 0;
         _add.IsEnabled = bars;
@@ -502,11 +500,18 @@ public sealed partial class WorkspaceControl : ContentControl
         UpdateReadingPanels();
     }
 
+    private void WriteSummary(WorkspaceSnapshot snapshot)
+    {
+        _summary.Text = snapshot.Symbol + " · " + Intervals.Label(snapshot.Period) + " · "
+                        + snapshot.Bars.ToString("N0", CultureInfo.InvariantCulture)
+                        + (snapshot.Bars == 1 ? " bar" : " bars");
+    }
+
     /// <summary>
     /// Re-projects all three panels for the bound session: both signal
-    /// panels from the one filtered set, the watchlist over the catalogue.
-    /// The store has no writer in production, so the panels show zero
-    /// rows and the watchlist's price columns carry their reason.
+    /// panels from the one filtered set, the watchlist over the catalogue
+    /// with the price each session has. The store has no writer in
+    /// production, so the two signal panels show zero rows.
     /// </summary>
     private void UpdateReadingPanels()
     {
@@ -518,7 +523,7 @@ public sealed partial class WorkspaceControl : ContentControl
 
         _orders.SetRows(_signals.RowsFor(session.Symbol));
         _statisticsPanel.SetRows(_statistics.RowsFor(session.Symbol));
-        _watchlist.SetRows(_watchlistModel.Rows(SessionCatalogue.DataBearingSymbols));
+        _watchlist.SetRows(_editor.Watchlist);
         _watchlist.SetEmptyReason(EmptyColumnsReason);
         _watchlist.Mark(session.Symbol.ToString());
     }

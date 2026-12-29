@@ -15,6 +15,8 @@ public sealed class WorkspaceEditor
 {
     private readonly SessionCatalogue _catalogue;
     private readonly Handlers<Action<WorkspaceEditor>> _changed = new();
+    private readonly Handlers<Action<WorkspaceEditor>> _replayChanged = new();
+    private readonly WatchlistModel _watchlist = new();
     private AnalysisSession? _session;
     private int _selected = -1;
     private string? _chosenType;
@@ -251,6 +253,35 @@ public sealed class WorkspaceEditor
     }
 
     /// <summary>
+    /// Raised when the bound session's replay changes its state or its
+    /// place. It is apart from the surface's own change: a replay moves
+    /// four times a second, and only what shows it need follow.
+    /// </summary>
+    public event Action<WorkspaceEditor>? ReplayChanged
+    {
+        add
+        {
+            if (value is not null)
+            {
+                _replayChanged.Add(value);
+            }
+        }
+        remove
+        {
+            if (value is not null)
+            {
+                _replayChanged.Remove(value);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The watchlist's rows: every session of the catalogue with the
+    /// price it has.
+    /// </summary>
+    public IReadOnlyList<PanelRow> Watchlist => _watchlist.Rows(_catalogue.Sessions);
+
+    /// <summary>
     /// Binds the catalogue's session for the symbol and selects nothing:
     /// the new session's indicators are not the old session's.
     /// </summary>
@@ -262,10 +293,15 @@ public sealed class WorkspaceEditor
             // back to the session, long after they chose it.
             _session.Drawings.Changed -= OnDrawingsChanged;
             _session.Drawings.Disarm();
+
+            // A replay goes on only for the chart the trader is watching.
+            _session.Replay.Pause();
+            _session.Replay.Changed -= OnReplayChanged;
         }
 
         _session = _catalogue.For(symbol);
         _session.Drawings.Changed += OnDrawingsChanged;
+        _session.Replay.Changed += OnReplayChanged;
         _selected = -1;
         RaiseChanged();
         return _session;
@@ -534,7 +570,49 @@ public sealed class WorkspaceEditor
         return true;
     }
 
+    /// <summary>
+    /// Plays the bound session's replay, or pauses it while it is
+    /// playing. The answer is whether it is then playing.
+    /// </summary>
+    public bool ToggleReplay()
+    {
+        if (_session is null)
+        {
+            return false;
+        }
+
+        if (_session.Replay.IsPlaying)
+        {
+            _session.Replay.Pause();
+            return false;
+        }
+
+        return _session.Replay.Play();
+    }
+
+    public void PauseReplay() => _session?.Replay.Pause();
+
+    public bool StepReplay() => _session is not null && _session.Replay.StepBar();
+
+    public bool RestartReplay() => _session is not null && _session.Replay.Restart();
+
+    public void StopReplay() => _session?.Replay.Stop();
+
+    public bool ChooseReplaySpeed(int barsPerSecond)
+        => _session is not null && _session.Replay.SetSpeed(barsPerSecond);
+
+    /// <summary>The host's quarter-second pulse, passed to the bound session's replay.</summary>
+    public int PulseReplay() => _session?.Replay.Pulse() ?? 0;
+
     private void OnDrawingsChanged(DrawingSet drawings) => RaiseChanged();
+
+    private void OnReplayChanged(SessionReplay replay)
+    {
+        foreach (Action<WorkspaceEditor> handler in _replayChanged.All)
+        {
+            handler(this);
+        }
+    }
 
     /// <summary>
     /// Announces the change to the handlers holding the announcement.

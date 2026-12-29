@@ -302,6 +302,45 @@ internal static class SmokeInput
             return 23;
         }
 
+        // The replay: a click on Play starts it short of the whole
+        // history, a second's pulses play one bar and move the price,
+        // and a click on Stop brings the whole history back.
+        // The pulses are sent from here, so the window's clock is held
+        // off: one of its own in a slow moment would be counted too.
+        int whole = session.Bars.Count;
+        workspace.ReplayPulsePeriod = TimeSpan.FromDays(1);
+        Click(window, Centre(workspace.ReplayPlayButton, window));
+        bool playing = session.Replay.IsPlaying && workspace.ReplayTimerRunning;
+        int started = session.Bars.Count;
+        for (int pulse = 0; pulse < SessionReplay.PulsesPerSecond; pulse++)
+        {
+            workspace.ReplayPulse();
+        }
+
+        Paint(window);
+        int played = session.Bars.Count - started;
+        string bid = string.Empty;
+        for (int line = 0; line < workspace.Watchlist.RowCount; line++)
+        {
+            if (workspace.Watchlist.RowCells(line)[0] == session.Symbol.ToString())
+            {
+                bid = workspace.Watchlist.RowCells(line)[1];
+            }
+        }
+
+        string status = workspace.ReplayStatusText;
+        Click(window, Centre(workspace.ReplayStopButton, window));
+        Paint(window);
+        bool stopped = !session.Replay.IsActive && !workspace.ReplayTimerRunning && session.Bars.Count == whole;
+        Console.WriteLine(
+            $"avalonia-smoke replay playing={playing} started-at={started} played-bars={played} bid={bid} "
+            + $"status=\"{status}\" stopped-bars={session.Bars.Count}");
+        if (!playing || started >= whole || played != 1 || bid.Length == 0 || status.Length == 0 || !stopped)
+        {
+            Console.WriteLine("avalonia-smoke replay=NOT-PLAYED-AND-STOPPED-BY-CLICKS-ON-ITS-BUTTONS");
+            return 30;
+        }
+
         return 0;
     }
 

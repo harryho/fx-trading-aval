@@ -58,6 +58,10 @@ public sealed partial class WorkspaceControl
     {
         _keys?.RemoveHandler(KeyDownEvent, OnKeyDownAnywhere);
         _keys = null;
+
+        // A window that has gone has no one watching its replay, and its
+        // clock must not go on ticking.
+        _editor.PauseReplay();
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -110,6 +114,8 @@ public sealed partial class WorkspaceControl
         chart.Items.Add(new Separator());
         chart.Items.Add(period);
         chart.Items.Add(_indicatorsItem);
+        chart.Items.Add(new Separator());
+        chart.Items.Add(BuildReplayMenu());
 
         _cursorItem.InputGesture = new KeyGesture(Key.Escape);
         _cursorItem.Click += (_, _) => ChooseCursor();
@@ -161,8 +167,8 @@ public sealed partial class WorkspaceControl
     /// <summary>
     /// One tool row under the menu, the source's own place for its
     /// tools: the two pickers, the cursor and the crosshair, the six
-    /// drawing tools, the zooms and the indicators. It wraps onto a
-    /// second line in a window too narrow for one.
+    /// drawing tools, the zooms, the indicators and the replay. It wraps
+    /// onto a second line in a window too narrow for one.
     /// </summary>
     private Control BuildToolRow()
     {
@@ -237,6 +243,7 @@ public sealed partial class WorkspaceControl
         ToolTip.SetTip(_indicatorsButton, "Add an indicator: search every indicator by name.");
         _indicatorsButton.Click += (_, _) => ShowIndicatorPicker();
         row.Children.Add(_indicatorsButton);
+        AddReplayTools(row);
 
         return new Border
         {
@@ -268,7 +275,8 @@ public sealed partial class WorkspaceControl
 
     /// <summary>
     /// The status bar: the last failure, only while the session has one;
-    /// the next step; and on the right the session in a line.
+    /// the next step; the replay, only while one is under way; and on
+    /// the right the session in a line.
     /// </summary>
     private Control BuildStatusBar()
     {
@@ -280,15 +288,22 @@ public sealed partial class WorkspaceControl
         _hint.TextTrimming = TextTrimming.CharacterEllipsis;
         _summary.Foreground = Chrome.Muted;
         _summary.Margin = new Thickness(Chrome.Em(1), 0, 0, 0);
+        _replayStatus.Foreground = Chrome.Accent;
+        _replayStatus.FontWeight = FontWeight.SemiBold;
+        _replayStatus.Margin = new Thickness(Chrome.Em(1), 0, 0, 0);
+        _replayStatus.IsVisible = false;
 
         var bar = _statusBar;
         bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
         bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         Grid.SetColumn(_hint, 1);
-        Grid.SetColumn(_summary, 2);
+        Grid.SetColumn(_replayStatus, 2);
+        Grid.SetColumn(_summary, 3);
         bar.Children.Add(_failure);
         bar.Children.Add(_hint);
+        bar.Children.Add(_replayStatus);
         bar.Children.Add(_summary);
 
         return new Border
@@ -323,11 +338,26 @@ public sealed partial class WorkspaceControl
     /// <summary>
     /// The keys that work anywhere in the window: Escape puts an armed
     /// tool down, Alt with a digit takes up a drawing tool as a click on
-    /// its button does, and Control with plus, minus or zero zooms and
-    /// fits.
+    /// its button does, Control with plus, minus or zero zooms and
+    /// fits, and F5 and F6 play and step the replay.
     /// </summary>
     private void OnKeyDownAnywhere(object? sender, KeyEventArgs e)
     {
+        if (e.KeyModifiers == KeyModifiers.None && e.Key is Key.F5 or Key.F6)
+        {
+            if (e.Key == Key.F5)
+            {
+                _editor.ToggleReplay();
+            }
+            else
+            {
+                _editor.StepReplay();
+            }
+
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key == Key.Escape)
         {
             if (_editor.ArmedTool is not null)
