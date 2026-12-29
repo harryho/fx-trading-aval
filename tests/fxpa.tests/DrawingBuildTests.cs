@@ -330,7 +330,13 @@ public class DrawingBuildTests
         Assert.Equal("Segment: click the end point (Esc cancels)", session.Drawings.Hint);
         Assert.False(session.View.CrosshairVisible);
 
-        // Two pixels off is still the start; five is an end.
+        // Two pixels off is still the start; five is an end. The preview
+        // says so before the click does.
+        session.Drawings.PointerMoved(new Pt(First.X + 2f, First.Y));
+        Assert.Empty(session.Drawings.Placements());
+        session.Drawings.PointerMoved(new Pt(First.X + 5f, First.Y));
+        Assert.True(Assert.Single(session.Drawings.Placements()).Building);
+
         session.Drawings.PointerPressed(new Pt(First.X + 2f, First.Y), 1);
         session.Drawings.PointerReleased();
         Assert.Equal(0, session.Drawings.Count);

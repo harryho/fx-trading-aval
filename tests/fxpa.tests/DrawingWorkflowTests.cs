@@ -303,6 +303,7 @@ public class DrawingWorkflowTests
         {
             stage.ClickTool(DrawingKind.Line);
             Assert.Equal(DrawingKind.Line, stage.Pressed);
+            stage.Shot("line-armed");
 
             // The pointer leaves the button and comes back, as a hand
             // does: the second click is a click of its own.
@@ -389,6 +390,7 @@ public class DrawingWorkflowTests
             stage.ClickTool(DrawingKind.Segment);
             stage.Click(stage.InPlot(0.30, 0.30));
             stage.Move(stage.InPlot(0.50, 0.50));
+            stage.Shot("segment-half-drawn");
 
             stage.RightClick(stage.InPlot(0.55, 0.55));
 
@@ -403,6 +405,7 @@ public class DrawingWorkflowTests
             stage.RightClick(stage.InPlot(0.60, 0.60));
 
             Assert.True(menu.IsOpen, "with no tool armed a right click opens the chart's menu");
+            stage.Shot("next-right-click-opens-the-menu");
             menu.Close();
             Dispatcher.UIThread.RunJobs();
         });
@@ -533,6 +536,7 @@ public class DrawingWorkflowTests
             stage.Click(stage.InPlot(0.40, 0.30));
             stage.Type("never mind");
             Assert.True(field.IsVisible);
+            stage.Shot("typed");
 
             stage.Key(PhysicalKey.Escape);
 
@@ -540,6 +544,7 @@ public class DrawingWorkflowTests
             Assert.Equal(0, stage.Drawings.Count);
             Assert.Null(stage.Pressed);
             Assert.True(stage.Chart.IsFocused);
+            stage.Shot("escaped-nothing-placed");
 
             // Enter on an empty field, and on one holding only spaces.
             foreach (string nothing in new[] { string.Empty, "   " })
@@ -589,6 +594,7 @@ public class DrawingWorkflowTests
             Assert.Equal("support", Assert.Single(stage.Drawings.Items).Text);
             Assert.False(field.IsVisible);
             Assert.Null(stage.Pressed);
+            stage.Shot("placed-by-a-click-elsewhere");
 
             // A click on another tool: what was typed is kept, and the
             // tool clicked is the one armed.
@@ -601,6 +607,7 @@ public class DrawingWorkflowTests
             Assert.Equal("resistance", stage.Drawings.Items[1].Text);
             Assert.False(field.IsVisible);
             Assert.Equal(DrawingKind.Segment, stage.Pressed);
+            stage.Shot("placed-by-a-click-on-segment");
 
             // With Shift held on the placing click the text tool stays
             // armed, and the click that places one note opens the next.
@@ -615,6 +622,7 @@ public class DrawingWorkflowTests
             Assert.True(field.IsVisible);
             Assert.True(field.IsFocused);
             Assert.Equal(string.Empty, field.Text);
+            stage.Shot("shift-kept-the-tool-next-field-open");
 
             stage.Type("two");
             stage.Key(PhysicalKey.Enter);
@@ -785,6 +793,7 @@ public class DrawingWorkflowTests
 
             Assert.True(stage.Session.View.CrosshairVisible);
             Assert.Equal(0, stage.Drawings.SelectedCount);
+            stage.Move(stage.InPlot(0.75, 0.25));
             stage.Shot("crosshair-on");
         });
     }

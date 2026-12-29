@@ -544,8 +544,10 @@ public sealed class DrawingSet
         }
 
         // The pointer is the open end: the last point still to be placed.
+        // On the start itself a click would place nothing, so nothing is
+        // previewed there.
         int needed = DrawingKinds.PointsNeeded(_building.Kind);
-        if (_pointer is not null && points.Count == needed - 1)
+        if (_pointer is not null && points.Count == needed - 1 && !OnTheStart(_session.View.PixelAt(_pointer.Value)))
         {
             points.Add(_pointer.Value);
         }
@@ -573,8 +575,7 @@ public sealed class DrawingSet
 
         // A second point on top of the first would end the drawing with
         // nothing to see: a double-click places the start and no more.
-        if (building.AnchorList.Count == 1
-            && Distance(_session.View.PixelAt(ToDrawingPoint(building.AnchorList[0])), pixel) <= ClickSlop)
+        if (OnTheStart(pixel))
         {
             return;
         }
@@ -596,6 +597,11 @@ public sealed class DrawingSet
         _items.Add(building);
         EndBuild(keepTool);
     }
+
+    private bool OnTheStart(Pt pixel)
+        => _building is { AnchorList.Count: 1 } building
+           && DrawingKinds.PointsNeeded(building.Kind) == 2
+           && Distance(_session.View.PixelAt(ToDrawingPoint(building.AnchorList[0])), pixel) <= ClickSlop;
 
     /// <summary>
     /// Ends the build and returns to the cursor - or, when the tool is
