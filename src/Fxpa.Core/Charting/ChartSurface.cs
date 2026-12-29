@@ -51,6 +51,13 @@ public sealed record PaneSurface(
     /// created. Only the price pane takes any.
     /// </summary>
     public IReadOnlyList<DrawingShape> Drawings { get; init; } = Array.Empty<DrawingShape>();
+
+    /// <summary>
+    /// Whether the pane prints the labels of its bottom axis. An
+    /// indicator's pane does not, as the source's does not: its ticks are
+    /// drawn bare, and the price pane's times serve the panes under it.
+    /// </summary>
+    public bool ShowXLabels { get; init; } = true;
 }
 
 /// <summary>What a chart draws: its panes and the price pane's drawing-space display limit.</summary>
@@ -167,12 +174,7 @@ public sealed class ChartSurfaceBuilder
         // plus five.
         pane.LeftMargin = AxisLayout.ComputeLeftMargin(request.MeasuredSampleWidth);
 
-        float yMin = float.MaxValue;
-        float yMax = float.MinValue;
-        var highs = new ValueSeries("high", Values(slice, bar => (float)bar.High));
-        var lows = new ValueSeries("low", Values(slice, bar => (float)bar.Low));
-        ChartScale.GetSingleSeriesMinMax(highs, null, null, ref yMin, ref yMax);
-        ChartScale.GetSingleSeriesMinMax(lows, null, null, ref yMin, ref yMax);
+        ChartScale.TryPriceRange(slice, 0, slice.Count, out float yMin, out float yMax);
 
         float pitch = pane.ItemWidth + pane.ItemMargin;
         int leftMargin = _chart.SharedLeftMargin;
@@ -206,7 +208,8 @@ public sealed class ChartSurfaceBuilder
         var limit = new RectF(0f, yMin, slice.Count * pitch, yMax - yMin);
         _displayLimit = limit;
         RectF clip = ClipRectangle(transform, plotArea, pitch);
-        float labelSpacing = PriceLadder.ComputeLabelSpacing(limit.Height);
+        float labelSpacing = AxisLayout.PriceSpacingWithRoom(
+            PriceLadder.ComputeLabelSpacing(limit.Height), transform.DrawingSpaceTransform.Elements[3]);
 
         double maxVolume = 0d;
         foreach (Bar bar in slice)
@@ -262,7 +265,7 @@ public sealed class ChartSurfaceBuilder
             volumeMarks,
             Array.Empty<LineSegment>(),
             AxisLayout.BuildGridLines(
-                limit, clip, AxisLayout.GridVerticalSpacingInItems, pitch, labelSpacing),
+                limit, clip, AxisLayout.GridVerticalSpacingInItems, pitch, labelSpacing, transform),
             AxisLayout.BuildXAxisTicks(
                 limit, pitch, AxisLayout.XAxisLabelSpacingInItems, times, transform, plotArea,
                 request.OriginIndex),
@@ -316,7 +319,7 @@ public sealed class ChartSurfaceBuilder
         float pitch = pane.ItemWidth + pane.ItemMargin;
         int leftMargin = _chart.SharedLeftMargin;
         int topMargin = AxisLayout.TopMarginFor(request.ShowSeriesLabels);
-        int bottomMargin = AxisLayout.BottomMarginFor(request.ShowAxisLabels);
+        int bottomMargin = AxisLayout.BottomMarginFor(hasAxisLabels: false);
 
         // The panes stack from the bottom up: the first pane created is the
         // lowest one, as the source's own docking puts it.
@@ -328,7 +331,30 @@ public sealed class ChartSurfaceBuilder
             request.PixelWidth - leftMargin,
             layout.Height - topMargin - bottomMargin);
 
-        float yScale = plotArea.Height / (yMax - yMin);
+        // The pane is scaled to its values in view, as the source fits
+        // each pane under the price pane whenever the price pane's view
+        // changes: the values from the bar at the plot's left edge up to,
+        // and not including, the bar at its right edge. A stretch that
+        // holds no value leaves the pane the whole series' range.
+        float stretchLeft = Math.Max(0f, -request.ViewPan / request.ViewZoom);
+        float stretchRight = Math.Min(
+            floatValues[0].Length * pitch, (plotArea.Width - request.ViewPan) / request.ViewZoom);
+        float low = float.MaxValue;
+        float high = float.MinValue;
+        for (int i = 0; i < floatValues.Count; i++)
+        {
+            ChartScale.GetSingleSeriesMinMax(
+                new ValueSeries(series[i].Name, floatValues[i]),
+                (int)(stretchLeft / pitch), (int)(stretchRight / pitch), ref low, ref high);
+        }
+
+        if (!(low < float.MaxValue && high > float.MinValue))
+        {
+            low = yMin;
+            high = yMax;
+        }
+
+        float yScale = plotArea.Height / (high - low);
 
         // The drawing space's X is already in pixels - the item pitch is
         // baked into the geometry, as in the source - so only the vertical
@@ -337,21 +363,26 @@ public sealed class ChartSurfaceBuilder
         var transform = new ChartTransform();
         transform.ScaleDrawingSpaceTransform(1f, yScale);
         transform.TranslateDrawingSpaceTransform(
-            leftMargin, plotArea.Y + yMax * yScale, TransformOrder.Append);
+            leftMargin, plotArea.Y + high * yScale, TransformOrder.Append);
 
         // The view's pan is a pixel offset and its zoom scales the drawing
         // coordinates: pixel = pan + zoom x bar.
-        transform.TranslateDrawingSpaceTransform(request.ViewPan, request.ViewPanY, TransformOrder.Append);
-        transform.ScaleDrawingSpaceTransform(request.ViewZoom, request.ViewZoomY, TransformOrder.Prepend);
+        transform.TranslateDrawingSpaceTransform(request.ViewPan, 0f, TransformOrder.Append);
+        transform.ScaleDrawingSpaceTransform(request.ViewZoom, 1f, TransformOrder.Prepend);
         pane.Transform = transform;
 
         // The sub pane follows the main pane's horizontal scale and
-        // translation; its own vertical scale stays its own.
+        // translation; its own vertical scale stays its own, which is why
+        // the view's vertical zoom and pan - the price pane's - are left
+        // out of the two lines above.
         pane.SynchronizeXAxisWith(main);
 
+        // The ladder's step is still the whole series', as the source
+        // takes it from the display limit and not from the stretch in view.
         var limit = new RectF(0f, yMin, floatValues[0].Length * pitch, yMax - yMin);
         RectF clip = ClipRectangle(transform, plotArea, pitch);
-        float labelSpacing = PriceLadder.ComputeLabelSpacing(limit.Height);
+        float labelSpacing = AxisLayout.PriceSpacingWithRoom(
+            PriceLadder.ComputeLabelSpacing(limit.Height), transform.DrawingSpaceTransform.Elements[3]);
 
         var surfaces = new List<OverlaySeriesSurface>(series.Count);
         var allLines = new List<LineSegment>();
@@ -376,7 +407,7 @@ public sealed class ChartSurfaceBuilder
             Array.Empty<VolumeMark>(),
             allLines,
             AxisLayout.BuildGridLines(
-                limit, clip, AxisLayout.GridVerticalSpacingInItems, pitch, labelSpacing),
+                limit, clip, AxisLayout.GridVerticalSpacingInItems, pitch, labelSpacing, transform),
             AxisLayout.BuildXAxisTicks(
                 limit, pitch, AxisLayout.XAxisLabelSpacingInItems, null, transform, plotArea,
                 request.OriginIndex),
@@ -384,6 +415,7 @@ public sealed class ChartSurfaceBuilder
                 limit, labelSpacing, leftMargin, request.MeasuredSampleWidth, transform, plotArea))
         {
             OverlaySeries = surfaces,
+            ShowXLabels = false,
         };
     }
 
@@ -448,16 +480,5 @@ public sealed class ChartSurfaceBuilder
         }
 
         return slice;
-    }
-
-    private static float[] Values(List<Bar> slice, Func<Bar, float> selector)
-    {
-        var values = new float[slice.Count];
-        for (int i = 0; i < slice.Count; i++)
-        {
-            values[i] = selector(slice[i]);
-        }
-
-        return values;
     }
 }

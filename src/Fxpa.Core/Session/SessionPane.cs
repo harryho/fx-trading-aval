@@ -5,8 +5,10 @@ namespace Fxpa.Core.Session;
 
 /// <summary>
 /// One pane of a session: the indicators drawn in it, the name it is drawn
-/// with and the mode its right-drag uses. A pane takes a quarter of the
-/// host's height and shares the main pane's horizontal axis only.
+/// with and the mode its right-drag uses. A pane wants a quarter of the
+/// host's height - the session gives it less when the panes together
+/// would take more than their share - and shares the main pane's
+/// horizontal axis only.
 /// </summary>
 public sealed class SessionPane
 {
@@ -38,7 +40,7 @@ public sealed class SessionPane
     /// </summary>
     public int HeightDivisor { get; } = 4;
 
-    /// <summary>The pane's height in the host.</summary>
+    /// <summary>The height the pane wants in the host: its quarter.</summary>
     public int Height(int hostHeight) => hostHeight / HeightDivisor;
 
     /// <summary>The indicators drawn in the pane.</summary>

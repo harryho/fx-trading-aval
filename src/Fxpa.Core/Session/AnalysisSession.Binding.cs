@@ -2,13 +2,15 @@ using System;
 using System.Collections.Generic;
 using Fxpa.Core.Charting;
 using Fxpa.Core.Data;
+using Fxpa.Core.Drawings;
 
 namespace Fxpa.Core.Session;
 
 /// <summary>
 /// How a session's data changed. The source distinguishes the initial
-/// update from the later ones, and only the initial one re-fits the
-/// drawing space.
+/// update from the later ones and fits the drawing space on the initial
+/// one. A change of period is a later update that owes a fit as well,
+/// because here it replaces the series.
 /// </summary>
 public enum DataUpdateKind
 {
@@ -19,7 +21,8 @@ public enum DataUpdateKind
 /// <summary>
 /// What the chart host shows for a session: the session's price bars, the
 /// indicators' series in their own panes and the panes' layout. The host
-/// binds this; it owns no session arithmetic.
+/// binds this; it owns no session arithmetic. The initial flag says the
+/// session's view was still owed its fit when the binding was made.
 /// </summary>
 public sealed record SessionBinding(
     IReadOnlyList<Bar> Bars,
@@ -28,12 +31,12 @@ public sealed record SessionBinding(
     bool Initial);
 
 /// <summary>
-/// The session's binding rule: what the host shows, and the fit that
-/// rides the source's own initial update.
+/// The session's binding rule: what the host shows, and the fit the
+/// session owes its view when its data arrives or its period changes.
 /// </summary>
 public sealed partial class AnalysisSession
 {
-    private bool _initialBind = true;
+    private bool _fitOwed = true;
     private readonly Handlers<Action<AnalysisSession, DataUpdateKind>> _dataUpdated = new();
 
     /// <summary>Raised when the session's data changes.</summary>
@@ -73,24 +76,102 @@ public sealed partial class AnalysisSession
             }
         }
 
-        var binding = new SessionBinding(_bars, overlays, PaneLayouts(hostHeight), _initialBind);
-        _initialBind = false;
-        return binding;
+        // The fit stays owed through any number of bindings: a host binds
+        // again when its size changes, and that can be before it has
+        // painted once.
+        return new SessionBinding(_bars, overlays, PaneLayouts(hostHeight), _fitOwed);
     }
 
     /// <summary>
-    /// Fits the session's view to the drawing space. The source fits when
-    /// the session's data first arrives and only then, so the fit rides
-    /// the binding's own initial flag.
+    /// Fits the session's view when a fit is owed - the data has arrived,
+    /// or the period has changed, and no host has fitted the view since.
+    /// The host calls this with the geometry the painter built; the answer
+    /// is whether the view was fitted.
     /// </summary>
-    public void ApplyFit(SessionBinding binding)
+    public bool ApplyFit(SessionBinding binding)
     {
-        if (!binding.Initial)
+        if (!binding.Initial || !_fitOwed)
+        {
+            return false;
+        }
+
+        _fitOwed = false;
+        FitView();
+        return true;
+    }
+
+    /// <summary>
+    /// The session's fit, which the chart's "Fit screen" runs as well: the
+    /// drawing space to the plot, then the series' end into view where the
+    /// plot cannot hold the series, then the prices to the bars in view.
+    /// It is where the source's chart rests after its fit, with its scroll
+    /// to the end on.
+    /// </summary>
+    public void FitView()
+    {
+        View.FitToScreen(horizontal: true, vertical: true);
+        View.ScrollToEnd();
+        FitPrices();
+    }
+
+    /// <summary>
+    /// Scales the prices to the bars the plot shows: their range by the
+    /// rule the display limit is built with, widened to take in a segment,
+    /// a retracement or a text that stands among them. With no bar in view
+    /// the vertical scale stays as it is. The fit ends with this, and a
+    /// host runs it after each step that pans the view or zooms it across,
+    /// as the source does after each step of its wheel and of a drag.
+    /// </summary>
+    public void FitPrices()
+    {
+        RectF limit = View.DisplayLimit;
+        RectF window = View.DrawingSpaceWindow();
+        float left = Math.Max(window.X, limit.X);
+        float right = Math.Min(window.Right, limit.Right);
+
+        // The source counts a stretch's bars from the bar at its left edge
+        // up to, and not including, the bar at its right edge.
+        int first = (int)(left / View.Pitch);
+        int end = (int)(right / View.Pitch);
+        if (!ChartScale.TryPriceRange(_bars, first, end, out float low, out float high))
         {
             return;
         }
 
-        View.FitToScreen(horizontal: true, vertical: true);
+        foreach (DrawingPlacement placement in Drawings.Placements())
+        {
+            // The source asks each drawing for the rectangle of its points.
+            // A horizontal and a vertical line have one point and answer
+            // with none. An endless line's is not taken: the source's
+            // reaches to the edges of the whole drawing space.
+            bool counted = placement.Kind is DrawingKind.Segment
+                or DrawingKind.FibonacciRetracement or DrawingKind.Text;
+            if (placement.Building || !counted)
+            {
+                continue;
+            }
+
+            float fromX = float.MaxValue;
+            float toX = float.MinValue;
+            float fromY = float.MaxValue;
+            float toY = float.MinValue;
+            foreach (Pt point in placement.Points)
+            {
+                fromX = Math.Min(fromX, point.X);
+                toX = Math.Max(toX, point.X);
+                fromY = Math.Min(fromY, point.Y);
+                toY = Math.Max(toY, point.Y);
+            }
+
+            bool among = left < toX && fromX < right && limit.Y < toY && fromY < limit.Top;
+            if (among)
+            {
+                low = Math.Min(low, fromY);
+                high = Math.Max(high, toY);
+            }
+        }
+
+        View.FitToScreen(horizontal: false, vertical: true, new RectF(left, low, right - left, high - low));
     }
 
     /// <summary>

@@ -371,6 +371,29 @@ public class DrawingSelectionTests
     }
 
     [Fact]
+    public void A_move_begun_inside_the_plot_goes_on_when_the_pointer_leaves_it()
+    {
+        AnalysisSession session = DrawingFixture.Session();
+        Sloped(session);
+        DrawingFixture.DoubleClick(session, SlopedMiddle);
+
+        Assert.Equal(PressOutcome.Move, session.Drawings.PointerPressed(SlopedMiddle, 1));
+
+        // The plot's rows end at 410. Below them, with the button still
+        // down, the stroke follows: a hundred and ninety pixels down.
+        Assert.True(session.Drawings.PointerMoved(new Pt(150f, 440f)));
+        AssertPixel(100f, 490f, Placed(session, 0, 0));
+        AssertPixel(200f, 390f, Placed(session, 0, 1));
+
+        // The plot's columns end at 840. Past them, back on the row of the
+        // press: seven hundred and twenty pixels across, and none down.
+        Assert.True(session.Drawings.PointerMoved(new Pt(870f, 250f)));
+        session.Drawings.PointerReleased();
+        AssertPixel(820f, 300f, Placed(session, 0, 0));
+        AssertPixel(920f, 200f, Placed(session, 0, 1));
+    }
+
+    [Fact]
     public void With_two_selected_the_pressed_one_moves_by_its_point_and_the_other_whole()
     {
         foreach (bool pressTheLaterOne in new[] { false, true })

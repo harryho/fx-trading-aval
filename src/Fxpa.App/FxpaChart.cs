@@ -32,7 +32,6 @@ public sealed class FxpaChart : Control
     private ChartContextMenu? _menu;
     private bool _dragging;
     private Point _dragLast;
-    private bool _fitPending;
     private int _boundHeight;
 
     public FxpaChart()
@@ -87,7 +86,7 @@ public sealed class FxpaChart : Control
                 value.Drawings.MeasureText = HeadlessChartRenderer.MeasureDrawingText;
             }
 
-            _menu = value is null ? null : new ChartContextMenu(value.View);
+            _menu = value is null ? null : new ChartContextMenu(value.View, value.FitView);
             BuildContextMenu();
             InvalidateVisual();
         }
@@ -169,6 +168,9 @@ public sealed class FxpaChart : Control
             bool applyLimit = view.LimitedView
                               && !e.KeyModifiers.HasFlag(KeyModifiers.Control);
             view.Pan(ToPt(delta), applyLimit);
+
+            // The prices follow the bars a pan brings into view.
+            _host.Session?.FitPrices();
             _dragLast = position;
             InvalidateVisual();
         }
@@ -266,6 +268,14 @@ public sealed class FxpaChart : Control
                 break;
         }
 
+        // A step that moved or scaled the view across changed the bars in
+        // view, and the prices follow them. A vertical zoom alone is the
+        // trader's own and stays until the next such step.
+        if (decision.Action != WheelAction.ZoomVertical)
+        {
+            _host.Session?.FitPrices();
+        }
+
         InvalidateVisual();
     }
 
@@ -280,8 +290,8 @@ public sealed class FxpaChart : Control
             return;
         }
 
-        // The panes are a quarter of the host's height, so a host that
-        // changes size binds again.
+        // The panes' heights follow the host's, so a host that changes
+        // size binds again.
         if (_host.Session is not null && _boundHeight != height)
         {
             _boundHeight = height;
@@ -295,17 +305,17 @@ public sealed class FxpaChart : Control
             return;
         }
 
-        SKBitmap bitmap = Paint(binding, view, width, height);
+        SKBitmap bitmap = Paint(binding, view, width, height, out bool followed);
         try
         {
-            if (_fitPending)
+            // The view follows a new size, and an owed fit is applied,
+            // against the geometry the painter built: a frame painted
+            // before either is painted again.
+            bool fitted = _host.Session is not null && _host.Session.ApplyFit(binding);
+            if (followed || fitted)
             {
-                // The fit needs the geometry the painter built, so the
-                // frame that carries it is drawn after the fit.
-                _fitPending = false;
-                _host.Session?.ApplyFit(binding);
                 bitmap.Dispose();
-                bitmap = Paint(binding, view, width, height);
+                bitmap = Paint(binding, view, width, height, out _);
             }
 
             using var data = bitmap.Encode(SKEncodedImageFormat.Png, 100);
@@ -321,7 +331,7 @@ public sealed class FxpaChart : Control
         }
     }
 
-    private SKBitmap Paint(SessionBinding binding, ChartViewState view, int width, int height)
+    private SKBitmap Paint(SessionBinding binding, ChartViewState view, int width, int height, out bool followed)
     {
         var bitmap = new SKBitmap(width, height);
         using (var canvas = new SKCanvas(bitmap))
@@ -351,22 +361,13 @@ public sealed class FxpaChart : Control
 
             // The input rules act against the geometry the painter built:
             // the view state syncs from the surface after every pass.
-            view.PlotArea = surface.Panes[0].PlotArea;
-            view.DisplayLimit = surface.DrawingSpaceDisplayLimit;
+            followed = view.SyncGeometry(surface.Panes[0].PlotArea, surface.DrawingSpaceDisplayLimit);
         }
 
         return bitmap;
     }
 
-    private void OnHostChanged(ChartHostBinding host)
-    {
-        if (host.Binding is not null && host.Binding.Initial)
-        {
-            _fitPending = true;
-        }
-
-        InvalidateVisual();
-    }
+    private void OnHostChanged(ChartHostBinding host) => InvalidateVisual();
 
     private int HostHeight() => (int)Math.Ceiling(Bounds.Height);
 
@@ -408,6 +409,14 @@ public sealed class FxpaChart : Control
                 menuItem.Click += (_, _) =>
                 {
                     menu.Activate(captured);
+
+                    // The menu's zooms change the bars in view as the
+                    // wheel's do, and the prices follow them.
+                    if (captured is ChartContextMenu.ZoomInItem or ChartContextMenu.ZoomOutItem)
+                    {
+                        _host.Session?.FitPrices();
+                    }
+
                     InvalidateVisual();
                 };
                 contextMenu.Items.Add(menuItem);

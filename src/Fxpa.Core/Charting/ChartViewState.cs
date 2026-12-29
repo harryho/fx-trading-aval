@@ -242,6 +242,60 @@ public sealed class ChartViewState
     }
 
     /// <summary>
+    /// Brings the display limit's right edge to the plot area's right edge
+    /// when the limit is drawn wider than the plot area, so the newest bars
+    /// are the ones in view. A limit the plot area holds whole stays where
+    /// it is.
+    /// </summary>
+    public void ScrollToEnd()
+    {
+        if (ViewZoom * DisplayLimit.Width > PlotArea.Width)
+        {
+            ViewPan = PlotArea.Width - ViewZoom * DisplayLimit.Right;
+        }
+    }
+
+    /// <summary>
+    /// Takes the geometry the painter built. When the plot area's size has
+    /// changed since the last pass the view scales with it, as the source
+    /// scales its view by the control's own change of size: the bars and
+    /// the prices in view stay the ones in view. The answer is whether the
+    /// view changed, so the host knows the frame it painted is stale.
+    /// </summary>
+    public bool SyncGeometry(PixelRect plotArea, RectF displayLimit)
+    {
+        PixelRect before = PlotArea;
+        PlotArea = plotArea;
+        DisplayLimit = displayLimit;
+
+        bool widthChanged = before.Width > 0f && plotArea.Width > 0f && plotArea.Width != before.Width;
+        if (widthChanged)
+        {
+            float rightEdge = (before.Width - ViewPan) / ViewZoom;
+            float ratio = plotArea.Width / before.Width;
+            ViewZoom *= ratio;
+            ViewPan *= ratio;
+
+            if (ZoomLimitEnabled && ViewZoom * Pitch < 1f)
+            {
+                // A narrower plot cannot hold the same bars at one pixel
+                // each: the newest of them keep the right edge and the
+                // oldest give way.
+                ViewZoom = 1f / Pitch;
+                ViewPan = plotArea.Width - ViewZoom * rightEdge;
+            }
+        }
+
+        bool heightChanged = before.Height > 0f && plotArea.Height > 0f && plotArea.Height != before.Height;
+        if (heightChanged)
+        {
+            ViewPanY *= plotArea.Height / before.Height;
+        }
+
+        return widthChanged || heightChanged;
+    }
+
+    /// <summary>
     /// Holds the horizontal scale at the floor of one pixel per bar. The
     /// fit re-derives the pan offset from the clamped scale by its
     /// placement, so the offset needs no compensation here.

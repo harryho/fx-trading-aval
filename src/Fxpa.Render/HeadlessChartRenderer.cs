@@ -190,7 +190,7 @@ public static class HeadlessChartRenderer
         foreach (XAxisTick tick in pane.XTicks)
         {
             canvas.DrawLine(tick.PixelX, pane.PlotArea.Bottom, tick.PixelX, tick.TickBottomY, labelPaint);
-            if (tick.Label.Length > 0)
+            if (pane.ShowXLabels && tick.Label.Length > 0)
             {
                 canvas.DrawText(tick.Label, tick.PixelX, tick.LabelY - ascent, SKTextAlign.Left, font, labelPaint);
             }

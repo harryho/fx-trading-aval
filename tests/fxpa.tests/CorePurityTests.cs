@@ -232,6 +232,8 @@ public class CorePurityTests
             nameof(Fxpa.Core.Charting.ChartViewState.Zoom),
             nameof(Fxpa.Core.Charting.ChartViewState.Pan),
             nameof(Fxpa.Core.Charting.ChartViewState.FitToScreen),
+            nameof(Fxpa.Core.Charting.ChartViewState.ScrollToEnd),
+            nameof(Fxpa.Core.Charting.ChartViewState.SyncGeometry),
             nameof(Fxpa.Core.Charting.ChartViewState.ToggleCrosshair),
             nameof(Fxpa.Core.Charting.ChartViewState.SetAppearanceScheme),
             nameof(Fxpa.Core.Charting.ChartViewState.DrawingPointAt),
@@ -268,6 +270,8 @@ public class CorePurityTests
         {
             nameof(Fxpa.Core.Session.AnalysisSession.Bind),
             nameof(Fxpa.Core.Session.AnalysisSession.ApplyFit),
+            nameof(Fxpa.Core.Session.AnalysisSession.FitView),
+            nameof(Fxpa.Core.Session.AnalysisSession.FitPrices),
             nameof(Fxpa.Core.Session.AnalysisSession.AddIndicator),
             nameof(Fxpa.Core.Session.AnalysisSession.RemoveIndicator),
             nameof(Fxpa.Core.Session.AnalysisSession.SetPeriod),

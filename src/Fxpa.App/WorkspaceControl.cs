@@ -72,6 +72,8 @@ public sealed class WorkspaceControl : ContentControl
         (DrawingKind.Text, "Text", "Text"),
     };
 
+    private const string ChooserPrompt = "Choose an indicator";
+
     // The side column's width leaves the chart its 320 pixels inside the
     // smallest window the workspace is measured in.
     private const double SideColumnWidth = 288;
@@ -126,7 +128,9 @@ public sealed class WorkspaceControl : ContentControl
         _periods.SelectionChanged += (_, _) => OnPeriodChosen();
 
         _picker.ItemsSource = IndicatorPicker.Names;
-        _picker.SelectedIndex = 0;
+        _picker.PlaceholderText = ChooserPrompt;
+        _picker.SelectionChanged += (_, _) => _editor.ChooseType(_picker.SelectedItem as string);
+        SyncChooser();
 
         _add.Click += (_, _) => AddSelected();
         _remove.Click += (_, _) => RemoveSelected();
@@ -251,6 +255,8 @@ public sealed class WorkspaceControl : ContentControl
 
     public Button AddButton => _add;
 
+    public ComboBox IndicatorChooser => _picker;
+
     public ComboBox PeriodChooser => _periods;
 
     public ToggleButton ToolButton(DrawingKind kind) => _tools[kind];
@@ -373,14 +379,9 @@ public sealed class WorkspaceControl : ContentControl
 
     private void AddSelected()
     {
-        if (_picker.SelectedItem is not string name)
-        {
-            return;
-        }
-
         try
         {
-            _editor.Add(IndicatorPicker.Create(name));
+            _editor.AddChosen();
         }
         catch (Exception)
         {
@@ -412,6 +413,20 @@ public sealed class WorkspaceControl : ContentControl
         }
     }
 
+    /// <summary>
+    /// The chooser shows the type the editing surface holds as chosen, and
+    /// Add is live only while an add would add something.
+    /// </summary>
+    private void SyncChooser()
+    {
+        if (!Equals(_picker.SelectedItem, _editor.ChosenType))
+        {
+            _picker.SelectedItem = _editor.ChosenType;
+        }
+
+        _add.IsEnabled = _editor.CanAdd;
+    }
+
     private void Refresh()
     {
         AnalysisSession? session = _editor.Session;
@@ -428,6 +443,7 @@ public sealed class WorkspaceControl : ContentControl
                         + " · drawings: " + snapshot.Drawings + " (" + snapshot.SelectedDrawings + " selected)";
 
         SyncTools();
+        SyncChooser();
 
         ApplyList(_editor.IndicatorNames);
 

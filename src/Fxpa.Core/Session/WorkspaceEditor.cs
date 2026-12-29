@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Fxpa.Core.Drawings;
 using Fxpa.Core.Indicators;
 
@@ -16,6 +17,7 @@ public sealed class WorkspaceEditor
     private readonly Handlers<Action<WorkspaceEditor>> _changed = new();
     private AnalysisSession? _session;
     private int _selected = -1;
+    private string? _chosenType;
 
     public WorkspaceEditor(SessionCatalogue catalogue)
     {
@@ -119,6 +121,19 @@ public sealed class WorkspaceEditor
 
     public DrawingKind? ArmedTool => _session?.Drawings.ArmedTool;
 
+    /// <summary>
+    /// The indicator type the trader has chosen to add, or none. Nothing is
+    /// chosen until the trader chooses, and an add spends the choice: the
+    /// source's pending indicator.
+    /// </summary>
+    public string? ChosenType => _chosenType;
+
+    /// <summary>
+    /// Whether an add would add anything: a session is bound and a type is
+    /// chosen. Add is live exactly then.
+    /// </summary>
+    public bool CanAdd => _session is not null && _chosenType is not null;
+
     /// <summary>Raised when the surface changes.</summary>
     public event Action<WorkspaceEditor>? Changed
     {
@@ -202,6 +217,43 @@ public sealed class WorkspaceEditor
 
         SessionIndicator added = _session.AddIndicator(indicator);
         _selected = _session.Indicators.Count - 1;
+        RaiseChanged();
+        return added;
+    }
+
+    /// <summary>
+    /// Chooses the indicator type the next add adds, or none. A name the
+    /// picker does not offer is no choice.
+    /// </summary>
+    public void ChooseType(string? name)
+    {
+        string? chosen = name is not null && IndicatorPicker.Names.Contains(name, StringComparer.Ordinal) ? name : null;
+        if (chosen == _chosenType)
+        {
+            return;
+        }
+
+        _chosenType = chosen;
+        RaiseChanged();
+    }
+
+    /// <summary>
+    /// Adds an indicator of the chosen type to the bound session and
+    /// selects it, as an add does, and spends the choice: the next add
+    /// waits for the trader to choose again. With nothing chosen it adds
+    /// nothing.
+    /// </summary>
+    public SessionIndicator? AddChosen()
+    {
+        string? name = _chosenType;
+        if (_session is null || name is null)
+        {
+            return null;
+        }
+
+        SessionIndicator added = _session.AddIndicator(IndicatorPicker.Create(name));
+        _selected = _session.Indicators.Count - 1;
+        _chosenType = null;
         RaiseChanged();
         return added;
     }

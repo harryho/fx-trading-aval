@@ -27,7 +27,7 @@ namespace fxpa.tests;
 /// The chart control and the tool row as adapters: pointer, key and text
 /// events delivered to the shown window reach the session's drawing
 /// rules, and with no tool armed and no drawing under the pointer the
-/// chart behaves as it did before it could be drawn on.
+/// drawings take no part in what the chart does with the pointer.
 /// </summary>
 public class DrawingAdapterTests
 {
@@ -247,14 +247,16 @@ public class DrawingAdapterTests
     {
         OnThePlatform(stage =>
         {
-            stage.Workspace.AddButton.Focus();
+            // The focus is parked on a control that takes it whatever the
+            // workspace holds: the period chooser.
+            Assert.True(stage.Workspace.PeriodChooser.Focus());
             Dispatcher.UIThread.RunJobs();
             stage.Window.MouseMove(stage.InPlot(0.5, 0.5));
             Dispatcher.UIThread.RunJobs();
             Assert.False(stage.Chart.IsFocused);
 
             stage.Arm(DrawingKind.Segment);
-            stage.Workspace.AddButton.Focus();
+            Assert.True(stage.Workspace.PeriodChooser.Focus());
             Dispatcher.UIThread.RunJobs();
             Assert.False(stage.Chart.IsFocused);
 

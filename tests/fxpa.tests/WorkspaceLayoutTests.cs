@@ -107,9 +107,17 @@ public class WorkspaceLayoutTests
             Window window = Shown(out WorkspaceControl control);
             Assert.True(control.AddButton.Bounds.Height >= 20, "the button has no face to click");
 
+            ComboBox chooser = control.IndicatorChooser;
+            Click(window, Centre(chooser, window));
+            Control? row = chooser.ContainerFromIndex(IndicatorPicker.Names.ToList().IndexOf("Adx"));
+            Assert.NotNull(row);
+            Click(window, Centre(row!, window));
+            Assert.True(control.AddButton.IsEnabled, "the button is not live with an indicator picked");
+
             Click(window, Centre(control.AddButton, window));
 
             Assert.Equal(3, control.Editor.IndicatorNames.Count);
+            Assert.Equal(IndicatorPicker.DisplayNameFor("Adx"), control.Editor.IndicatorNames[2]);
         });
     }
 

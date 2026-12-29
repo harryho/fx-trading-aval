@@ -35,6 +35,10 @@ internal static class SmokeInput
         DrawingKind.FibonacciRetracement,
     };
 
+    // The type the gate chooses: a row the open list shows without a
+    // scroll, and one that computes over the bundled history.
+    private const string ChosenType = "Adx";
+
     public static int Run(Window window, WorkspaceControl workspace, AnalysisSession session)
     {
         FxpaChart chart = workspace.Chart;
@@ -183,8 +187,34 @@ internal static class SmokeInput
         }
 
         int indicators = workspace.Editor.IndicatorNames.Count;
+        bool waits = !workspace.AddButton.IsEnabled;
+        Click(window, Centre(workspace.AddButton, window));
+        waits = waits && workspace.Editor.IndicatorNames.Count == indicators;
+
+        ComboBox chooser = workspace.IndicatorChooser;
+        Click(window, Centre(chooser, window));
+        if (chooser.ContainerFromIndex(IndicatorPicker.Names.ToList().IndexOf(ChosenType)) is { } row)
+        {
+            Click(window, Centre(row, window));
+        }
+
+        if (workspace.Editor.ChosenType != ChosenType)
+        {
+            Console.WriteLine("avalonia-smoke chooser=NOT-CHOSEN-BY-A-CLICK-ON-ITS-ROW");
+            return 25;
+        }
+
         Click(window, Centre(workspace.AddButton, window));
         bool added = workspace.Editor.IndicatorNames.Count == indicators + 1;
+        bool spent = workspace.Editor.ChosenType is null && !workspace.AddButton.IsEnabled;
+        Console.WriteLine(
+            $"avalonia-smoke chooser add-waits-for-a-choice={waits} chosen={ChosenType} spent-by-the-add={spent}");
+        if (!waits || !spent)
+        {
+            Console.WriteLine("avalonia-smoke chooser=ADD-DOES-NOT-FOLLOW-THE-CHOICE");
+            return 26;
+        }
+
         Click(window, Centre(workspace.PeriodChooser, window));
         bool opened = workspace.PeriodChooser.IsDropDownOpen;
         workspace.PeriodChooser.IsDropDownOpen = false;

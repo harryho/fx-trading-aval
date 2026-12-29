@@ -268,14 +268,7 @@ internal static class Program
 
         var workspace = new WorkspaceControl();
         AnalysisSession session = workspace.Open(Symbol.GBPUSD);
-        var window = new Window
-        {
-            Title = "FXPA — the analysis session workspace",
-            Width = 1024,
-            Height = 640,
-            Content = workspace,
-        };
-        lifetime.MainWindow = window;
+        lifetime.MainWindow = new TraderWindow(workspace);
 
         Console.WriteLine("fxpa interactive: close the window to exit");
         lifetime.Start(Array.Empty<string>());

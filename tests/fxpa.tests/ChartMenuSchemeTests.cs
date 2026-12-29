@@ -64,6 +64,23 @@ public class ChartMenuSchemeTests
     }
 
     [Fact]
+    public void The_fit_screen_item_runs_the_fit_a_host_hands_in()
+    {
+        ChartViewState state = State();
+        state.Zoom(new Pt(400f, 0f), 3f);
+        float zoom = state.ViewZoom;
+
+        // A host with a session has more to fit than the view state can
+        // see, so its menu runs the host's fit and not the view's own.
+        int fits = 0;
+        var menu = new ChartContextMenu(state, () => fits++);
+        menu.Activate(ChartContextMenu.FitScreenItem);
+
+        Assert.Equal(1, fits);
+        Assert.Equal(zoom, state.ViewZoom, 5);
+    }
+
+    [Fact]
     public void Every_scheme_fixes_the_same_shared_numeric_block()
     {
         foreach (string name in Enum.GetNames<AppearanceScheme>())

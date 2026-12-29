@@ -71,9 +71,8 @@ public sealed partial class AnalysisSession
         _sourceBars.AddRange(bars);
         _bars = IntervalBucketer.Bucket(_sourceBars, Period);
 
-        // The load is the source's initial update: the next binding fits
-        // the drawing space.
-        _initialBind = true;
+        // The load is the source's initial update: the view is owed a fit.
+        _fitOwed = true;
         RaiseDataUpdated(DataUpdateKind.Initial);
     }
 
@@ -88,7 +87,9 @@ public sealed partial class AnalysisSession
         RecomputeIndicators();
         RaisePeriodChanged(interval);
 
-        // A later update does not re-fit.
+        // The re-bucketed bars are a new series under the view the old
+        // one was fitted to, so the view is owed a fit again.
+        _fitOwed = true;
         RaiseDataUpdated(DataUpdateKind.Later);
     }
 

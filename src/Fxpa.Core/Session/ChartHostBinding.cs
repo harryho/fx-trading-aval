@@ -70,8 +70,8 @@ public sealed class ChartHostBinding
 
     /// <summary>
     /// Reads the session's binding again for a host of a new height. The
-    /// panes are a quarter of the host's height, so a host that changes
-    /// size reads the binding again. The height is not the session's data
+    /// panes' heights follow the host's, so a host that changes size
+    /// reads the binding again. The height is not the session's data
     /// and does not change it, so nothing is announced.
     /// </summary>
     public void Resize(int hostHeight)

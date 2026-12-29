@@ -12,9 +12,9 @@ namespace fxpa.tests;
 /// <summary>
 /// The session's pane set: an indicator without a chosen pane gets one of
 /// its own, the pane shares the main pane's horizontal axis only, it is a
-/// quarter of the host's height, its right-drag is a horizontal zoom, an
-/// emptied pane goes away, and the panes keep the order and the identity
-/// the source gives them.
+/// quarter of the host's height while the panes together fit in half of
+/// it, its right-drag is a horizontal zoom, an emptied pane goes away, and
+/// the panes keep the order and the identity the source gives them.
 /// </summary>
 public class SessionPaneTests
 {
@@ -98,6 +98,78 @@ public class SessionPaneTests
         Assert.Single(layouts);
         Assert.Equal(160, layouts[0].Height);
         Assert.Equal(4, session.Panes[0].HeightDivisor);
+    }
+
+    [Fact]
+    public void The_indicator_panes_share_half_the_host_and_the_price_plot_keeps_the_rest()
+    {
+        // The chart's own height in the smallest window the workspace is
+        // held to, and in the window the trader's is restored to.
+        var paneHeights = new Dictionary<int, int[]>
+        {
+            [379] = new[] { 0, 94, 94, 63, 47, 37, 31, 27, 23, 21, 18, 17, 15 },
+            [539] = new[] { 0, 134, 134, 89, 67, 53, 44, 38, 33, 29, 26, 24, 22 },
+        };
+
+        foreach ((int host, int[] expected) in paneHeights)
+        {
+            for (int count = 0; count < expected.Length; count++)
+            {
+                AnalysisSession session = Session();
+                for (int i = 0; i < count; i++)
+                {
+                    session.AddIndicator(EnhancedIndicators.Create("EMA"));
+                }
+
+                SessionBinding binding = session.Bind(host);
+                Assert.Equal(count, binding.Panes.Count);
+
+                // One pane or two take the source's quarter each; from
+                // the third on they split half the host between them.
+                int together = 0;
+                foreach (PaneLayout layout in binding.Panes)
+                {
+                    Assert.Equal(expected[count], layout.Height);
+                    together += layout.Height;
+                }
+
+                Assert.True(together <= host / 2, $"{count} panes take {together} of a host of {host}");
+
+                ChartSurface surface = new ChartSurfaceBuilder(new ChartModel(new ChartPaneModel("main", isMain: true)))
+                    .Build(new ChartSurfaceRequest
+                    {
+                        Bars = binding.Bars,
+                        FirstBar = 0,
+                        BarCount = binding.Bars.Count,
+                        PixelWidth = 720,
+                        PixelHeight = host,
+                        MeasuredSampleWidth = 40,
+                        Overlays = binding.Overlays,
+                        Panes = binding.Panes,
+                    });
+
+                // The price pane keeps the other half; its plot is that
+                // less the 25 rows its top margin and its time axis take.
+                float plot = surface.Panes[0].PlotArea.Height;
+                Assert.True(
+                    plot >= host - host / 2 - 25,
+                    $"with {count} indicators in a host of {host} the price plot is {plot} rows tall");
+            }
+        }
+
+        // Where the share comes to less than a row for each pane, each
+        // still has one: the surface builder refuses a pane with no
+        // height.
+        AnalysisSession crowded = Session();
+        for (int i = 0; i < 12; i++)
+        {
+            crowded.AddIndicator(EnhancedIndicators.Create("EMA"));
+        }
+
+        foreach (PaneLayout layout in crowded.PaneLayouts(8))
+        {
+            Assert.Equal(1, layout.Height);
+        }
     }
 
     [Fact]

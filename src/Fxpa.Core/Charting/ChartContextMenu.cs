@@ -6,6 +6,8 @@ namespace Fxpa.Core.Charting;
 /// <summary>
 /// The chart's context menu: the five live items, each bound to the rule
 /// its name names. The source's own disabled menu items are not carried.
+/// A host with more to fit than the view state - a session, with its
+/// bars - hands in the fit its "Fit screen" runs.
 /// </summary>
 public sealed class ChartContextMenu
 {
@@ -16,10 +18,12 @@ public sealed class ChartContextMenu
     public const string CrossHairItem = "Cross Hair";
 
     private readonly ChartViewState _state;
+    private readonly Action? _fit;
 
-    public ChartContextMenu(ChartViewState state)
+    public ChartContextMenu(ChartViewState state, Action? fit = null)
     {
         _state = state;
+        _fit = fit;
     }
 
     /// <summary>
@@ -50,7 +54,15 @@ public sealed class ChartContextMenu
                 _state.Zoom(WindowCorner(), 0.5f);
                 break;
             case FitScreenItem:
-                _state.FitToScreen(true, true);
+                if (_fit is null)
+                {
+                    _state.FitToScreen(true, true);
+                }
+                else
+                {
+                    _fit();
+                }
+
                 break;
             case CrossHairItem:
                 _state.ToggleCrosshair();

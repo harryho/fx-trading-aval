@@ -120,6 +120,116 @@ public class SessionBindingTests
     }
 
     [Fact]
+    public void The_fit_stays_owed_through_a_second_binding_until_a_host_applies_it()
+    {
+        AnalysisSession session = Session();
+
+        var host = new ChartHostBinding();
+        host.Bind(session, 640);
+
+        // A host that learns its height binds again before it has painted
+        // once, and the fit it owes the trader must outlive that.
+        host.Resize(480);
+        Assert.True(host.Binding!.Initial);
+
+        session.View.PlotArea = new PixelRect(43f, 5f, 981f, 315f);
+        session.View.DisplayLimit = new RectF(0f, 1.1f, 960f, 0.12f);
+        session.ApplyFit(host.Binding);
+
+        Assert.Equal(981f / 960f, session.View.ViewZoom, 5);
+
+        // Once applied the fit is owed no longer.
+        host.Resize(640);
+        Assert.False(host.Binding!.Initial);
+
+        // A fresh load is the source's initial update over again.
+        session.LoadBars(MinuteBars(60));
+        Assert.True(host.Binding!.Initial);
+    }
+
+    [Fact]
+    public void A_period_change_owes_the_view_a_fit_again()
+    {
+        AnalysisSession session = Session();
+
+        var host = new ChartHostBinding();
+        host.Bind(session, 640);
+
+        session.View.PlotArea = new PixelRect(43f, 5f, 981f, 315f);
+        session.View.DisplayLimit = new RectF(0f, 1.1f, 960f, 0.12f);
+        session.ApplyFit(host.Binding!);
+        host.Resize(640);
+        SessionBinding minutes = host.Binding!;
+        Assert.False(minutes.Initial);
+
+        // A hundred and twenty minute bars are twenty-four of five minutes:
+        // a series a fifth as wide, under the view the minutes were fitted
+        // to.
+        session.SetPeriod(Interval.MIN5);
+        Assert.Equal(24, session.Bars.Count);
+        Assert.True(host.Binding!.Initial);
+
+        // The fit is the new series' own: a binding made before the period
+        // changed cannot spend it.
+        session.View.DisplayLimit = new RectF(0f, 1.1f, 192f, 0.12f);
+        session.ApplyFit(minutes);
+        Assert.Equal(981f / 960f, session.View.ViewZoom, 5);
+
+        session.ApplyFit(host.Binding);
+
+        // The new series fills the plot from edge to edge.
+        Assert.Equal(43f, session.View.PixelAt(new Pt(0f, 1.1f)).X, 2);
+        Assert.Equal(1024f, session.View.PixelAt(new Pt(192f, 1.1f)).X, 2);
+    }
+
+    [Fact]
+    public void The_fitted_view_ends_at_the_newest_bar_when_the_bars_outnumber_the_plots_pixels()
+    {
+        AppConst.InitAppSettings();
+        var session = new AnalysisSession(Symbol.GBPUSD);
+        session.LoadBars(MinuteBars(1000));
+
+        var host = new ChartHostBinding();
+        host.Bind(session, 640);
+
+        // A thousand bars of eight drawing units each, for a plot 677
+        // pixels wide: the scale stops at one pixel per bar and the plot
+        // holds 677 of them.
+        session.View.PlotArea = new PixelRect(43f, 5f, 677f, 514f);
+        session.View.DisplayLimit = new RectF(0f, 1.1f, 8000f, 1.0f);
+        session.ApplyFit(host.Binding!);
+
+        Assert.Equal(0.125f, session.View.ViewZoom, 5);
+
+        // They are the newest 677: the series ends at the plot's right
+        // edge, and the bar 677 from the end starts at its left edge.
+        Assert.Equal(720f, session.View.PixelAt(new Pt(8000f, 1.1f)).X, 2);
+        Assert.Equal(43f, session.View.PixelAt(new Pt((1000 - 677) * 8f, 1.1f)).X, 2);
+    }
+
+    [Fact]
+    public void The_fit_answers_whether_it_fitted()
+    {
+        AnalysisSession session = Session();
+
+        var host = new ChartHostBinding();
+        host.Bind(session, 640);
+
+        session.View.PlotArea = new PixelRect(43f, 5f, 981f, 315f);
+        session.View.DisplayLimit = new RectF(0f, 1.1f, 960f, 0.12f);
+
+        // The host paints again on a yes - the frame it had was painted
+        // before the fit - and the same binding cannot spend the fit twice.
+        Assert.True(session.ApplyFit(host.Binding!));
+
+        session.View.Zoom(new Pt(300f, 0f), 2f);
+        float zoom = session.View.ViewZoom;
+
+        Assert.False(session.ApplyFit(host.Binding!));
+        Assert.Equal(zoom, session.View.ViewZoom);
+    }
+
+    [Fact]
     public void The_re_bind_leaves_no_trace_and_unhooks()
     {
         AnalysisSession first = Session();
