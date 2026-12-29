@@ -132,9 +132,11 @@ public sealed partial class AnalysisSession
         float right = Math.Min(window.Right, limit.Right);
 
         // The source counts a stretch's bars from the bar at its left edge
-        // up to, and not including, the bar at its right edge.
+        // up to, and not including, the bar at its right edge. A view that
+        // ends at the newest bar counts through it: the window's right
+        // edge can round one bar short of the limit's.
         int first = (int)(left / View.Pitch);
-        int end = (int)(right / View.Pitch);
+        int end = View.EndsAtTheLimit ? _bars.Count : (int)(right / View.Pitch);
         if (!ChartScale.TryPriceRange(_bars, first, end, out float low, out float high))
         {
             return;
