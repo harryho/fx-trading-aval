@@ -130,21 +130,9 @@ public class WorkspaceViewTests
         }
 
         /// <summary>
-        /// Chooses an indicator type as the trader does: a click on the
-        /// drop-down that offers the picker's names, then a click on the
-        /// type's row in the list it opens.
+        /// Adds an indicator as the trader does: through the picker.
         /// </summary>
-        public void ChooseIndicator(string type)
-        {
-            ComboBox chooser = Workspace.GetVisualDescendants().OfType<ComboBox>()
-                .Single(box => ReferenceEquals(box.ItemsSource, IndicatorPicker.Names));
-            Click(Centre(chooser));
-            Assert.True(chooser.IsDropDownOpen, "the indicator chooser did not open");
-
-            Control? row = chooser.ContainerFromIndex(new List<string>(IndicatorPicker.Names).IndexOf(type));
-            Assert.NotNull(row);
-            Click(Centre(row!));
-        }
+        public void AddIndicator(string type) => IndicatorPickerDriver.Add(Window, Workspace, type);
 
         public void Drag(Point from, Point to)
         {
@@ -465,7 +453,9 @@ public class WorkspaceViewTests
     [Fact]
     public void At_every_period_in_every_window_the_view_is_fitted_and_its_labels_and_grid_stand_clear()
     {
-        foreach ((int width, int height) in new[] { (640, 480), (1024, 640), (1920, 1040) })
+        // The smallest window the trader's can be made, the restored one
+        // and a maximised one.
+        foreach ((int width, int height) in new[] { (800, 600), (1024, 640), (1920, 1040) })
         {
             OnThePlatform(width, height, stage =>
             {
@@ -656,15 +646,14 @@ public class WorkspaceViewTests
     [Fact]
     public void The_price_plot_keeps_half_the_chart_at_any_indicator_count_and_still_takes_a_drawing()
     {
-        OnThePlatform(640, 480, stage =>
+        OnThePlatform(800, 600, stage =>
         {
             stage.Shown().Dispose();
             int chart = (int)Math.Ceiling(stage.Chart.Bounds.Height);
 
             for (int count = 1; count <= 12; count++)
             {
-                stage.ChooseIndicator("Adx");
-                stage.Click(stage.Centre(stage.Workspace.AddButton));
+                stage.AddIndicator("Adx");
                 stage.Shown().Dispose();
                 Assert.Equal(count, stage.Chart.Binding!.Panes.Count);
 
@@ -890,13 +879,13 @@ public class WorkspaceViewTests
             stage.Shown().Dispose();
             ChartViewState view = stage.View;
             int BarsInView() => (int)Math.Round(view.DrawingSpaceWindow().Width / view.Pitch);
-            Assert.Equal(1573f, view.PlotArea.Width);
-            Assert.Equal(1573, BarsInView());
+            Assert.Equal(1622f, view.PlotArea.Width);
+            Assert.Equal(1622, BarsInView());
 
             // Restored, and then smaller still. At one pixel a bar the plot
             // keeps the newest of its bars each time, and the prices are
             // theirs in the very frame the new size shows.
-            foreach ((int width, int height, int bars) in new[] { (1024, 640, 677), (800, 600, 453) })
+            foreach ((int width, int height, int bars) in new[] { (1024, 640, 726), (800, 600, 502) })
             {
                 string where = $"made {width} by {height}";
                 stage.Window.Width = width;
@@ -916,7 +905,7 @@ public class WorkspaceViewTests
                     $"{where}: the frame shown was painted before the prices followed");
             }
 
-            // Large again, the plot shows those 453 bars spread wider,
+            // Large again, the plot shows those 502 bars spread wider,
             // under the prices they had.
             RectF small = view.DrawingSpaceWindow();
             stage.Window.Width = 1920;
@@ -924,8 +913,8 @@ public class WorkspaceViewTests
             stage.Shown().Dispose();
             RectF large = view.DrawingSpaceWindow();
 
-            Assert.Equal(1573f, view.PlotArea.Width);
-            Assert.Equal(453, BarsInView());
+            Assert.Equal(1622f, view.PlotArea.Width);
+            Assert.Equal(502, BarsInView());
             stage.AssertEndsAtTheNewestBar("made 1920 by 1040 again");
             stage.AssertPricesAreTheBarsInView("made 1920 by 1040 again");
             Assert.Equal(small.Y, large.Y, 4);

@@ -109,7 +109,8 @@ public class DataPathAdapterTests
 
             workspace.Open(Symbol.USDJPY);
 
-            Assert.Contains("failed data load", workspace.StatusText);
+            Assert.StartsWith("Failed data load: ", workspace.FailureText);
+            Assert.Contains("last failure: failed data load", workspace.DiagnosticsText);
         });
     }
 

@@ -1,0 +1,425 @@
+using System;
+using System.Collections.Generic;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Fxpa.Core;
+using Fxpa.Core.Charting;
+using Fxpa.Core.Drawings;
+using Fxpa.Core.Session;
+
+namespace Fxpa.App;
+
+/// <summary>
+/// The workspace's commands: the menu bar, the tool row, the status bar
+/// and the keys, each of which calls what the chart's own menu or the
+/// editing surface already does.
+/// </summary>
+public sealed partial class WorkspaceControl
+{
+    // The six tools, in the source's order. The source's buttons are
+    // images: the segment's tooltip and the last two's are its own
+    // wording, and it gives the three lines between them none, so those
+    // three name their tool in the rewrite's words.
+    private static readonly (DrawingKind Kind, string Icon, string Name, string Use)[] Tools =
+    {
+        (DrawingKind.Segment, ToolIcons.Segment, "Draw Line Segment", "click the start point, then the end point."),
+        (DrawingKind.Line, ToolIcons.Line, "Draw Line", "click two points the line runs through."),
+        (DrawingKind.HorizontalLine, ToolIcons.HorizontalLine, "Draw Horizontal Line", "click the price level."),
+        (DrawingKind.VerticalLine, ToolIcons.VerticalLine, "Draw Vertical Line", "click the bar."),
+        (DrawingKind.FibonacciRetracement, ToolIcons.Fibonacci, "Fibonacci Retracement", "click where the move starts, then where it ends."),
+        (DrawingKind.Text, ToolIcons.Text, "Text", "click where the note goes, type it, then press Enter."),
+    };
+
+    private const string CursorTip =
+        "Cursor (Esc): click a drawing to select it (Control+click selects more), drag it to move it, "
+        + "Delete removes it. Drag the chart to pan.";
+
+    private const string HowToCancelTip =
+        "\nEsc, a right click on the chart or a second click on this button cancels and returns to the Cursor. "
+        + "Hold Shift on the click that places it to keep the tool for another.";
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+
+        // The shortcuts answer wherever in the window the keys happen to
+        // be, and with nothing focused at all.
+        _keys = TopLevel.GetTopLevel(this);
+        _keys?.AddHandler(KeyDownEvent, OnKeyDownAnywhere, RoutingStrategies.Bubble);
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _keys?.RemoveHandler(KeyDownEvent, OnKeyDownAnywhere);
+        _keys = null;
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private Control BuildMenu()
+    {
+        var exit = new MenuItem { Header = "E_xit" };
+        exit.Click += (_, _) => (TopLevel.GetTopLevel(this) as Window)?.Close();
+        var file = new MenuItem { Header = "_File" };
+        file.Items.Add(exit);
+
+        // The no-op member is left to the chart's own menu, where the
+        // source has it: here it would be an item that does nothing.
+        var scheme = new MenuItem { Header = "_" + ChartContextMenu.SchemeItem };
+        foreach (string name in Enum.GetNames<AppearanceScheme>())
+        {
+            if (name == nameof(AppearanceScheme.Custom))
+            {
+                continue;
+            }
+
+            var item = new MenuItem { Header = ReadoutText.Words(name), ToggleType = MenuItemToggleType.CheckBox };
+            item.Click += (_, _) => _chart.RunScheme(name);
+            _schemeItems.Add(name, item);
+            scheme.Items.Add(item);
+        }
+
+        _crosshairItem.Click += (_, _) => _chart.RunMenu(ChartContextMenu.CrossHairItem);
+        var diagnostics = new MenuItem { Header = "_Diagnostics…" };
+        diagnostics.Click += (_, _) => ShowDiagnostics();
+        var view = new MenuItem { Header = "_View" };
+        view.Items.Add(scheme);
+        view.Items.Add(_crosshairItem);
+        view.Items.Add(new Separator());
+        view.Items.Add(diagnostics);
+
+        var period = new MenuItem { Header = "_Period" };
+        foreach (Interval interval in WorkspaceEditor.Periods)
+        {
+            var item = new MenuItem { Header = Intervals.Label(interval), ToggleType = MenuItemToggleType.CheckBox };
+            item.Click += (_, _) => _editor.ChoosePeriod(interval);
+            _periodItems.Add(interval, item);
+            period.Items.Add(item);
+        }
+
+        _indicatorsItem.Click += (_, _) => ShowIndicatorPicker();
+        var chart = new MenuItem { Header = "_Chart" };
+        chart.Items.Add(ChartItem("Zoom _In", ChartContextMenu.ZoomInItem, new KeyGesture(Key.OemPlus, KeyModifiers.Control)));
+        chart.Items.Add(ChartItem("Zoom _Out", ChartContextMenu.ZoomOutItem, new KeyGesture(Key.OemMinus, KeyModifiers.Control)));
+        chart.Items.Add(ChartItem("_Fit screen", ChartContextMenu.FitScreenItem, new KeyGesture(Key.D0, KeyModifiers.Control)));
+        chart.Items.Add(new Separator());
+        chart.Items.Add(period);
+        chart.Items.Add(_indicatorsItem);
+
+        _cursorItem.InputGesture = new KeyGesture(Key.Escape);
+        _cursorItem.Click += (_, _) => ChooseCursor();
+        var tools = new MenuItem { Header = "_Tools" };
+        tools.Items.Add(_cursorItem);
+        for (int i = 0; i < Tools.Length; i++)
+        {
+            DrawingKind kind = Tools[i].Kind;
+            var item = new MenuItem
+            {
+                Header = DrawingKinds.Name(kind),
+                ToggleType = MenuItemToggleType.CheckBox,
+                InputGesture = new KeyGesture(Key.D1 + i, KeyModifiers.Alt),
+            };
+            item.Click += (_, _) => ChooseTool(kind);
+            _toolItems.Add(kind, item);
+            tools.Items.Add(item);
+        }
+
+        _deleteItem.InputGesture = new KeyGesture(Key.Delete);
+        _deleteItem.Click += (_, _) => _editor.DeleteSelectedDrawings();
+        tools.Items.Add(new Separator());
+        tools.Items.Add(_deleteItem);
+
+        var about = new MenuItem { Header = "_About FXPA" };
+        about.Click += (_, _) => ShowAbout();
+        var help = new MenuItem { Header = "_Help" };
+        help.Items.Add(about);
+
+        _menu.Items.Add(file);
+        _menu.Items.Add(view);
+        _menu.Items.Add(chart);
+        _menu.Items.Add(tools);
+        _menu.Items.Add(help);
+        return new Border
+        {
+            Background = Chrome.Bar,
+            Child = _menu,
+        };
+    }
+
+    private MenuItem ChartItem(string header, string command, KeyGesture gesture)
+    {
+        var item = new MenuItem { Header = header, InputGesture = gesture };
+        item.Click += (_, _) => _chart.RunMenu(command);
+        return item;
+    }
+
+    /// <summary>
+    /// One tool row under the menu, the source's own place for its
+    /// tools: the two pickers, the cursor and the crosshair, the six
+    /// drawing tools, the zooms and the indicators. It wraps onto a
+    /// second line in a window too narrow for one.
+    /// </summary>
+    private Control BuildToolRow()
+    {
+        _sessions.ItemsSource = _editor.Symbols;
+        _sessions.Width = Chrome.Em(7.5);
+        _sessions.VerticalAlignment = VerticalAlignment.Center;
+        _sessions.SelectionChanged += (_, _) => OnSessionChosen();
+        ToolTip.SetTip(_sessions, "Symbol");
+
+        _periods.ItemsSource = WorkspaceEditor.Periods;
+        _periods.ItemTemplate = new FuncDataTemplate<Interval>(
+            (interval, _) => new TextBlock { Text = Intervals.Label(interval) });
+        _periods.Width = Chrome.Em(5);
+        _periods.Margin = new Thickness(Chrome.Em(0.3), 0, 0, 0);
+        _periods.VerticalAlignment = VerticalAlignment.Center;
+        _periods.SelectionChanged += (_, _) => OnPeriodChosen();
+        ToolTip.SetTip(_periods, "Period");
+
+        var row = new WrapPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(_sessions);
+        row.Children.Add(_periods);
+        row.Children.Add(Chrome.Separator());
+
+        // The cursor comes before the drawing tools and is the one
+        // pressed in whenever none of them is.
+        Dress(_cursor, ToolIcons.Cursor, CursorTip, solid: true);
+        _cursor.Click += (_, _) => ChooseCursor();
+        row.Children.Add(_cursor);
+
+        Dress(_crosshair, ToolIcons.Crosshair,
+            "Crosshair: lines that follow the pointer over the chart. A double-click on the chart switches it too.");
+        _crosshair.Click += (_, _) => _chart.RunMenu(ChartContextMenu.CrossHairItem);
+        row.Children.Add(_crosshair);
+        row.Children.Add(Chrome.Separator());
+
+        for (int i = 0; i < Tools.Length; i++)
+        {
+            (DrawingKind kind, string icon, string name, string use) = Tools[i];
+            var tool = new ToggleButton();
+            Dress(tool, icon, name + " (Alt+" + (i + 1) + "): " + use + HowToCancelTip);
+            tool.Click += (_, _) => ChooseTool(kind);
+            _tools.Add(kind, tool);
+            row.Children.Add(tool);
+        }
+
+        row.Children.Add(Chrome.Separator());
+        Dress(_zoomIn, ToolIcons.ZoomIn, "Zoom In (Ctrl++)");
+        _zoomIn.Click += (_, _) => _chart.RunMenu(ChartContextMenu.ZoomInItem);
+        Dress(_zoomOut, ToolIcons.ZoomOut, "Zoom Out (Ctrl+-)");
+        _zoomOut.Click += (_, _) => _chart.RunMenu(ChartContextMenu.ZoomOutItem);
+        Dress(_fit, ToolIcons.Fit, "Fit screen (Ctrl+0)");
+        _fit.Click += (_, _) => _chart.RunMenu(ChartContextMenu.FitScreenItem);
+        row.Children.Add(_zoomIn);
+        row.Children.Add(_zoomOut);
+        row.Children.Add(_fit);
+        row.Children.Add(Chrome.Separator());
+
+        var caption = new StackPanel { Orientation = Orientation.Horizontal };
+        caption.Children.Add(ToolIcons.For(_indicatorsButton, ToolIcons.Indicators));
+        caption.Children.Add(new TextBlock
+        {
+            Text = "Indicators…",
+            Margin = new Thickness(Chrome.Em(0.4), 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        _indicatorsButton.Content = caption;
+        _indicatorsButton.Height = Chrome.Em(2.1);
+        _indicatorsButton.Padding = new Thickness(Chrome.Em(0.6), 0);
+        _indicatorsButton.Background = Brushes.Transparent;
+        _indicatorsButton.BorderThickness = new Thickness(0);
+        _indicatorsButton.VerticalContentAlignment = VerticalAlignment.Center;
+        ToolTip.SetTip(_indicatorsButton, "Add an indicator: search every indicator by name.");
+        _indicatorsButton.Click += (_, _) => ShowIndicatorPicker();
+        row.Children.Add(_indicatorsButton);
+
+        return new Border
+        {
+            Background = Chrome.Bar,
+            BorderBrush = Chrome.Line,
+            BorderThickness = new Thickness(0, 1, 0, 1),
+            Padding = new Thickness(Chrome.Em(0.4), Chrome.Em(0.2)),
+            Child = row,
+        };
+    }
+
+    /// <summary>
+    /// Gives a tool row button its icon, its tip and its square face.
+    /// </summary>
+    private static void Dress(Button button, string icon, string tip, bool solid = false)
+    {
+        button.Classes.Add("tool");
+        button.Content = ToolIcons.For(button, icon, solid);
+        button.Width = Chrome.Em(2.1);
+        button.Height = Chrome.Em(2.1);
+        button.Padding = new Thickness(0);
+        button.Margin = new Thickness(1, 0);
+        button.Background = Brushes.Transparent;
+        button.BorderThickness = new Thickness(0);
+        button.HorizontalContentAlignment = HorizontalAlignment.Center;
+        button.VerticalContentAlignment = VerticalAlignment.Center;
+        ToolTip.SetTip(button, tip);
+    }
+
+    /// <summary>
+    /// The status bar: the last failure, only while the session has one;
+    /// the next step; and on the right the session in a line.
+    /// </summary>
+    private Control BuildStatusBar()
+    {
+        _failure.Foreground = Chrome.Warning;
+        _failure.FontWeight = FontWeight.SemiBold;
+        _failure.TextTrimming = TextTrimming.CharacterEllipsis;
+        _failure.Margin = new Thickness(0, 0, Chrome.Em(1), 0);
+        _failure.IsVisible = false;
+        _hint.TextTrimming = TextTrimming.CharacterEllipsis;
+        _summary.Foreground = Chrome.Muted;
+        _summary.Margin = new Thickness(Chrome.Em(1), 0, 0, 0);
+
+        var bar = _statusBar;
+        bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+        bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        Grid.SetColumn(_hint, 1);
+        Grid.SetColumn(_summary, 2);
+        bar.Children.Add(_failure);
+        bar.Children.Add(_hint);
+        bar.Children.Add(_summary);
+
+        return new Border
+        {
+            Background = Chrome.Bar,
+            BorderBrush = Chrome.Line,
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            Padding = new Thickness(Chrome.Em(0.6), Chrome.Em(0.15)),
+            Child = bar,
+        };
+    }
+
+    private void ChooseTool(DrawingKind kind)
+    {
+        _editor.ChooseTool(kind);
+
+        // Escape and Delete are the chart's keys.
+        _chart.Focus();
+
+        // The buttons show the session's armed tool, not the last click:
+        // a refused tool must not stay pressed in.
+        SyncTools();
+    }
+
+    private void ChooseCursor()
+    {
+        _editor.ChooseCursor();
+        _chart.Focus();
+        SyncTools();
+    }
+
+    /// <summary>
+    /// The keys that work anywhere in the window: Escape puts an armed
+    /// tool down, Alt with a digit takes up a drawing tool as a click on
+    /// its button does, and Control with plus, minus or zero zooms and
+    /// fits.
+    /// </summary>
+    private void OnKeyDownAnywhere(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            if (_editor.ArmedTool is not null)
+            {
+                _editor.ChooseCursor();
+                e.Handled = true;
+            }
+
+            return;
+        }
+
+        string? command = null;
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && !e.KeyModifiers.HasFlag(KeyModifiers.Alt))
+        {
+            command = e.Key switch
+            {
+                Key.OemPlus or Key.Add => ChartContextMenu.ZoomInItem,
+                Key.OemMinus or Key.Subtract => ChartContextMenu.ZoomOutItem,
+                Key.D0 or Key.NumPad0 => ChartContextMenu.FitScreenItem,
+                _ => null,
+            };
+        }
+
+        if (command is not null)
+        {
+            _chart.RunMenu(command);
+            e.Handled = true;
+            return;
+        }
+
+        int tool = e.Key - Key.D1;
+        if (e.KeyModifiers == KeyModifiers.Alt && tool >= 0 && tool < Tools.Length)
+        {
+            ChooseTool(Tools[tool].Kind);
+            e.Handled = true;
+        }
+    }
+
+    private void SyncTools()
+    {
+        DrawingKind? armed = _editor.ArmedTool;
+        Press(_cursor, armed is null);
+        _cursorItem.IsChecked = armed is null;
+        foreach (KeyValuePair<DrawingKind, ToggleButton> tool in _tools)
+        {
+            Press(tool.Value, tool.Key == armed);
+            _toolItems[tool.Key].IsChecked = tool.Key == armed;
+        }
+
+        // An armed tool's next step is said in the colour its button is
+        // pressed in.
+        _hint.Text = _editor.ToolHint;
+        _hint.FontWeight = armed is null ? FontWeight.Normal : FontWeight.SemiBold;
+        if (armed is null)
+        {
+            _hint.ClearValue(TextBlock.ForegroundProperty);
+        }
+        else
+        {
+            _hint.Foreground = Chrome.Accent;
+        }
+        _deleteItem.IsEnabled = _editor.Session is { Drawings.SelectedCount: > 0 };
+    }
+
+    private static void Press(ToggleButton button, bool pressed)
+    {
+        button.IsChecked = pressed;
+
+        // The icon is drawn in the button's text colour.
+        if (pressed)
+        {
+            button.Foreground = Brushes.White;
+        }
+        else
+        {
+            button.ClearValue(ForegroundProperty);
+        }
+    }
+
+    /// <summary>
+    /// The marks that show the view's state: the crosshair's button and
+    /// menu item, and the scheme in force.
+    /// </summary>
+    private void SyncView()
+    {
+        ChartViewState? view = _editor.Session?.View;
+        bool crosshair = view?.CrosshairVisible == true;
+        Press(_crosshair, crosshair);
+        _crosshairItem.IsChecked = crosshair;
+        foreach (KeyValuePair<string, MenuItem> scheme in _schemeItems)
+        {
+            scheme.Value.IsChecked = view is not null && scheme.Key == view.Scheme.ToString();
+        }
+    }
+}

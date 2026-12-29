@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Fxpa.Core.Charting;
 using Fxpa.Core.Data;
 using Fxpa.Core.Drawings;
@@ -25,7 +25,8 @@ namespace Fxpa.App;
 /// wheel, key and menu events onto the core's rules. Every pixel comes
 /// from the render layer's painter; this class does no chart arithmetic
 /// of its own. The one control it owns is the field a text is worded in,
-/// shown where the session says the text stands.
+/// shown where the session says the text stands. A session with no bars
+/// is not left blank: the chart says there is nothing to draw, and why.
 /// </summary>
 public sealed class FxpaChart : Control
 {
@@ -47,6 +48,7 @@ public sealed class FxpaChart : Control
     };
 
     private ChartContextMenu? _menu;
+    private ChartSurface? _surface;
     private Cursor? _crosshair;
     private Cursor? _hand;
     private bool _dragging;
@@ -86,7 +88,45 @@ public sealed class FxpaChart : Control
             // to a build.
             session.Drawings.DoubleClicked(ToPt(e.GetPosition(this)));
             InvalidateVisual();
+            ViewChanged?.Invoke(this);
         };
+    }
+
+    /// <summary>
+    /// Raised when the trader changes what a menu shows a mark for: the
+    /// crosshair or the scheme.
+    /// </summary>
+    public event Action<FxpaChart>? ViewChanged;
+
+    /// <summary>
+    /// Raised with a pane's key when the trader presses the pane's close
+    /// mark. The chart removes nothing itself.
+    /// </summary>
+    public event Action<string>? PaneCloseRequested;
+
+    /// <summary>
+    /// What the painter last drew: the panes, their titles and their
+    /// close marks.
+    /// </summary>
+    public ChartSurface? Surface => _surface;
+
+    /// <summary>
+    /// Runs one of the chart menu's items, as a click on it does; the
+    /// main menu, the tool row and the keys come through here.
+    /// </summary>
+    public void RunMenu(string item)
+    {
+        _menu?.Activate(item);
+        InvalidateVisual();
+        ViewChanged?.Invoke(this);
+    }
+
+    /// <summary>Changes the scheme, as a click on its menu item does.</summary>
+    public void RunScheme(string name)
+    {
+        _menu?.ActivateScheme(name);
+        InvalidateVisual();
+        ViewChanged?.Invoke(this);
     }
 
     /// <summary>
@@ -118,6 +158,7 @@ public sealed class FxpaChart : Control
             }
 
             _menu = value is null ? null : new ChartContextMenu(value.View, value.FitView, value.ZoomView);
+            _surface = null;
             BuildContextMenu();
             SyncDrawingState();
             InvalidateVisual();
@@ -175,6 +216,12 @@ public sealed class FxpaChart : Control
             return;
         }
 
+        if (PaneTitles.CloseAt(_surface, ToPt(e.GetPosition(this))) is { } pane)
+        {
+            PaneCloseRequested?.Invoke(pane);
+            return;
+        }
+
         // An armed tool or a drawing under the pointer takes the press;
         // otherwise it starts the pan.
         PressOutcome outcome = drawings is null
@@ -226,6 +273,12 @@ public sealed class FxpaChart : Control
 
         SyncPointer();
 
+        // The titles read the bar the pointer stands over.
+        if (!_dragging && _host.Session?.PointAt(ToPt(position)) == true)
+        {
+            InvalidateVisual();
+        }
+
         if (_dragging)
         {
             bool free = e.KeyModifiers.HasFlag(KeyModifiers.Control);
@@ -248,6 +301,8 @@ public sealed class FxpaChart : Control
         base.OnPointerExited(e);
         _pointerAt = null;
         _host.Session?.Drawings.PointerLeft();
+        _host.Session?.PointAt(null);
+        SyncPointer();
         InvalidateVisual();
     }
 
@@ -333,8 +388,15 @@ public sealed class FxpaChart : Control
 
         SessionBinding? binding = _host.Binding;
         AnalysisSession? session = _host.Session;
-        if (binding is null || session is null || binding.Bars.Count == 0)
+        if (binding is null || session is null)
         {
+            return;
+        }
+
+        if (binding.Bars.Count == 0)
+        {
+            _surface = null;
+            RenderEmpty(context, session, width, height);
             return;
         }
 
@@ -351,11 +413,13 @@ public sealed class FxpaChart : Control
                 bitmap = Paint(binding, session, width, height, out _);
             }
 
-            using var data = bitmap.Encode(SKEncodedImageFormat.Png, 100);
-            using var stream = new MemoryStream();
-            data.SaveTo(stream);
-            stream.Position = 0;
-            using var image = new Bitmap(stream);
+            using var image = new Bitmap(
+                PixelFormat.Bgra8888,
+                AlphaFormat.Premul,
+                bitmap.GetPixels(),
+                new PixelSize(width, height),
+                new Vector(96, 96),
+                bitmap.RowBytes);
             context.DrawImage(image, new Rect(0, 0, width, height));
         }
         finally
@@ -364,10 +428,36 @@ public sealed class FxpaChart : Control
         }
     }
 
-    private static SKBitmap Paint(SessionBinding binding, AnalysisSession session, int width, int height, out bool followed)
+    /// <summary>
+    /// A session with no bars: the scheme's background, and in the middle
+    /// of it what is missing and the failure the session recorded.
+    /// </summary>
+    private static void RenderEmpty(DrawingContext context, AnalysisSession session, int width, int height)
+    {
+        SchemePalette palette = session.View.Appearance.Palette;
+        context.FillRectangle(new SolidColorBrush(Color.Parse(palette.BackgroundFill)), new Rect(0, 0, width, height));
+
+        WorkspaceFailure? failure = session.Snapshot().LastFailure;
+        string message = "No bars to chart for " + session.Symbol
+                         + (failure is null ? string.Empty : "\n" + failure.Sentence);
+        var text = new FormattedText(
+            message,
+            System.Globalization.CultureInfo.InvariantCulture,
+            FlowDirection.LeftToRight,
+            Typeface.Default,
+            Chrome.FontSize,
+            new SolidColorBrush(Color.Parse(palette.TitleColour)))
+        {
+            MaxTextWidth = Math.Max(1, width - Chrome.Em(4)),
+            TextAlignment = TextAlignment.Center,
+        };
+        context.DrawText(text, new Point(Chrome.Em(2), Math.Max(0, (height - text.Height) / 2)));
+    }
+
+    private SKBitmap Paint(SessionBinding binding, AnalysisSession session, int width, int height, out bool followed)
     {
         ChartViewState view = session.View;
-        var bitmap = new SKBitmap(width, height);
+        var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
         using (var canvas = new SKCanvas(bitmap))
         {
             var options = new RenderOptions
@@ -389,9 +479,11 @@ public sealed class FxpaChart : Control
                 CrosshairVisible = view.CrosshairVisible,
                 CrosshairPosition = view.CrosshairPosition,
                 Drawings = session.Drawings.Placements(),
+                Titles = session.PaneTitles(),
             };
 
             ChartSurface surface = HeadlessChartRenderer.Render(canvas, binding.Bars, options);
+            _surface = surface;
 
             // The input rules act against the geometry the painter built:
             // the session's view syncs from the surface after every pass.
@@ -482,13 +574,14 @@ public sealed class FxpaChart : Control
         DrawingSet? drawings = _host.Session?.Drawings;
         DrawingPointer pointer = drawings is null || _pointerAt is null || _dragging
             ? DrawingPointer.Arrow
-            : drawings.PointerOver(ToPt(_pointerAt.Value));
+            : OverCloseMark() ? DrawingPointer.Hand : drawings.PointerOver(ToPt(_pointerAt.Value));
         if (pointer == Pointer)
         {
             return;
         }
 
         Pointer = pointer;
+        ToolTip.SetTip(this, pointer == DrawingPointer.Hand && OverCloseMark() ? "Remove this indicator" : null);
         Cursor = pointer switch
         {
             DrawingPointer.Crosshair => _crosshair ??= new Cursor(StandardCursorType.Cross),
@@ -496,6 +589,9 @@ public sealed class FxpaChart : Control
             _ => null,
         };
     }
+
+    private bool OverCloseMark()
+        => _pointerAt is { } at && PaneTitles.CloseAt(_surface, ToPt(at)) is not null;
 
     private int HostHeight() => (int)Math.Ceiling(Bounds.Height);
 
@@ -524,6 +620,7 @@ public sealed class FxpaChart : Control
                     {
                         menu.ActivateScheme(captured);
                         InvalidateVisual();
+                        ViewChanged?.Invoke(this);
                     };
                     schemeMenu.Items.Add(schemeItem);
                 }
@@ -538,6 +635,7 @@ public sealed class FxpaChart : Control
                 {
                     menu.Activate(captured);
                     InvalidateVisual();
+                    ViewChanged?.Invoke(this);
                 };
                 contextMenu.Items.Add(menuItem);
             }

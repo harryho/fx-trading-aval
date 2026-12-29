@@ -42,7 +42,12 @@ public class WorkspaceLayoutTests
         AnalysisSession session = control.Open(Symbol.GBPUSD);
         session.LoadBars(MinuteBars(120));
 
-        var window = new Window { Width = 640, Height = 480, Content = control };
+        var window = new Window
+        {
+            Width = TraderWindow.RestoredWidth,
+            Height = TraderWindow.RestoredHeight,
+            Content = control,
+        };
         window.Show();
 
         // The two indicators the gate adds, and the layout pass they ask for.
@@ -81,9 +86,10 @@ public class WorkspaceLayoutTests
             Window window = Shown(out WorkspaceControl control);
             FxpaChart chart = control.Chart;
 
-            // The size the chart had before the controls were themed.
-            Assert.True(chart.Bounds.Width >= 320, $"the chart is {chart.Bounds.Width} wide");
-            Assert.True(chart.Bounds.Height >= 366, $"the chart is {chart.Bounds.Height} high");
+            // What the menu bar, the tool row, the side column, the tabs
+            // and the status bar leave it of the gate's window.
+            Assert.True(chart.Bounds.Width >= 760, $"the chart is {chart.Bounds.Width} wide");
+            Assert.True(chart.Bounds.Height >= 460, $"the chart is {chart.Bounds.Height} high");
 
             Point? origin = chart.TranslatePoint(new Point(0, 0), window);
             Assert.NotNull(origin);
@@ -98,7 +104,7 @@ public class WorkspaceLayoutTests
     }
 
     [Fact]
-    public void A_click_at_the_centre_of_the_add_button_adds_the_picked_indicator()
+    public void A_click_at_the_centre_of_the_add_button_opens_the_picker_and_its_add_adds_the_picked_indicator()
     {
         HeadlessPlatform.Ensure();
 
@@ -106,15 +112,9 @@ public class WorkspaceLayoutTests
         {
             Window window = Shown(out WorkspaceControl control);
             Assert.True(control.AddButton.Bounds.Height >= 20, "the button has no face to click");
+            Centre(control.AddButton, window);
 
-            ComboBox chooser = control.IndicatorChooser;
-            Click(window, Centre(chooser, window));
-            Control? row = chooser.ContainerFromIndex(IndicatorPicker.Names.ToList().IndexOf("Adx"));
-            Assert.NotNull(row);
-            Click(window, Centre(row!, window));
-            Assert.True(control.AddButton.IsEnabled, "the button is not live with an indicator picked");
-
-            Click(window, Centre(control.AddButton, window));
+            IndicatorPickerDriver.Add(window, control, "Adx");
 
             Assert.Equal(3, control.Editor.IndicatorNames.Count);
             Assert.Equal(IndicatorPicker.DisplayNameFor("Adx"), control.Editor.IndicatorNames[2]);

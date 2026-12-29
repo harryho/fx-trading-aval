@@ -35,9 +35,11 @@ internal static class SmokeInput
         DrawingKind.FibonacciRetracement,
     };
 
-    // The type the gate chooses: a row the open list shows without a
-    // scroll, and one that computes over the bundled history.
+    // The type the gate chooses, and what it types to find it: a search
+    // that leaves its row among a few, and a type that computes over the
+    // bundled history.
     private const string ChosenType = "Adx";
+    private const string SearchedFor = "directional movement index";
 
     public static int Run(Window window, WorkspaceControl workspace, AnalysisSession session)
     {
@@ -210,41 +212,91 @@ internal static class SmokeInput
             return 27;
         }
 
+        // The indicator picker: the tool row's button opens it on no
+        // choice, typing narrows its rows, a click on a row chooses, and
+        // Add adds that indicator and closes it.
         int indicators = workspace.Editor.IndicatorNames.Count;
-        bool waits = !workspace.AddButton.IsEnabled;
-        Click(window, Centre(workspace.AddButton, window));
-        waits = waits && workspace.Editor.IndicatorNames.Count == indicators;
-
-        ComboBox chooser = workspace.IndicatorChooser;
-        Click(window, Centre(chooser, window));
-        if (chooser.ContainerFromIndex(IndicatorPicker.Names.ToList().IndexOf(ChosenType)) is { } row)
+        Click(window, Centre(workspace.IndicatorsButton, window));
+        IndicatorDialog? picker = workspace.IndicatorPickerDialog;
+        if (picker is null)
         {
-            Click(window, Centre(row, window));
-        }
-
-        if (workspace.Editor.ChosenType != ChosenType)
-        {
-            Console.WriteLine("avalonia-smoke chooser=NOT-CHOSEN-BY-A-CLICK-ON-ITS-ROW");
+            Console.WriteLine("avalonia-smoke picker=NOT-OPENED-BY-A-CLICK-ON-ITS-BUTTON");
             return 25;
         }
 
-        Click(window, Centre(workspace.AddButton, window));
-        bool added = workspace.Editor.IndicatorNames.Count == indicators + 1;
-        bool spent = workspace.Editor.ChosenType is null && !workspace.AddButton.IsEnabled;
-        Console.WriteLine(
-            $"avalonia-smoke chooser add-waits-for-a-choice={waits} chosen={ChosenType} spent-by-the-add={spent}");
-        if (!waits || !spent)
+        Dispatcher.UIThread.RunJobs();
+        bool waits = !picker.AddButton.IsEnabled && workspace.Editor.ChosenType is null;
+        int offered = picker.ShownNames.Count;
+        picker.KeyTextInput(SearchedFor);
+        Dispatcher.UIThread.RunJobs();
+        int narrowed = picker.ShownNames.Count;
+        if (picker.Rows.ContainerFromIndex(picker.ShownNames.ToList().IndexOf(ChosenType)) is { } row)
         {
-            Console.WriteLine("avalonia-smoke chooser=ADD-DOES-NOT-FOLLOW-THE-CHOICE");
+            Click(picker, Centre(row, picker));
+        }
+
+        if (workspace.Editor.ChosenType != ChosenType || !picker.AddButton.IsEnabled)
+        {
+            Console.WriteLine("avalonia-smoke picker=NOT-CHOSEN-BY-A-CLICK-ON-ITS-ROW");
+            return 25;
+        }
+
+        Click(picker, Centre(picker.AddButton, picker));
+        bool added = workspace.Editor.IndicatorNames.Count == indicators + 1;
+        bool spent = workspace.Editor.ChosenType is null && workspace.IndicatorPickerDialog is null;
+        Console.WriteLine(
+            $"avalonia-smoke picker add-waits-for-a-choice={waits} offered={offered} "
+            + $"narrowed-by-\"{SearchedFor}\"={narrowed} chosen={ChosenType} added={added} spent-by-the-add={spent}");
+        if (!waits || !spent || !added || narrowed >= offered)
+        {
+            Console.WriteLine("avalonia-smoke picker=ADD-DOES-NOT-FOLLOW-THE-CHOICE");
             return 26;
+        }
+
+        // The new pane's close mark removes its indicator.
+        Paint(window);
+        PaneSurface? newest = chart.Surface?.Panes.LastOrDefault(pane => pane.CloseBox is not null);
+        if (newest?.CloseBox is { } mark)
+        {
+            Click(window, new Point(
+                Math.Round(origin.Value.X + mark.X + mark.Width / 2),
+                Math.Round(origin.Value.Y + mark.Y + mark.Height / 2)));
+        }
+
+        bool closed = workspace.Editor.IndicatorNames.Count == indicators;
+        Console.WriteLine($"avalonia-smoke pane close-mark-removed-its-indicator={closed}");
+        if (!closed)
+        {
+            Console.WriteLine("avalonia-smoke pane=NOT-CLOSED-BY-A-CLICK-ON-ITS-MARK");
+            return 28;
+        }
+
+        // The menu bar: Chart, then Zoom In, doubles the zoom.
+        float zoom = session.View.ViewZoom;
+        MenuItem? chartMenu = Item(workspace.MenuBar, "_Chart");
+        if (chartMenu is not null)
+        {
+            Click(window, Centre(chartMenu, window));
+            if (Item(chartMenu, "Zoom _In") is { } zoomIn)
+            {
+                Click(window, Centre(zoomIn, window));
+            }
+        }
+
+        bool zoomed = session.View.ViewZoom == zoom * 2f;
+        Console.WriteLine($"avalonia-smoke menu chart-zoom-in zoom={zoom}->{session.View.ViewZoom}");
+        if (!zoomed)
+        {
+            Console.WriteLine("avalonia-smoke menu=ZOOM-IN-NOT-RUN-BY-A-CLICK-ON-ITS-ITEM");
+            return 29;
         }
 
         Click(window, Centre(workspace.PeriodChooser, window));
         bool opened = workspace.PeriodChooser.IsDropDownOpen;
         workspace.PeriodChooser.IsDropDownOpen = false;
         Dispatcher.UIThread.RunJobs();
-        Console.WriteLine($"avalonia-smoke controls add-button={added} period-drop-down={opened}");
-        if (!added || !opened)
+        Console.WriteLine($"avalonia-smoke controls period-drop-down={opened}");
+        if (!opened)
         {
             Console.WriteLine("avalonia-smoke controls=NOT-CLICKABLE-AT-THEIR-CENTRE");
             return 23;
@@ -265,6 +317,9 @@ internal static class SmokeInput
             + $"count={snapshot.Drawings} selected={snapshot.SelectedDrawings}");
         return snapshot.ArmedTool == armed && snapshot.Drawings == count && snapshot.SelectedDrawings == selected;
     }
+
+    private static MenuItem? Item(ItemsControl parent, string header)
+        => parent.Items.OfType<MenuItem>().FirstOrDefault(item => item.Header as string == header);
 
     private static void Click(Window window, Point at)
     {
@@ -287,7 +342,8 @@ internal static class SmokeInput
     private static void Paint(Window window)
     {
         Dispatcher.UIThread.RunJobs();
-        using var target = new RenderTargetBitmap(new PixelSize(640, 480), new Vector(96, 96));
+        using var target = new RenderTargetBitmap(
+            new PixelSize((int)window.ClientSize.Width, (int)window.ClientSize.Height), new Vector(96, 96));
         target.Render(window);
     }
 }

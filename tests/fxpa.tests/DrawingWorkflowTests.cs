@@ -208,9 +208,15 @@ public class DrawingWorkflowTests
             Assert.Null(stage.Pressed);
             Assert.Null(stage.Drawings.ArmedTool);
             Assert.Equal(CursorHint, stage.Hint);
+            // One row holds the cursor and the tools, the cursor first.
             var row = Assert.IsAssignableFrom<Panel>(stage.Workspace.CursorButton.Parent);
-            Assert.Same(stage.Workspace.CursorButton, row.Children[0]);
-            Assert.Same(row, stage.Workspace.ToolButton(DrawingKind.Segment).Parent);
+            int cursor = row.Children.IndexOf(stage.Workspace.CursorButton);
+            foreach (DrawingKind kind in DrawingKinds.All)
+            {
+                Assert.True(
+                    row.Children.IndexOf(stage.Workspace.ToolButton(kind)) > cursor,
+                    $"{kind} does not follow the cursor in its row");
+            }
 
             stage.ClickTool(DrawingKind.Segment);
 

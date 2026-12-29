@@ -19,6 +19,10 @@ namespace Fxpa.App;
 
 internal static class Program
 {
+    // What the workspace's own bands leave the chart of the gate's window.
+    private const int ChartFloorWidth = 760;
+    private const int ChartFloorHeight = 460;
+
     public static int Main(string[] args)
     {
         if (args.Contains("--interactive"))
@@ -53,10 +57,11 @@ internal static class Program
 
         var workspace = new WorkspaceControl();
         AnalysisSession session = workspace.Open(Symbol.GBPUSD);
+        // The gate's window is the size the trader's own is when restored.
         var window = new Window
         {
-            Width = 640,
-            Height = 480,
+            Width = TraderWindow.RestoredWidth,
+            Height = TraderWindow.RestoredHeight,
             Content = workspace,
         };
         window.Show();
@@ -144,15 +149,15 @@ internal static class Program
             return 5;
         }
 
-        // The chart keeps the size it had before the workspace's controls
-        // were themed, and all of it lies inside the window.
+        // The menu, the tool row, the tabs and the status bar leave the
+        // chart this much of the window, and all of it lies inside it.
         Point? placed = chart.TranslatePoint(new Point(0, 0), window);
         bool onWindow = placed is not null
                         && placed.Value.X >= 0 && placed.Value.Y >= 0
                         && placed.Value.X + chart.Bounds.Width <= window.ClientSize.Width
                         && placed.Value.Y + chart.Bounds.Height <= window.ClientSize.Height;
-        Console.WriteLine($"avalonia-smoke chart-floor=320x366 on-window={onWindow}");
-        if (chart.Bounds.Width < 320 || chart.Bounds.Height < 366 || !onWindow)
+        Console.WriteLine($"avalonia-smoke chart-floor={ChartFloorWidth}x{ChartFloorHeight} on-window={onWindow}");
+        if (chart.Bounds.Width < ChartFloorWidth || chart.Bounds.Height < ChartFloorHeight || !onWindow)
         {
             Console.WriteLine("avalonia-smoke chart=SHRUNK");
             return 15;
@@ -175,7 +180,8 @@ internal static class Program
             Console.WriteLine("avalonia-smoke windowed=not-exercised-on-this-host");
         }
 
-        using var target = new RenderTargetBitmap(new PixelSize(640, 480), new Vector(96, 96));
+        using var target = new RenderTargetBitmap(
+            new PixelSize((int)TraderWindow.RestoredWidth, (int)TraderWindow.RestoredHeight), new Vector(96, 96));
         target.Render(window);
 
         string pngPath = Path.Combine(Path.GetTempPath(), "fxpa-avalonia-smoke.png");
@@ -218,12 +224,13 @@ internal static class Program
         WorkspaceSnapshot failureSnapshot = new WorkspaceDiagnostics(missing).Publish();
         Console.WriteLine(
             $"avalonia-smoke failure bars={missing.Bars.Count} "
-            + $"status=\"{workspace.StatusText}\" "
+            + $"status-bar=\"{workspace.FailureText}\" "
             + $"diagnostics=\"{failureSnapshot.LastFailureText}\"");
         if (missing.Bars.Count != 0
             || failureSnapshot.LastFailure is null
             || failureSnapshot.LastFailure.Kind != "failed data load"
-            || string.IsNullOrEmpty(failureSnapshot.LastFailure.Detail))
+            || string.IsNullOrEmpty(failureSnapshot.LastFailure.Detail)
+            || !workspace.FailureText.Contains(failureSnapshot.LastFailure.Detail, StringComparison.Ordinal))
         {
             Console.WriteLine("avalonia-smoke failure=NOT-HONEST");
             return 13;
@@ -233,8 +240,10 @@ internal static class Program
         // bars and records no failure of its own.
         AnalysisSession reloaded = workspace.Open(Symbol.GBPUSD);
         WorkspaceSnapshot clean = new WorkspaceDiagnostics(reloaded).Publish();
-        Console.WriteLine($"avalonia-smoke reload bars={reloaded.Bars.Count} last-failure={clean.LastFailureText}");
-        if (reloaded.Bars.Count != 3300 || clean.LastFailure is not null)
+        Console.WriteLine(
+            $"avalonia-smoke reload bars={reloaded.Bars.Count} last-failure={clean.LastFailureText} "
+            + $"status-bar=\"{workspace.FailureText}\" summary=\"{workspace.SummaryText}\"");
+        if (reloaded.Bars.Count != 3300 || clean.LastFailure is not null || workspace.FailureText.Length != 0)
         {
             Console.WriteLine("avalonia-smoke failure=LEAKED-TO-ANOTHER-SESSION");
             return 14;

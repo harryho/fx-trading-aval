@@ -14,20 +14,38 @@ namespace Fxpa.App;
 /// the loss colour arrive decided from the core's projection, and this
 /// control only draws them. A cell lands under the header at its own
 /// index, which is the source's way and keeps the source's mismatch
-/// between header names and cell meanings.
+/// between header names and cell meanings. While it has no rows it says
+/// why, in a muted line, rather than show bare headers.
 /// </summary>
 public sealed class ReadingPanel : ContentControl
 {
-    private readonly StackPanel _root = new() { Margin = new Thickness(2) };
+    // The glyph's own column: the rows start with it, and the headers
+    // stand clear of it.
+    private static readonly double GlyphWidth = Chrome.Em(1.6);
+
+    private readonly StackPanel _root = new() { Margin = new Thickness(Chrome.Em(0.5), Chrome.Em(0.2)) };
     private readonly StackPanel _header = new() { Orientation = Orientation.Horizontal };
     private readonly StackPanel _rows = new();
+    private readonly TextBlock _emptyNote = new()
+    {
+        Foreground = Chrome.Muted,
+        Margin = new Thickness(GlyphWidth, Chrome.Em(0.2), 0, Chrome.Em(0.2)),
+    };
+
     private readonly List<string> _headers = new();
 
     public ReadingPanel(string caption)
     {
         _root.Children.Add(_header);
         _root.Children.Add(_rows);
-        Content = _root;
+        _root.Children.Add(_emptyNote);
+        Content = new ScrollViewer
+        {
+            Content = _root,
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            MaxHeight = Chrome.Em(9),
+        };
         Caption = caption;
     }
 
@@ -42,16 +60,39 @@ public sealed class ReadingPanel : ContentControl
         _headers.Clear();
         _headers.AddRange(headers);
         _header.Children.Clear();
-        foreach (string header in headers)
+        _header.Margin = new Thickness(GlyphWidth, 0, 0, 0);
+        for (int i = 0; i < headers.Count; i++)
         {
             _header.Children.Add(new TextBlock
             {
-                Text = header,
-                Width = 96,
-                Margin = new Thickness(0, 0, 4, 0),
-                FontWeight = FontWeight.Bold,
+                Text = headers[i],
+                Width = ColumnWidth(i),
+                FontWeight = FontWeight.SemiBold,
+                Foreground = Chrome.Muted,
             });
         }
+    }
+
+    /// <summary>
+    /// What the panel says while it has no rows.
+    /// </summary>
+    public void SetEmptyNote(string note)
+    {
+        _emptyNote.Text = note;
+        _emptyNote.IsVisible = _rows.Children.Count == 0 && note.Length > 0;
+    }
+
+    /// <summary>The note shown while the panel has no rows, or nothing.</summary>
+    public string EmptyNote => _emptyNote.IsVisible ? _emptyNote.Text ?? "" : "";
+
+    /// <summary>
+    /// A column is as wide as its header needs, and no narrower than a
+    /// price or a time.
+    /// </summary>
+    private double ColumnWidth(int column)
+    {
+        int letters = column < _headers.Count ? _headers[column].Length : 0;
+        return Chrome.Em(Math.Max(6.6, letters * 0.6 + 1));
     }
 
     /// <summary>
@@ -66,8 +107,7 @@ public sealed class ReadingPanel : ContentControl
             var line = new StackPanel { Orientation = Orientation.Horizontal };
             line.Children.Add(new TextBlock
             {
-                Width = 20,
-                Margin = new Thickness(0, 0, 4, 0),
+                Width = GlyphWidth,
                 Text = GlyphText(row.Glyph),
             });
 
@@ -77,8 +117,7 @@ public sealed class ReadingPanel : ContentControl
                 var cell = new TextBlock
                 {
                     Text = row.Cells[i],
-                    Width = 96,
-                    Margin = new Thickness(0, 0, 4, 0),
+                    Width = ColumnWidth(i),
                 };
                 if (i < coloured.Count && coloured[i])
                 {
@@ -90,6 +129,8 @@ public sealed class ReadingPanel : ContentControl
 
             _rows.Children.Add(line);
         }
+
+        _emptyNote.IsVisible = _rows.Children.Count == 0 && !string.IsNullOrEmpty(_emptyNote.Text);
     }
 
     /// <summary>How many rows the panel is showing.</summary>

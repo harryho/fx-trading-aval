@@ -146,7 +146,7 @@ public class DrawingAdapterTests
                 Assert.Equal(kind == DrawingKind.Line, stage.Workspace.ToolButton(kind).IsChecked);
             }
 
-            Assert.Contains("tool: Line", stage.Workspace.StatusText);
+            Assert.Contains("tool: Line", stage.Workspace.DiagnosticsText);
             Assert.False(stage.Workspace.CursorButton.IsChecked);
         });
     }
@@ -180,7 +180,7 @@ public class DrawingAdapterTests
             Assert.Equal(pan, stage.Session.View.ViewPan);
             Assert.Null(stage.Session.Drawings.ArmedTool);
             Assert.False(stage.Workspace.ToolButton(DrawingKind.Segment).IsChecked);
-            Assert.Contains("drawings: 1 (0 selected)", stage.Workspace.StatusText);
+            Assert.Contains("drawings: 1 (0 selected)", stage.Workspace.DiagnosticsText);
 
             DrawingPlacement built = Assert.Single(stage.Session.Drawings.Placements());
             Assert.Equal(DrawingKind.Segment, built.Kind);
@@ -253,7 +253,7 @@ public class DrawingAdapterTests
 
             Assert.Equal(1, stage.Session.Drawings.SelectedCount);
             Assert.False(stage.Session.View.CrosshairVisible);
-            Assert.Contains("drawings: 1 (1 selected)", stage.Workspace.StatusText);
+            Assert.Contains("drawings: 1 (1 selected)", stage.Workspace.DiagnosticsText);
 
             // The property surface shows the drawing: its kind as plain
             // text and its colour in a field.
@@ -262,7 +262,7 @@ public class DrawingAdapterTests
                 .OfType<TextBlock>()
                 .Select(text => text.Text ?? string.Empty)
                 .ToArray();
-            Assert.Equal(new[] { "Kind: ", "HorizontalLine" }, kindRow);
+            Assert.Equal(new[] { "Kind", "Horizontal line" }, kindRow);
             TextBox colour = ((Panel)stage.Workspace.PropertyRows.Children[1]).Children.OfType<TextBox>().Single();
             Assert.Equal("#E9967A", colour.Text);
 
@@ -322,7 +322,7 @@ public class DrawingAdapterTests
             Assert.Equal(pan + 40f, stage.Session.View.ViewPan);
 
             Assert.Equal(0, stage.Session.Drawings.Count);
-            Assert.Contains("tool: none", stage.Workspace.StatusText);
+            Assert.Contains("tool: none", stage.Workspace.DiagnosticsText);
         });
     }
 
@@ -424,7 +424,7 @@ public class DrawingAdapterTests
             Assert.Same(stage.Session.Indicators[1].Properties, stage.Workspace.Editor.Properties);
             Assert.Equal(
                 stage.Session.Indicators[1].Properties.Count, stage.Workspace.PropertyRows.Children.Count);
-            Assert.Contains("drawings: 1 (0 selected)", stage.Workspace.StatusText);
+            Assert.Contains("drawings: 1 (0 selected)", stage.Workspace.DiagnosticsText);
 
             // A click on the other row is a choice the list reports itself.
             stage.Click(onTheLine);

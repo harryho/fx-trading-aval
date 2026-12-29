@@ -30,6 +30,12 @@ public class TraderWindowTests
             Assert.Equal(1024d, window.Width);
             Assert.Equal(640d, window.Height);
             Assert.Same(workspace, window.Content);
+
+            // It can be made no smaller than its tool row and its side
+            // column can be worked in.
+            Assert.Equal(800d, window.MinWidth);
+            Assert.Equal(600d, window.MinHeight);
+            Assert.Equal("FXPA", window.Title);
         });
     }
 

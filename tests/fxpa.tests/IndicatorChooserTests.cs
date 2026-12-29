@@ -17,11 +17,11 @@ using Xunit;
 namespace fxpa.tests;
 
 /// <summary>
-/// The indicator chooser, by the rule of the source's indicators dialog:
+/// The indicator picker, by the rule of the source's indicators dialog:
 /// no type is chosen until the trader chooses one, Add is live only while
 /// a type is chosen, an add with nothing chosen adds nothing, and an add
-/// spends the choice. The rule is the editing surface's; the workspace's
-/// chooser and its Add button show it.
+/// spends the choice. The rule is the editing surface's; the picker's
+/// rows and its Add button show it.
 /// </summary>
 public class IndicatorChooserTests
 {
@@ -35,7 +35,7 @@ public class IndicatorChooserTests
             var control = new WorkspaceControl();
             control.Open(Symbol.GBPUSD);
 
-            var window = new Window { Width = 640, Height = 480, Content = control };
+            var window = new Window { Width = 1024, Height = 640, Content = control };
             window.Show();
             try
             {
@@ -44,40 +44,15 @@ public class IndicatorChooserTests
             }
             finally
             {
+                control.IndicatorPickerDialog?.Close();
                 window.Close();
             }
         });
     }
 
-    private static Point Centre(Control control, Window window)
-    {
-        Point? centre = control.TranslatePoint(
-            new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window);
-        Assert.NotNull(centre);
-        return centre!.Value;
-    }
+    private static Point Centre(Control control, Window window) => IndicatorPickerDriver.Centre(control, window);
 
-    private static void Click(Window window, Point at)
-    {
-        window.MouseDown(at, MouseButton.Left);
-        window.MouseUp(at, MouseButton.Left);
-        Dispatcher.UIThread.RunJobs();
-    }
-
-    /// <summary>
-    /// Chooses a type as the trader does: a click on the chooser, then a
-    /// click on the type's row in the list it opens.
-    /// </summary>
-    private static void Choose(Window window, WorkspaceControl control, string type)
-    {
-        ComboBox chooser = control.IndicatorChooser;
-        Click(window, Centre(chooser, window));
-        Assert.True(chooser.IsDropDownOpen, "the chooser did not open");
-
-        Control? row = chooser.ContainerFromIndex(IndicatorPicker.Names.ToList().IndexOf(type));
-        Assert.True(row is not null, $"the open list does not show {type}");
-        Click(window, Centre(row!, window));
-    }
+    private static void Click(Window window, Point at) => IndicatorPickerDriver.Click(window, at);
 
     private static void OnTheSurface(Action<WorkspaceEditor, AnalysisSession> work)
     {
@@ -107,11 +82,13 @@ public class IndicatorChooserTests
     }
 
     [Fact]
-    public void The_workspace_opens_with_add_not_live()
+    public void The_picker_opens_with_add_not_live()
     {
-        OnTheWorkspace((_, control) =>
+        OnTheWorkspace((window, control) =>
         {
-            Assert.False(control.AddButton.IsEnabled, "Add is live before any indicator type is chosen");
+            IndicatorDialog picker = IndicatorPickerDriver.Open(window, control);
+
+            Assert.False(picker.AddButton.IsEnabled, "Add is live before any indicator type is chosen");
         });
     }
 
@@ -120,14 +97,17 @@ public class IndicatorChooserTests
     {
         OnTheWorkspace((window, control) =>
         {
-            Click(window, Centre(control.AddButton, window));
+            IndicatorDialog picker = IndicatorPickerDriver.Open(window, control);
+
+            Click(picker, Centre(picker.AddButton, picker));
             Assert.True(
                 control.Editor.IndicatorNames.Count == 0,
                 "a press on Add with nothing chosen added " + string.Join(", ", control.Editor.IndicatorNames));
+            Assert.Same(picker, control.IndicatorPickerDialog);
 
             // The press that slips past a button that is not live: the
             // click itself, handed to the button.
-            control.AddButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            picker.AddButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
             Assert.True(
                 control.Editor.IndicatorNames.Count == 0,
@@ -136,30 +116,37 @@ public class IndicatorChooserTests
     }
 
     [Fact]
-    public void The_chooser_opens_on_no_type_and_asks_for_one()
+    public void The_picker_opens_on_no_type_whatever_was_chosen_before_and_asks_for_a_search()
     {
-        OnTheWorkspace((_, control) =>
+        OnTheWorkspace((window, control) =>
         {
-            Assert.Equal(-1, control.IndicatorChooser.SelectedIndex);
-            Assert.Null(control.IndicatorChooser.SelectedItem);
-            Assert.Equal("Choose an indicator", control.IndicatorChooser.PlaceholderText);
+            control.Editor.ChooseType("Sma");
+
+            IndicatorDialog picker = IndicatorPickerDriver.Open(window, control);
+
+            Assert.Equal(-1, picker.Rows.SelectedIndex);
+            Assert.Null(picker.Rows.SelectedItem);
             Assert.Null(control.Editor.ChosenType);
+            Assert.StartsWith("Search", picker.SearchBox.PlaceholderText);
+            Assert.True(picker.SearchBox.IsFocused, "the search field does not hold the keys");
+            Assert.Equal(IndicatorPicker.Names.Count, picker.ShownNames.Count);
         });
     }
 
     [Fact]
-    public void A_type_chosen_from_the_open_list_makes_add_live_and_a_press_adds_that_type()
+    public void A_type_chosen_from_the_rows_makes_add_live_and_a_press_adds_that_type()
     {
         OnTheWorkspace((window, control) =>
         {
-            Choose(window, control, "Adx");
+            IndicatorDialog picker = IndicatorPickerDriver.Open(window, control);
+            IndicatorPickerDriver.Choose(picker, "Adx");
 
-            Assert.False(control.IndicatorChooser.IsDropDownOpen);
             Assert.Equal("Adx", control.Editor.ChosenType);
-            Assert.True(control.AddButton.IsEnabled, "Add is not live with a type chosen");
+            Assert.True(picker.AddButton.IsEnabled, "Add is not live with a type chosen");
 
-            Click(window, Centre(control.AddButton, window));
+            Click(picker, Centre(picker.AddButton, picker));
 
+            Assert.Null(control.IndicatorPickerDialog);
             string added = Assert.Single(control.Editor.IndicatorNames);
             Assert.Equal(IndicatorPicker.DisplayNameFor("Adx"), added);
             Assert.Equal(0, control.IndicatorList.SelectedIndex);
@@ -171,40 +158,60 @@ public class IndicatorChooserTests
     {
         OnTheWorkspace((window, control) =>
         {
-            Choose(window, control, "Adx");
-            Click(window, Centre(control.AddButton, window));
+            IndicatorPickerDriver.Add(window, control, "Adx");
 
             Assert.Null(control.Editor.ChosenType);
-            Assert.Equal(-1, control.IndicatorChooser.SelectedIndex);
-            Assert.False(control.AddButton.IsEnabled, "Add stays live after the add spent the choice");
 
-            Click(window, Centre(control.AddButton, window));
-            control.AddButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            IndicatorDialog again = IndicatorPickerDriver.Open(window, control);
+            Assert.Equal(-1, again.Rows.SelectedIndex);
+            Assert.False(again.AddButton.IsEnabled, "Add stays live after the add spent the choice");
+
+            Click(again, Centre(again.AddButton, again));
+            again.AddButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
             Assert.Single(control.Editor.IndicatorNames);
 
             // The same type is there to be chosen again, and the second
             // choice adds a second indicator.
-            Choose(window, control, "Adx");
-            Click(window, Centre(control.AddButton, window));
+            IndicatorPickerDriver.Choose(again, "Adx");
+            Click(again, Centre(again.AddButton, again));
             Assert.Equal(2, control.Editor.IndicatorNames.Count);
         });
     }
 
     [Fact]
-    public void The_chooser_and_add_show_the_choice_the_editing_surface_holds()
+    public void The_rows_and_add_show_the_choice_the_editing_surface_holds()
     {
-        OnTheWorkspace((_, control) =>
+        OnTheWorkspace((window, control) =>
         {
+            IndicatorDialog picker = IndicatorPickerDriver.Open(window, control);
+
             control.Editor.ChooseType("EMA");
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal("EMA", control.IndicatorChooser.SelectedItem);
-            Assert.True(control.AddButton.IsEnabled, "Add is not live with a type chosen");
+            Assert.Equal(IndicatorPicker.LabelFor("EMA"), picker.Rows.SelectedItem);
+            Assert.True(picker.AddButton.IsEnabled, "Add is not live with a type chosen");
 
             control.Editor.ChooseType(null);
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal(-1, control.IndicatorChooser.SelectedIndex);
-            Assert.False(control.AddButton.IsEnabled, "Add is live with the choice taken back");
+            Assert.Equal(-1, picker.Rows.SelectedIndex);
+            Assert.False(picker.AddButton.IsEnabled, "Add is live with the choice taken back");
+        });
+    }
+
+    [Fact]
+    public void A_picker_closed_without_an_add_takes_its_choice_back()
+    {
+        OnTheWorkspace((window, control) =>
+        {
+            IndicatorDialog picker = IndicatorPickerDriver.Open(window, control);
+            IndicatorPickerDriver.Choose(picker, "Adx");
+            Assert.Equal("Adx", control.Editor.ChosenType);
+
+            Click(picker, Centre(picker.CancelButton, picker));
+
+            Assert.Null(control.IndicatorPickerDialog);
+            Assert.Null(control.Editor.ChosenType);
+            Assert.Empty(control.Editor.IndicatorNames);
         });
     }
 
