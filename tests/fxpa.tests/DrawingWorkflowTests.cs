@@ -888,4 +888,25 @@ public class DrawingWorkflowTests
             Assert.Empty(stage.Drawings.Placements());
         });
     }
+
+    [Fact]
+    public void A_tool_clicked_on_a_symbol_with_no_history_is_not_pressed_in_and_the_hint_says_why()
+    {
+        OnThePlatform("refused", stage =>
+        {
+            ComboBox symbols = stage.Workspace.SessionChooser;
+            stage.Click(stage.Centre(symbols));
+            stage.Click(stage.Centre(symbols.ContainerFromIndex(
+                stage.Workspace.Editor.Symbols.ToList().IndexOf(Symbol.USDJPY))!));
+            Assert.Equal(Symbol.USDJPY, stage.Workspace.Editor.Session!.Symbol);
+            Assert.Empty(stage.Workspace.Editor.Session.Bars);
+
+            stage.ClickTool(DrawingKind.Line);
+
+            Assert.Null(stage.Pressed);
+            Assert.Null(stage.Workspace.Editor.ArmedTool);
+            Assert.Equal("Nothing to draw on: " + DrawingSet.NoBarsRefusal, stage.Hint);
+            stage.Shot("refused");
+        });
+    }
 }
