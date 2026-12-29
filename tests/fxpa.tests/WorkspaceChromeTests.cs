@@ -775,6 +775,86 @@ public class WorkspaceChromeTests
     }
 
     [Fact]
+    public void A_bar_parts_the_panes_and_a_drag_on_it_moves_the_boundary_and_nothing_else()
+    {
+        OnThePlatform("splitter", stage =>
+        {
+            WorkspaceControl workspace = stage.Workspace;
+            IndicatorPickerDriver.Add(stage.Window, workspace, "MACD");
+            IndicatorPickerDriver.Add(stage.Window, workspace, "STO");
+            stage.Painted();
+
+            ChartSurface surface = stage.Chart.Surface!;
+            Assert.Null(surface.Panes[0].Splitter);
+            PixelRect first = surface.Panes[1].Splitter!.Value;
+            PixelRect second = surface.Panes[2].Splitter!.Value;
+            Assert.Equal(PaneSplitters.Height, first.Height);
+            Assert.Equal(stage.Chart.Bounds.Width, first.Width);
+            Assert.True(surface.Panes[0].PlotArea.Bottom <= first.Y, "the price plot runs under the first bar");
+            Assert.True(surface.Panes[1].PlotArea.Bottom <= second.Y, "a pane's plot runs under the bar below it");
+            stage.Shot("two-panes-parted");
+
+            // Over a bar the pointer shows that it can be dragged.
+            Point grip = stage.OnChart(400, second.Y + 2);
+            stage.Move(stage.InPlot(0.5, 0.5));
+            Assert.False(stage.Chart.PointerResizes);
+            stage.Move(grip);
+            Assert.True(stage.Chart.PointerResizes);
+
+            float pan = stage.Session.View.ViewPan;
+            float priceHeight = surface.Panes[0].PlotArea.Height;
+            float upper = surface.Panes[1].PlotArea.Height;
+            float lower = surface.Panes[2].PlotArea.Height;
+
+            // The lower bar, dragged up: the pane under it grows by what
+            // the pane over it gives, and the prices keep their room.
+            stage.Window.MouseDown(grip, MouseButton.Left);
+            stage.Move(new Point(grip.X + 60, grip.Y - 40));
+            stage.Window.MouseUp(new Point(grip.X + 60, grip.Y - 40), MouseButton.Left);
+            stage.Painted();
+
+            surface = stage.Chart.Surface!;
+            Assert.Equal(second.Y - 40, surface.Panes[2].Splitter!.Value.Y);
+            Assert.Equal(first.Y, surface.Panes[1].Splitter!.Value.Y);
+            Assert.Equal(lower + 40, surface.Panes[2].PlotArea.Height);
+            Assert.Equal(upper - 40, surface.Panes[1].PlotArea.Height);
+            Assert.Equal(priceHeight, surface.Panes[0].PlotArea.Height);
+            Assert.Equal(pan, stage.Session.View.ViewPan);
+            stage.Shot("lower-bar-dragged-up");
+
+            // The first bar, dragged down, with a tool armed: the price
+            // pane grows, and the press places no point.
+            stage.Click(workspace.ToolButton(DrawingKind.HorizontalLine));
+            Point top = stage.OnChart(400, first.Y + 1);
+            stage.Window.MouseDown(top, MouseButton.Left);
+            stage.Move(new Point(top.X, top.Y + 30));
+            stage.Window.MouseUp(new Point(top.X, top.Y + 30), MouseButton.Left);
+            stage.Painted();
+
+            surface = stage.Chart.Surface!;
+            Assert.Equal(first.Y + 30, surface.Panes[1].Splitter!.Value.Y);
+            Assert.Equal(priceHeight + 30, surface.Panes[0].PlotArea.Height);
+            Assert.Equal(second.Y - 40, surface.Panes[2].Splitter!.Value.Y);
+            Assert.Equal(0, stage.Session.Drawings.Count);
+            Assert.Equal(DrawingKind.HorizontalLine, stage.Session.Drawings.ArmedTool);
+            stage.Key(PhysicalKey.Escape);
+            stage.Shot("first-bar-dragged-down");
+
+            // A double-click on a bar hands every pane its own height back.
+            Point back = stage.OnChart(400, surface.Panes[1].Splitter!.Value.Y + 1);
+            stage.Window.MouseDown(back, MouseButton.Left);
+            stage.Window.MouseUp(back, MouseButton.Left);
+            stage.Window.MouseDown(back, MouseButton.Left);
+            stage.Window.MouseUp(back, MouseButton.Left);
+            stage.Painted();
+
+            surface = stage.Chart.Surface!;
+            Assert.Equal(first.Y, surface.Panes[1].Splitter!.Value.Y);
+            Assert.Equal(second.Y, surface.Panes[2].Splitter!.Value.Y);
+        }, 1920, 1040);
+    }
+
+    [Fact]
     public void A_click_on_an_indicator_rows_remove_mark_removes_that_indicator_and_keeps_the_selection_on_its_own()
     {
         OnThePlatform("row-remove", stage =>

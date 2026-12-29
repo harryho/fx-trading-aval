@@ -259,6 +259,7 @@ public class HeadlessChartSmokeTests
             Overlays = binding.Overlays,
             Panes = binding.Panes,
             Titles = session.PaneTitles(),
+            SplitterHeight = Fxpa.Core.Charting.PaneSplitters.Height,
         };
 
         using SKBitmap first = HeadlessChartRenderer.Render(binding.Bars, options);

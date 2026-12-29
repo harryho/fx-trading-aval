@@ -107,6 +107,7 @@ public static class HeadlessChartRenderer
             Drawings = options.Drawings,
             MeasureDrawingText = MeasureDrawingText,
             Titles = options.Titles,
+            SplitterHeight = options.SplitterHeight,
         };
 
         var chart = new ChartModel(new ChartPaneModel("main", isMain: true));
@@ -169,6 +170,12 @@ public static class HeadlessChartRenderer
             DrawOverlay(canvas, pane, overlayIndex, labelPaint);
             DrawDrawings(canvas, pane, underSeries: false);
             DrawTitle(canvas, pane, palette);
+        }
+
+        // Last, so that nothing a pane draws at its edge runs over a bar.
+        foreach (PaneSurface pane in surface.Panes)
+        {
+            DrawSplitter(canvas, pane);
         }
 
         if (options.CrosshairVisible)
@@ -379,6 +386,20 @@ public static class HeadlessChartRenderer
     /// can be closed. Each run is drawn in its own colour, or the
     /// scheme's title colour, over a plate of the plot's colour.
     /// </summary>
+    private static void DrawSplitter(SKCanvas canvas, PaneSurface pane)
+    {
+        if (pane.Splitter is not { } bar)
+        {
+            return;
+        }
+
+        using var fill = new SKPaint { Color = Colour(PaneSplitters.Fill), IsAntialias = false, Style = SKPaintStyle.Fill };
+        using var edge = new SKPaint { Color = Colour(PaneSplitters.Edge), IsAntialias = false, Style = SKPaintStyle.Fill };
+        canvas.DrawRect(new SKRect(bar.X, bar.Y, bar.Right, bar.Bottom), fill);
+        canvas.DrawRect(new SKRect(bar.X, bar.Y, bar.Right, bar.Y + 1f), edge);
+        canvas.DrawRect(new SKRect(bar.X, bar.Bottom - 1f, bar.Right, bar.Bottom), edge);
+    }
+
     private static void DrawTitle(SKCanvas canvas, PaneSurface pane, SchemePalette palette)
     {
         if (pane.Title is not { } title)

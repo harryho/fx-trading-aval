@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Fxpa.Core.Charting;
 
 namespace Fxpa.Core.Session;
@@ -33,19 +34,117 @@ public sealed partial class AnalysisSession
     /// </summary>
     public IReadOnlyList<PaneLayout> PaneLayouts(int hostHeight)
     {
+        int[] heights = PaneHeights(hostHeight);
         var layouts = new List<PaneLayout>(_panes.Count);
+        for (int i = 0; i < _panes.Count; i++)
+        {
+            SessionPane pane = _panes[i];
+            layouts.Add(new PaneLayout(pane.Key, pane.Name, heights[i], pane.RightDragMode));
+        }
+
+        return layouts;
+    }
+
+    /// <summary>
+    /// Moves the bar above a pane to a row of the host, as a drag on it
+    /// does: the pane under the bar and the pane over it - the price pane,
+    /// for the first bar - trade the height between them, and no other
+    /// pane moves. Neither is left less than its least height. From then
+    /// on every pane keeps the share of the host it has. Returns whether
+    /// anything moved.
+    /// </summary>
+    public bool MoveSplitter(string paneKey, int toRow, int hostHeight)
+    {
+        int index = _panes.FindIndex(pane => pane.Key == paneKey);
+        if (index < 0 || hostHeight <= 0)
+        {
+            return false;
+        }
+
+        int[] heights = PaneHeights(hostHeight);
+        int top = hostHeight;
+        for (int i = index; i < heights.Length; i++)
+        {
+            top -= heights[i];
+        }
+
+        int above = index == 0 ? hostHeight - heights.Sum() : heights[index - 1];
+        int leastAbove = index == 0 ? PaneSplitters.LeastPricePane : PaneSplitters.LeastPane;
+        int grow = Math.Clamp(
+            top - toRow,
+            Math.Min(0, PaneSplitters.LeastPane - heights[index]),
+            Math.Max(0, above - leastAbove));
+        if (grow == 0)
+        {
+            return false;
+        }
+
+        heights[index] += grow;
+        if (index > 0)
+        {
+            heights[index - 1] -= grow;
+        }
+
+        for (int i = 0; i < _panes.Count; i++)
+        {
+            _panes[i].Share = (double)heights[i] / hostHeight;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Gives every pane its own quarter again, as before any drag.
+    /// Returns whether any pane had been given a share.
+    /// </summary>
+    public bool ResetPaneHeights()
+    {
+        bool any = false;
         foreach (SessionPane pane in _panes)
         {
+            any |= pane.Share is not null;
+            pane.Share = null;
+        }
+
+        return any;
+    }
+
+    private int[] PaneHeights(int hostHeight)
+    {
+        var heights = new int[_panes.Count];
+        bool dragged = false;
+        for (int i = 0; i < _panes.Count; i++)
+        {
+            SessionPane pane = _panes[i];
+            if (pane.Share is not null)
+            {
+                dragged = true;
+                heights[i] = Math.Max(1, pane.Height(hostHeight));
+                continue;
+            }
+
             // A pane takes the height it wants while the panes fit their
             // share of the host; past that they split the share equally.
             // It always has a row: the surface builder refuses a pane
             // with no height.
             int share = hostHeight / PaneShareDivisor / _panes.Count;
-            int height = Math.Max(1, Math.Min(pane.Height(hostHeight), share));
-            layouts.Add(new PaneLayout(pane.Key, pane.Name, height, pane.RightDragMode));
+            heights[i] = Math.Max(1, Math.Min(pane.Height(hostHeight), share));
         }
 
-        return layouts;
+        // Shares the trader set are kept in proportion when a pane added
+        // since, or a smaller window, would leave the price pane too
+        // little.
+        int room = hostHeight - PaneSplitters.LeastPricePane;
+        int total = heights.Sum();
+        if (dragged && total > room && room > 0)
+        {
+            for (int i = 0; i < heights.Length; i++)
+            {
+                heights[i] = Math.Max(1, heights[i] * room / total);
+            }
+        }
+
+        return heights;
     }
 
     /// <summary>

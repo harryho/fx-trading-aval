@@ -40,8 +40,18 @@ public sealed class SessionPane
     /// </summary>
     public int HeightDivisor { get; } = 4;
 
-    /// <summary>The height the pane wants in the host: its quarter.</summary>
-    public int Height(int hostHeight) => hostHeight / HeightDivisor;
+    /// <summary>
+    /// The part of the host's height the trader gave the pane by dragging
+    /// its bar, or none while the pane has its quarter.
+    /// </summary>
+    public double? Share { get; internal set; }
+
+    /// <summary>
+    /// The height the pane wants in the host: its quarter, or the share
+    /// the trader gave it.
+    /// </summary>
+    public int Height(int hostHeight)
+        => Share is { } share ? (int)Math.Round(share * hostHeight) : hostHeight / HeightDivisor;
 
     /// <summary>The indicators drawn in the pane.</summary>
     public IReadOnlyList<SessionIndicator> Indicators => _indicators;

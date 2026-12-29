@@ -39,4 +39,10 @@ public record RenderOptions(
     public IReadOnlyList<DrawingPlacement> Drawings { get; init; } = Array.Empty<DrawingPlacement>();
 
     public IReadOnlyList<PaneTitle> Titles { get; init; } = Array.Empty<PaneTitle>();
+
+    /// <summary>
+    /// The height of the bar drawn across the top of each indicator's
+    /// pane; none draws no bar.
+    /// </summary>
+    public int SplitterHeight { get; init; }
 }

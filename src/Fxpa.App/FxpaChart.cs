@@ -51,6 +51,9 @@ public sealed class FxpaChart : Control
     private ChartSurface? _surface;
     private Cursor? _crosshair;
     private Cursor? _hand;
+    private Cursor? _resize;
+    private string? _splitting;
+    private double _splitGrip;
     private bool _dragging;
     private Point _dragLast;
     private Point? _pointerAt;
@@ -191,6 +194,12 @@ public sealed class FxpaChart : Control
     /// <summary>The pointer the chart shows where the pointer now is.</summary>
     public DrawingPointer Pointer { get; private set; }
 
+    /// <summary>
+    /// Whether the pointer stands on a bar between two panes, or is
+    /// dragging one: it then shows the up-and-down arrows.
+    /// </summary>
+    public bool PointerResizes { get; private set; }
+
     private ChartViewState? View => _host.Session?.View;
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -219,6 +228,32 @@ public sealed class FxpaChart : Control
         if (PaneTitles.CloseAt(_surface, ToPt(e.GetPosition(this))) is { } pane)
         {
             PaneCloseRequested?.Invoke(pane);
+            return;
+        }
+
+        // A bar between panes is the chart's frame: it takes the press
+        // whatever tool is armed. A double-click hands every pane its own
+        // height back.
+        if (PaneSplitters.At(_surface, ToPt(e.GetPosition(this))) is { } bar)
+        {
+            if (e.ClickCount == 2)
+            {
+                if (_host.Session?.ResetPaneHeights() == true)
+                {
+                    _host.Refresh();
+                    InvalidateVisual();
+                }
+            }
+            else
+            {
+                // The bar keeps the row of it that was pressed under the
+                // pointer, so it does not jump as the drag begins.
+                _splitting = bar;
+                _splitGrip = e.GetPosition(this).Y - BarTop(bar);
+                e.Pointer.Capture(this);
+            }
+
+            SyncPointer();
             return;
         }
 
@@ -255,6 +290,18 @@ public sealed class FxpaChart : Control
 
         Point position = e.GetPosition(this);
         _pointerAt = position;
+        if (_splitting is { } bar)
+        {
+            int row = (int)Math.Round(position.Y - _splitGrip);
+            if (_host.Session?.MoveSplitter(bar, row, HostHeight()) == true)
+            {
+                _host.Refresh();
+                InvalidateVisual();
+            }
+
+            return;
+        }
+
         DrawingSet? drawings = _host.Session?.Drawings;
         if (drawings is not null)
         {
@@ -306,6 +353,13 @@ public sealed class FxpaChart : Control
         InvalidateVisual();
     }
 
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        _splitting = null;
+        SyncPointer();
+    }
+
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         if (e.InitialPressMouseButton == MouseButton.Right && _menuWithheld)
@@ -319,6 +373,14 @@ public sealed class FxpaChart : Control
         base.OnPointerReleased(e);
         if (e.InitialPressMouseButton != MouseButton.Left)
         {
+            return;
+        }
+
+        if (_splitting is not null)
+        {
+            _splitting = null;
+            e.Pointer.Capture(null);
+            SyncPointer();
             return;
         }
 
@@ -480,6 +542,7 @@ public sealed class FxpaChart : Control
                 CrosshairPosition = view.CrosshairPosition,
                 Drawings = session.Drawings.Placements(),
                 Titles = session.PaneTitles(),
+                SplitterHeight = PaneSplitters.Height,
             };
 
             ChartSurface surface = HeadlessChartRenderer.Render(canvas, binding.Bars, options);
@@ -572,22 +635,40 @@ public sealed class FxpaChart : Control
     {
         // A pan in progress sweeps over drawings it is not about to pick.
         DrawingSet? drawings = _host.Session?.Drawings;
-        DrawingPointer pointer = drawings is null || _pointerAt is null || _dragging
+        bool resizes = _splitting is not null
+                       || (!_dragging && _pointerAt is { } at && PaneSplitters.At(_surface, ToPt(at)) is not null);
+        DrawingPointer pointer = drawings is null || _pointerAt is null || _dragging || resizes
             ? DrawingPointer.Arrow
             : OverCloseMark() ? DrawingPointer.Hand : drawings.PointerOver(ToPt(_pointerAt.Value));
-        if (pointer == Pointer)
+        if (pointer == Pointer && resizes == PointerResizes)
         {
             return;
         }
 
         Pointer = pointer;
+        PointerResizes = resizes;
         ToolTip.SetTip(this, pointer == DrawingPointer.Hand && OverCloseMark() ? "Remove this indicator" : null);
-        Cursor = pointer switch
+        Cursor = resizes
+            ? _resize ??= new Cursor(StandardCursorType.SizeNorthSouth)
+            : pointer switch
+            {
+                DrawingPointer.Crosshair => _crosshair ??= new Cursor(StandardCursorType.Cross),
+                DrawingPointer.Hand => _hand ??= new Cursor(StandardCursorType.Hand),
+                _ => null,
+            };
+    }
+
+    private double BarTop(string paneKey)
+    {
+        foreach (PaneSurface pane in _surface?.Panes ?? Array.Empty<PaneSurface>())
         {
-            DrawingPointer.Crosshair => _crosshair ??= new Cursor(StandardCursorType.Cross),
-            DrawingPointer.Hand => _hand ??= new Cursor(StandardCursorType.Hand),
-            _ => null,
-        };
+            if (pane.Key == paneKey && pane.Splitter is { } bar)
+            {
+                return bar.Y;
+            }
+        }
+
+        return 0;
     }
 
     private bool OverCloseMark()

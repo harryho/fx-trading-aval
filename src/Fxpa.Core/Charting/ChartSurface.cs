@@ -64,6 +64,15 @@ public sealed record PaneSurface(
 
     /// <summary>The close mark's square, for a pane that can be closed.</summary>
     public PixelRect? CloseBox { get; init; }
+
+    /// <summary>The key of an indicator's pane; the price pane has none.</summary>
+    public string? Key { get; init; }
+
+    /// <summary>
+    /// The bar across the top of an indicator's pane, when the chart
+    /// draws one.
+    /// </summary>
+    public PixelRect? Splitter { get; init; }
 }
 
 /// <summary>What a chart draws: its panes and the price pane's drawing-space display limit.</summary>
@@ -141,6 +150,12 @@ public sealed record ChartSurfaceRequest
     /// pane's carries its pane's. A pane with no title draws none.
     /// </summary>
     public IReadOnlyList<PaneTitle> Titles { get; init; } = Array.Empty<PaneTitle>();
+
+    /// <summary>
+    /// The height of the bar across the top of each indicator's pane,
+    /// taken from that pane's own height; none draws no bar.
+    /// </summary>
+    public int SplitterHeight { get; init; }
 }
 
 /// <summary>
@@ -169,9 +184,18 @@ public sealed class ChartSurfaceBuilder
         var panes = new List<PaneSurface>();
         panes.Add(BuildPricePane(request, groups.Count));
 
-        for (int i = 0; i < groups.Count; i++)
+        // The panes stack down to the chart's bottom edge, each at the
+        // height its layout gives it.
+        int paneTop = request.PixelHeight;
+        foreach (var group in groups)
         {
-            panes.Add(BuildOverlayPane(request, groups[i].Key, groups[i].ToList(), groups.Count, i));
+            paneTop -= FindLayout(request, group.Key).Height;
+        }
+
+        foreach (var group in groups)
+        {
+            panes.Add(BuildOverlayPane(request, group.Key, group.ToList(), paneTop));
+            paneTop += FindLayout(request, group.Key).Height;
         }
 
         return new ChartSurface(panes, _displayLimit);
@@ -293,8 +317,7 @@ public sealed class ChartSurfaceBuilder
         ChartSurfaceRequest request,
         string paneKey,
         IReadOnlyList<OverlaySeries> series,
-        int groupCount,
-        int groupIndex)
+        int paneTop)
     {
         PaneLayout layout = FindLayout(request, paneKey);
 
@@ -334,15 +357,12 @@ public sealed class ChartSurfaceBuilder
         int topMargin = AxisLayout.TopMarginFor(request.ShowSeriesLabels);
         int bottomMargin = AxisLayout.BottomMarginFor(hasAxisLabels: false);
 
-        // The panes stack from the bottom up: the first pane created is the
-        // lowest one, as the source's own docking puts it.
-        int paneTop = request.PixelHeight - layout.Height * (groupCount - groupIndex);
-
+        int splitter = Math.Max(0, request.SplitterHeight);
         var plotArea = new PixelRect(
             leftMargin,
-            paneTop + topMargin,
+            paneTop + splitter + topMargin,
             request.PixelWidth - leftMargin,
-            layout.Height - topMargin - bottomMargin);
+            layout.Height - splitter - topMargin - bottomMargin);
 
         // The pane is scaled to its values in view, as the source fits
         // each pane under the price pane whenever the price pane's view
@@ -432,6 +452,8 @@ public sealed class ChartSurfaceBuilder
             ShowXLabels = false,
             Title = title,
             CloseBox = title is { Closable: true } ? PaneTitles.CloseBox(plotArea) : null,
+            Key = paneKey,
+            Splitter = splitter > 0 ? new PixelRect(0, paneTop, request.PixelWidth, splitter) : null,
         };
     }
 
