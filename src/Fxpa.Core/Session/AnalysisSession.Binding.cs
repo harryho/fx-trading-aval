@@ -93,10 +93,10 @@ public sealed partial class AnalysisSession
     /// change of period, was painted with those bars and cannot spend it.
     /// A view that was following the replay is brought to the new newest
     /// bar here as well, at the scale it has, and answers the same way.
-    /// A replay that has just started on bars drawn narrower than their
-    /// natural width is first zoomed in, by the zoom's own step, until
-    /// they are at least that wide: a bar a pixel wide cannot be watched
-    /// as it forms.
+    /// A replay that has just started, or whose period has just changed,
+    /// on bars drawn narrower than their natural width is first zoomed
+    /// in, by the zoom's own step, until they are at least that wide: a
+    /// bar a pixel wide cannot be watched as it forms.
     /// </summary>
     public bool ApplyFit(SessionBinding binding)
     {
@@ -106,6 +106,10 @@ public sealed partial class AnalysisSession
         }
 
         bool moved = false;
+
+        // A fit rests a long series at a pixel a bar, and a replay is
+        // watched at its newest bar.
+        _readableOwed = _readableOwed || (_fitOwed && _replay is { IsActive: true });
         if (_fitOwed)
         {
             _fitOwed = false;

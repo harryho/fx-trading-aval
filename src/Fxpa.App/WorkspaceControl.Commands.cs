@@ -167,8 +167,10 @@ public sealed partial class WorkspaceControl
     /// <summary>
     /// One tool row under the menu, the source's own place for its
     /// tools: the two pickers, the cursor and the crosshair, the six
-    /// drawing tools, the zooms, the indicators and the replay. It wraps
-    /// onto a second line in a window too narrow for one.
+    /// drawing tools, the zooms, the indicators and the replay. In a
+    /// window too narrow for all of them the indicators' button gives
+    /// way first and the zooms next: the side column opens the picker
+    /// as well, and the wheel and the keys zoom. The replay stays.
     /// </summary>
     private Control BuildToolRow()
     {
@@ -187,7 +189,9 @@ public sealed partial class WorkspaceControl
         _periods.SelectionChanged += (_, _) => OnPeriodChosen();
         ToolTip.SetTip(_periods, "Period");
 
-        var row = new WrapPanel { Orientation = Orientation.Horizontal };
+        Dress(_more, ToolIcons.More, "More tools: the ones this window is too narrow to show.");
+        _more.Margin = new Thickness(Chrome.Em(0.3), 0, 1, 0);
+        var row = new ToolRow(_more);
         row.Children.Add(_sessions);
         row.Children.Add(_periods);
         row.Children.Add(Chrome.Separator());
@@ -214,7 +218,8 @@ public sealed partial class WorkspaceControl
             row.Children.Add(tool);
         }
 
-        row.Children.Add(Chrome.Separator());
+        Control zoomsRule = Chrome.Separator();
+        row.Children.Add(zoomsRule);
         Dress(_zoomIn, ToolIcons.ZoomIn, "Zoom In (Ctrl++)");
         _zoomIn.Click += (_, _) => _chart.RunMenu(ChartContextMenu.ZoomInItem);
         Dress(_zoomOut, ToolIcons.ZoomOut, "Zoom Out (Ctrl+-)");
@@ -224,7 +229,8 @@ public sealed partial class WorkspaceControl
         row.Children.Add(_zoomIn);
         row.Children.Add(_zoomOut);
         row.Children.Add(_fit);
-        row.Children.Add(Chrome.Separator());
+        Control indicatorsRule = Chrome.Separator();
+        row.Children.Add(indicatorsRule);
 
         var caption = new StackPanel { Orientation = Orientation.Horizontal };
         caption.Children.Add(ToolIcons.For(_indicatorsButton, ToolIcons.Indicators));
@@ -244,6 +250,15 @@ public sealed partial class WorkspaceControl
         _indicatorsButton.Click += (_, _) => ShowIndicatorPicker();
         row.Children.Add(_indicatorsButton);
         AddReplayTools(row);
+        row.Children.Add(_more);
+
+        _indicatorsStandIn.Click += (_, _) => ShowIndicatorPicker();
+        row.GivesWay(new[] { indicatorsRule, _indicatorsButton }, _indicatorsStandIn);
+        row.GivesWay(
+            new[] { zoomsRule, _zoomIn, _zoomOut, _fit },
+            ChartItem("Zoom _In", ChartContextMenu.ZoomInItem, new KeyGesture(Key.OemPlus, KeyModifiers.Control)),
+            ChartItem("Zoom _Out", ChartContextMenu.ZoomOutItem, new KeyGesture(Key.OemMinus, KeyModifiers.Control)),
+            ChartItem("_Fit screen", ChartContextMenu.FitScreenItem, new KeyGesture(Key.D0, KeyModifiers.Control)));
 
         return new Border
         {
@@ -276,7 +291,8 @@ public sealed partial class WorkspaceControl
     /// <summary>
     /// The status bar: the last failure, only while the session has one;
     /// the next step; the replay, only while one is under way; and on
-    /// the right the session in a line.
+    /// the right the session in a line. The next step is cut, where it
+    /// must be, at the end of a word, and its tip carries it whole.
     /// </summary>
     private Control BuildStatusBar()
     {
@@ -285,7 +301,7 @@ public sealed partial class WorkspaceControl
         _failure.TextTrimming = TextTrimming.CharacterEllipsis;
         _failure.Margin = new Thickness(0, 0, Chrome.Em(1), 0);
         _failure.IsVisible = false;
-        _hint.TextTrimming = TextTrimming.CharacterEllipsis;
+        _hint.TextTrimming = TextTrimming.WordEllipsis;
         _summary.Foreground = Chrome.Muted;
         _summary.Margin = new Thickness(Chrome.Em(1), 0, 0, 0);
         _replayStatus.Foreground = Chrome.Accent;
@@ -293,26 +309,13 @@ public sealed partial class WorkspaceControl
         _replayStatus.Margin = new Thickness(Chrome.Em(1), 0, 0, 0);
         _replayStatus.IsVisible = false;
 
-        var bar = _statusBar;
-        bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-        bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        Grid.SetColumn(_hint, 1);
-        Grid.SetColumn(_replayStatus, 2);
-        Grid.SetColumn(_summary, 3);
-        bar.Children.Add(_failure);
-        bar.Children.Add(_hint);
-        bar.Children.Add(_replayStatus);
-        bar.Children.Add(_summary);
-
         return new Border
         {
             Background = Chrome.Bar,
             BorderBrush = Chrome.Line,
             BorderThickness = new Thickness(0, 1, 0, 0),
             Padding = new Thickness(Chrome.Em(0.6), Chrome.Em(0.15)),
-            Child = bar,
+            Child = _statusBar,
         };
     }
 
@@ -410,6 +413,7 @@ public sealed partial class WorkspaceControl
         // An armed tool's next step is said in the colour its button is
         // pressed in.
         _hint.Text = _editor.ToolHint;
+        ToolTip.SetTip(_hint, _hint.Text);
         _hint.FontWeight = armed is null ? FontWeight.Normal : FontWeight.SemiBold;
         if (armed is null)
         {

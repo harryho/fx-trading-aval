@@ -68,6 +68,7 @@ public sealed partial class WorkspaceControl : ContentControl
     private readonly Button _zoomIn = new();
     private readonly Button _zoomOut = new();
     private readonly Button _fit = new();
+    private readonly Button _more = new();
     private readonly ToggleButton _cursor = new();
     private readonly ToggleButton _crosshair = new();
     private readonly Dictionary<DrawingKind, ToggleButton> _tools = new();
@@ -78,7 +79,8 @@ public sealed partial class WorkspaceControl : ContentControl
     private readonly MenuItem _crosshairItem = new() { Header = "_Crosshair", ToggleType = MenuItemToggleType.CheckBox };
     private readonly MenuItem _deleteItem = new() { Header = "_Delete selected" };
     private readonly MenuItem _indicatorsItem = new() { Header = "_Indicators…" };
-    private readonly Grid _statusBar = new();
+    private readonly MenuItem _indicatorsStandIn = new() { Header = "_Indicators…" };
+    private readonly StatusRow _statusBar;
     private readonly TextBlock _hint = new();
     private readonly TextBlock _failure = new();
     private readonly TextBlock _summary = new();
@@ -118,6 +120,7 @@ public sealed partial class WorkspaceControl : ContentControl
         _statistics = new StatisticsPanelModel(board);
         _editor = new WorkspaceEditor(SessionCatalogue.Default());
         _editor.Changed += OnEditorChanged;
+        _statusBar = new StatusRow(_failure, _hint, _replayStatus, _summary);
 
         _chart.ViewChanged += _ => SyncView();
         _chart.PaneCloseRequested += pane => _editor.ClosePane(pane);
@@ -221,6 +224,13 @@ public sealed partial class WorkspaceControl : ContentControl
 
     public Button FitButton => _fit;
 
+    /// <summary>
+    /// The tool row's last button, shown only in a window too narrow
+    /// for every tool: it opens a menu of the tools that have left the
+    /// row.
+    /// </summary>
+    public Button MoreToolsButton => _more;
+
     public ToggleButton CrosshairButton => _crosshair;
 
     public ComboBox SessionChooser => _sessions;
@@ -255,9 +265,10 @@ public sealed partial class WorkspaceControl : ContentControl
 
     /// <summary>
     /// The status bar's right side: the symbol, the period and how many
-    /// bars are drawn.
+    /// bars are drawn. Nothing while it has given way to the replay's
+    /// cell in a bar too narrow for both.
     /// </summary>
-    public string SummaryText => _summary.Text ?? string.Empty;
+    public string SummaryText => _summary.IsVisible ? _summary.Text ?? string.Empty : string.Empty;
 
     /// <summary>
     /// The workspace's diagnostics as one line: the session, its bars and
@@ -465,10 +476,7 @@ public sealed partial class WorkspaceControl : ContentControl
         _failure.Text = failure?.Sentence ?? string.Empty;
         ToolTip.SetTip(_failure, failure is null ? null : _failure.Text);
 
-        // A failure takes the larger share of the bar from the hint, and
-        // no room at all while there is none.
-        _statusBar.ColumnDefinitions[0].Width = failure is null ? GridLength.Auto : new GridLength(3, GridUnitType.Star);
-        _statusBar.ColumnDefinitions[1].Width = new GridLength(failure is null ? 1 : 2, GridUnitType.Star);
+        _statusBar.ShareWithAFailure(failure is not null);
 
         SyncTools();
         SyncView();
@@ -478,6 +486,7 @@ public sealed partial class WorkspaceControl : ContentControl
         _add.IsEnabled = bars;
         _indicatorsButton.IsEnabled = bars;
         _indicatorsItem.IsEnabled = bars;
+        _indicatorsStandIn.IsEnabled = bars;
 
         ApplyList();
 

@@ -8,6 +8,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Fxpa.App;
 using Fxpa.Core;
 using Fxpa.Core.Data;
@@ -91,6 +92,36 @@ public class ReplayWorkflowTests
         }
 
         public string PlayTip => ToolTip.GetTip(Workspace.ReplayPlayButton) as string ?? string.Empty;
+
+        /// <summary>The price pane's title as the chart last painted it.</summary>
+        public string PriceTitle => Workspace.Chart.Surface!.Panes[0].Title!.Text;
+
+        /// <summary>How many pixels across a bar is drawn.</summary>
+        public float BarWidth => Session.View.ViewZoom * Session.View.Pitch;
+
+        /// <summary>
+        /// A sentence of the status bar as it is drawn: whole, or cut
+        /// short and ending in an ellipsis.
+        /// </summary>
+        public string Drawn(string sentence)
+        {
+            TextBlock cell = Workspace.GetVisualDescendants().OfType<TextBlock>()
+                .Single(block => block.Text == sentence && block.IsEffectivelyVisible);
+            return string.Concat(cell.TextLayout.TextLines
+                .SelectMany(line => line.TextRuns)
+                .Select(run => run.Text.ToString()));
+        }
+
+        /// <summary>Whether the newest bar's high and low lie inside the prices the plot shows.</summary>
+        public bool NewestBarIsWhole
+        {
+            get
+            {
+                Fxpa.Core.Charting.RectF window = Session.View.DrawingSpaceWindow();
+                Bar newest = Session.Bars[Session.Bars.Count - 1];
+                return newest.High <= window.Top + 0.00002f && newest.Low >= window.Y - 0.00002f;
+            }
+        }
 
         public Point InPlot(double across, double down)
         {
@@ -297,13 +328,16 @@ public class ReplayWorkflowTests
             // 1.5495, which is the bar's low as well; it touches 1.5496
             // and closes back at 1.5495: four pulses at one bar a second.
             Bar next = history[LastDayStart];
+            Assert.Equal("GBPUSD · M1  30/12/2010 23:59  O 1.5433  H 1.5435  L 1.5433  C 1.5435", stage.PriceTitle);
             var bids = new List<string>();
             var moves = new List<int>();
+            var titles = new List<string>();
             for (int tick = 0; tick < 4; tick++)
             {
                 Assert.Equal(1, stage.Pulse());
                 bids.Add(stage.Price[1]);
                 moves.Add(stage.Move);
+                titles.Add(stage.PriceTitle);
                 Assert.True(stage.Session.View.EndsAtTheLimit, $"the view fell behind at tick {tick + 1}");
             }
 
@@ -313,7 +347,19 @@ public class ReplayWorkflowTests
             Assert.Equal("1.5497", stage.Price[2]);
             Assert.Equal("GBPUSD · M1 · 2,641 bars", stage.Workspace.SummaryText);
             Assert.Contains("31/12/2010 10:00 · bar 2,641 of 3,300", stage.Workspace.ReplayStatusText);
-            Assert.StartsWith("GBPUSD · M1", stage.Workspace.Chart.Surface!.Panes[0].Title!.Runs[0].Text);
+
+            // The pane's title reads the bar being formed, tick by tick:
+            // its high is made by the third tick and its close moves
+            // with every one.
+            Assert.Equal(
+                new[]
+                {
+                    "GBPUSD · M1  31/12/2010 10:00  O 1.5495  H 1.5495  L 1.5495  C 1.5495",
+                    "GBPUSD · M1  31/12/2010 10:00  O 1.5495  H 1.5495  L 1.5495  C 1.5495",
+                    "GBPUSD · M1  31/12/2010 10:00  O 1.5495  H 1.5496  L 1.5495  C 1.5496",
+                    "GBPUSD · M1  31/12/2010 10:00  O 1.5495  H 1.5496  L 1.5495  C 1.5495",
+                },
+                titles);
             stage.Shot("one-bar-played");
         });
     }
@@ -441,16 +487,92 @@ public class ReplayWorkflowTests
             Assert.True(stage.Replay.IsActive);
             stage.Shot("restarted");
 
-            stage.Click(stage.Workspace.ReplayStopButton);
+            // Stop, from the menu and then from the tool row, each on a
+            // replay of its own.
+            void Stopped(string by)
+            {
+                Assert.False(stage.Replay.IsActive, $"{by} left the replay under way");
+                Assert.Equal(3300, stage.Session.Bars.Count);
+                Assert.Equal(string.Empty, stage.Workspace.ReplayStatusText);
+                Assert.Equal("GBPUSD · M1 · 3,300 bars", stage.Workspace.SummaryText);
+                Assert.Equal(new[] { "GBPUSD", "1.5592", "1.5594", "" }, stage.Price);
+                Assert.False(stage.Workspace.ReplayStopButton.IsEnabled);
+                Assert.True(stage.Session.View.EndsAtTheLimit);
+            }
 
-            Assert.False(stage.Replay.IsActive);
-            Assert.Equal(3300, stage.Session.Bars.Count);
-            Assert.Equal(string.Empty, stage.Workspace.ReplayStatusText);
-            Assert.Equal("GBPUSD · M1 · 3,300 bars", stage.Workspace.SummaryText);
-            Assert.Equal(new[] { "GBPUSD", "1.5592", "1.5594", "" }, stage.Price);
-            Assert.False(stage.Workspace.ReplayStopButton.IsEnabled);
-            Assert.True(stage.Session.View.EndsAtTheLimit);
+            stage.ChooseFromMenu("Chart", "Replay", "Stop");
+            Assert.False(stage.Workspace.MenuBar.IsOpen);
+            Stopped("the menu's Stop");
+            stage.Shot("stopped-from-the-menu");
+
+            stage.Click(stage.Workspace.ReplayPlayButton);
+            stage.Pulse(4);
+            Assert.Equal(LastDayStart + 1, stage.Session.Bars.Count);
+            stage.Click(stage.Workspace.ReplayStopButton);
+            Stopped("the tool row's Stop");
             stage.Shot("stopped");
+        });
+    }
+
+    [Fact]
+    public void A_change_of_period_while_playing_leaves_bars_wide_enough_to_watch()
+    {
+        OnThePlatform("period-change", stage =>
+        {
+            stage.Click(stage.Workspace.ReplayPlayButton);
+            stage.Pulse(6);
+            Assert.Equal(8f, stage.BarWidth, 2);
+            stage.Shot("m1-playing");
+
+            // The hours played so far are few, and their fit is wider
+            // than a bar's natural eight pixels: it is left as it is.
+            stage.ChoosePeriod(Interval.MIN60);
+            Assert.True(stage.Replay.IsPlaying);
+            Assert.StartsWith("Replay playing", stage.Workspace.ReplayStatusText);
+            Assert.True(stage.BarWidth >= 8f, $"an hour's bar is {stage.BarWidth} pixels across");
+            Assert.True(stage.Session.View.EndsAtTheLimit, "the hourly view does not end at the bar being formed");
+            Assert.True(stage.NewestBarIsWhole);
+            Assert.Equal(40, stage.Pulse());
+            Assert.True(stage.Session.View.EndsAtTheLimit);
+            stage.Shot("h1-playing");
+
+            // Back on the one-minute chart the fit of 2,700 bars rests
+            // at a pixel a bar, and the replay is given its eight again.
+            stage.ChoosePeriod(Interval.MIN1);
+            Assert.True(stage.Replay.IsPlaying);
+            Assert.Equal(8f, stage.BarWidth, 2);
+            Assert.True(stage.Session.View.EndsAtTheLimit, "the view does not end at the bar being formed");
+            Assert.True(stage.NewestBarIsWhole);
+            stage.Shot("m1-again");
+
+            float left = stage.Session.View.DrawingSpaceWindow().X;
+            Assert.Equal(4, stage.Pulse(4));
+            Assert.Equal(8f, stage.BarWidth, 2);
+            Assert.True(stage.Session.View.EndsAtTheLimit, "the view fell behind after the change of period");
+            Assert.True(stage.Session.View.DrawingSpaceWindow().X > left, "the view did not follow the next bar");
+            Assert.True(stage.NewestBarIsWhole);
+
+            // The same from the Chart menu, on a replay that is paused.
+            stage.Click(stage.Workspace.ReplayPlayButton);
+            Assert.False(stage.Replay.IsPlaying);
+            stage.ChooseFromMenu("Chart", "Period", "M5");
+            Assert.Equal(Interval.MIN5, stage.Session.Period);
+            stage.ChooseFromMenu("Chart", "Period", "M1");
+            Assert.Equal(8f, stage.BarWidth, 2);
+            Assert.True(stage.Session.View.EndsAtTheLimit);
+
+            // From then on the scale is the trader's own.
+            stage.Click(stage.Workspace.ZoomOutButton);
+            Assert.Equal(4f, stage.BarWidth, 2);
+            stage.Click(stage.Workspace.ReplayStepButton);
+            Assert.Equal(4f, stage.BarWidth, 2);
+            stage.Shot("zoomed-out-by-hand");
+
+            // With no replay a change of period is the plain fit it was.
+            stage.Click(stage.Workspace.ReplayStopButton);
+            stage.ChoosePeriod(Interval.MIN5);
+            stage.ChoosePeriod(Interval.MIN1);
+            Assert.Equal(1f, stage.BarWidth, 2);
         });
     }
 
@@ -625,6 +747,141 @@ public class ReplayWorkflowTests
             Assert.False(session.Replay.IsPlaying);
             Assert.False(workspace!.ReplayTimerRunning);
         });
+    }
+
+    [Fact]
+    public void In_the_smallest_window_the_replay_keeps_its_place_on_the_one_line_of_tools()
+    {
+        OnThePlatform("smallest", stage =>
+        {
+            WorkspaceControl workspace = stage.Workspace;
+            double chartTop = workspace.Chart.TranslatePoint(new Point(0, 0), stage.Window)!.Value.Y;
+            var replay = new Control[]
+            {
+                workspace.ReplayPlayButton, workspace.ReplayStepButton,
+                workspace.ReplayStopButton, workspace.ReplaySpeedChooser,
+            };
+
+            void OnOneLine(string when)
+            {
+                double row = stage.Centre(workspace.CursorButton).Y;
+                double left = stage.Centre(workspace.ToolButton(DrawingKind.Text)).X;
+                foreach (Control control in replay)
+                {
+                    Point centre = stage.Centre(control);
+                    Assert.True(Math.Abs(centre.Y - row) <= 1, $"{when}, a replay control is on a line of its own");
+                    Assert.True(centre.X > left, $"{when}, two replay controls are out of their order");
+                    Assert.True(
+                        centre.X + control.Bounds.Width / 2 <= TraderWindow.SmallestWidth,
+                        $"{when}, a replay control reaches past the window's edge");
+                    left = centre.X;
+                }
+
+                Assert.Equal(chartTop, workspace.Chart.TranslatePoint(new Point(0, 0), stage.Window)!.Value.Y);
+            }
+
+            OnOneLine("before a replay");
+
+            stage.Click(workspace.ReplayPlayButton);
+            Assert.True(stage.Replay.IsPlaying);
+            stage.Pulse(4);
+            OnOneLine("while playing");
+            stage.ChooseSpeed(5);
+            Assert.Equal(5, stage.Replay.Speed);
+            stage.Pulse(4);
+            Assert.Equal(LastDayStart + 6, stage.Session.Bars.Count);
+            stage.Shot("playing");
+
+            stage.Click(workspace.ReplayStepButton);
+            Assert.False(stage.Replay.IsPlaying);
+            OnOneLine("paused");
+            stage.Click(workspace.ReplayStopButton);
+            Assert.False(stage.Replay.IsActive);
+            OnOneLine("stopped");
+        }, (int)TraderWindow.SmallestWidth, (int)TraderWindow.SmallestHeight);
+    }
+
+    [Theory]
+    [InlineData(800, 600)]
+    [InlineData(1024, 640)]
+    [InlineData(1280, 760)]
+    [InlineData(1920, 1040)]
+    public void While_a_replay_runs_the_status_bar_cuts_no_word_and_the_summary_gives_way_before_the_hint(
+        int width, int height)
+    {
+        OnThePlatform($"status-{width}", stage =>
+        {
+            WorkspaceControl workspace = stage.Workspace;
+            const string Summary = "GBPUSD · M1 · 3,300 bars";
+
+            // A sentence is drawn whole, or cut between two of its
+            // words and ended with an ellipsis: never between two
+            // letters or figures.
+            void EndsOnAWord(string sentence)
+            {
+                string drawn = stage.Drawn(sentence);
+                if (drawn == sentence)
+                {
+                    return;
+                }
+
+                Assert.EndsWith("…", drawn);
+                string kept = drawn[..^1];
+                Assert.StartsWith(kept, sentence);
+                Assert.True(kept.Length > 0, $"nothing of '{sentence}' is drawn");
+                Assert.False(
+                    char.IsLetterOrDigit(kept[^1]) && char.IsLetterOrDigit(sentence[kept.Length]),
+                    $"'{sentence}' is cut inside a word: '{drawn}'");
+            }
+
+            // With no replay the bar holds the hint and the summary whole.
+            string idle = workspace.HintText;
+            Assert.Equal(idle, stage.Drawn(idle));
+            Assert.Equal(Summary, workspace.SummaryText);
+            Assert.Equal(Summary, stage.Drawn(Summary));
+
+            stage.Click(workspace.ReplayPlayButton);
+            stage.Pulse(4);
+            string replay = workspace.ReplayStatusText;
+            Assert.Equal("Replay playing · 31/12/2010 10:00 · bar 2,641 of 3,300", replay);
+            Assert.Equal(replay, stage.Drawn(replay));
+            EndsOnAWord(idle);
+
+            // The three are whole together only in a bar wide enough;
+            // in a narrower one the summary is the cell that goes, and
+            // the hint is whole wherever the bar holds it beside the
+            // replay.
+            bool roomForAll = width >= 1280;
+            Assert.Equal(roomForAll ? "GBPUSD · M1 · 2,641 bars" : string.Empty, workspace.SummaryText);
+            if (width >= 1024)
+            {
+                Assert.Equal(idle, stage.Drawn(idle));
+            }
+
+            Assert.Equal(idle, ToolTip.GetTip(workspace.GetVisualDescendants().OfType<TextBlock>()
+                .Single(block => block.Text == idle)) as string);
+            stage.Shot("playing");
+
+            // An armed tool's next step is a longer sentence, and it is
+            // cut by the same rule.
+            foreach (DrawingKind kind in DrawingKinds.All)
+            {
+                stage.Click(workspace.ToolButton(kind));
+                Assert.NotEqual(idle, workspace.HintText);
+                EndsOnAWord(workspace.HintText);
+                Assert.Equal(replay, stage.Drawn(replay));
+            }
+
+            stage.Shot("armed-while-playing");
+            stage.Key(PhysicalKey.Escape);
+            Assert.Equal(idle, workspace.HintText);
+
+            // The summary is back when the replay's cell has gone.
+            stage.Click(workspace.ReplayStopButton);
+            Assert.Equal(Summary, workspace.SummaryText);
+            Assert.Equal(Summary, stage.Drawn(Summary));
+            Assert.Equal(idle, stage.Drawn(idle));
+        }, width, height);
     }
 
     [Fact]

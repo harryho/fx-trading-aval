@@ -274,15 +274,28 @@ public class WorkspaceChromeTests
             Assert.True(watchlist.Y >= cursor.Bottom, "the side column is not under the tool row");
 
             // The tool row is one line at any size the trader can make
-            // the window.
+            // the window. Where that is too narrow for every tool, the
+            // zooms and the indicators' button have left the row for
+            // the menu its last button opens; in a window with room for
+            // all of them that button is not shown.
             var row = new List<Control>
             {
                 workspace.SessionChooser, workspace.PeriodChooser, workspace.CursorButton, workspace.CrosshairButton,
                 workspace.ZoomInButton, workspace.ZoomOutButton, workspace.FitButton, workspace.IndicatorsButton,
+                workspace.ReplayPlayButton, workspace.ReplayStepButton, workspace.ReplayStopButton,
+                workspace.ReplaySpeedChooser, workspace.MoreToolsButton,
             };
             row.AddRange(DrawingKinds.All.Select(kind => (Control)workspace.ToolButton(kind)));
+            Assert.Equal(
+                width < 1024
+                    ? new Control[]
+                    {
+                        workspace.ZoomInButton, workspace.ZoomOutButton, workspace.FitButton, workspace.IndicatorsButton,
+                    }
+                    : new Control[] { workspace.MoreToolsButton },
+                row.Where(control => !control.IsVisible));
             double left = -1;
-            foreach (Control control in row.OrderBy(control => stage.Placed(control).X))
+            foreach (Control control in row.Where(control => control.IsVisible).OrderBy(control => stage.Placed(control).X))
             {
                 Rect placed = stage.Placed(control);
                 Assert.True(window.Contains(placed), $"{control.GetType().Name} at {placed} is not inside the window");
@@ -306,6 +319,95 @@ public class WorkspaceChromeTests
             Assert.NotEqual(string.Empty, workspace.HintText);
             stage.Shot("opened");
         }, width, height);
+    }
+
+    [Fact]
+    public void In_a_narrow_window_the_tools_that_left_the_row_are_run_from_the_menu_at_its_end()
+    {
+        OnThePlatform("more-tools", stage =>
+        {
+            WorkspaceControl workspace = stage.Workspace;
+            AnalysisSession session = stage.Session;
+            Button more = workspace.MoreToolsButton;
+            var menu = Assert.IsType<MenuFlyout>(more.Flyout);
+            var zooms = new Control[] { workspace.ZoomInButton, workspace.ZoomOutButton, workspace.FitButton };
+
+            string[] Offered() => menu.Items.OfType<MenuItem>().Where(item => item.IsVisible)
+                .Select(item => ((string)item.Header!).Replace("_", string.Empty)).ToArray();
+
+            void Choose(string header)
+            {
+                stage.Click(more);
+                Assert.True(menu.IsOpen, "a click on the row's last button did not open its menu");
+                MenuItem item = menu.Items.OfType<MenuItem>()
+                    .Single(entry => ((string)entry.Header!).Replace("_", string.Empty) == header);
+                Assert.True(item.IsEffectivelyVisible && item.IsEffectivelyEnabled, $"'{header}' cannot be chosen");
+                stage.Click(item);
+                Assert.False(menu.IsOpen, $"the menu stayed open after '{header}'");
+            }
+
+            // The smallest window: the indicators' button and the zooms
+            // are in the menu, and the row's last button says so.
+            Assert.True(more.IsVisible);
+            Assert.All(zooms, zoom => Assert.False(zoom.IsVisible));
+            Assert.False(workspace.IndicatorsButton.IsVisible);
+            Assert.Equal(new[] { "Indicators…", "Zoom In", "Zoom Out", "Fit screen" }, Offered());
+            Assert.StartsWith("More tools", ToolTip.GetTip(more) as string);
+            Assert.True(stage.Placed(more).X >= stage.Placed(workspace.ReplaySpeedChooser).Right);
+            stage.Click(more);
+            Assert.True(menu.IsOpen);
+            stage.Shot("menu");
+            stage.Click(more);
+
+            float fitted = session.View.ViewZoom;
+            Choose("Zoom In");
+            Assert.Equal(fitted * 2, session.View.ViewZoom, 3);
+            Choose("Zoom In");
+            Assert.Equal(fitted * 4, session.View.ViewZoom, 3);
+            Choose("Zoom Out");
+            Assert.Equal(fitted * 2, session.View.ViewZoom, 3);
+            Choose("Fit screen");
+            Assert.Equal(fitted, session.View.ViewZoom, 3);
+
+            Choose("Indicators…");
+            Assert.NotNull(workspace.IndicatorPickerDialog);
+            workspace.IndicatorPickerDialog!.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(workspace.IndicatorPickerDialog);
+
+            // A little wider and the zooms are back on the row; the
+            // indicators' button is the first to leave and the last
+            // to return.
+            stage.Window.Width = 900;
+            stage.Painted();
+            Assert.All(zooms, zoom => Assert.True(zoom.IsVisible));
+            Assert.False(workspace.IndicatorsButton.IsVisible);
+            Assert.True(more.IsVisible);
+            Assert.Equal(new[] { "Indicators…" }, Offered());
+            Assert.Equal(stage.Centre(workspace.CursorButton).Y, stage.Centre(workspace.ReplaySpeedChooser).Y, 1);
+            stage.Shot("900-wide");
+
+            // With room for every tool the button has nothing to offer
+            // and is gone.
+            stage.Window.Width = 1024;
+            stage.Painted();
+            Assert.True(workspace.IndicatorsButton.IsVisible);
+            Assert.All(zooms, zoom => Assert.True(zoom.IsVisible));
+            Assert.False(more.IsVisible);
+            Assert.Empty(Offered());
+            float wide = session.View.ViewZoom;
+            stage.Click(workspace.ZoomInButton);
+            Assert.Equal(wide * 2, session.View.ViewZoom, 3);
+            stage.Click(workspace.FitButton);
+
+            // And narrow again they leave as they did.
+            stage.Window.Width = 800;
+            stage.Painted();
+            Assert.True(more.IsVisible);
+            Assert.Equal(new[] { "Indicators…", "Zoom In", "Zoom Out", "Fit screen" }, Offered());
+            Assert.Equal(stage.Centre(workspace.CursorButton).Y, stage.Centre(workspace.ReplaySpeedChooser).Y, 1);
+            Assert.True(stage.Placed(more).Right <= 800);
+        }, 800, 600);
     }
 
     [Fact]

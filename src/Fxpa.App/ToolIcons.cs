@@ -33,6 +33,7 @@ internal static class ToolIcons
     public const string Pause = "M4,3 h2.6 v10 h-2.6 Z M9.4,3 h2.6 v10 h-2.6 Z";
     public const string Step = "M3,3 L9.5,8 L3,13 Z M11.2,3 h1.8 v10 h-1.8 Z";
     public const string Stop = "M4,4 h8 v8 h-8 Z";
+    public const string More = "M3.5,4 L7.5,8 L3.5,12 M8.5,4 L12.5,8 L8.5,12";
 
     /// <summary>
     /// The icon for a button, at the size the text beside it is read at.

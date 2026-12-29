@@ -418,6 +418,54 @@ public class SessionReplayTests
     }
 
     [Fact]
+    public void A_change_of_period_during_a_replay_ends_on_bars_wide_enough_to_watch()
+    {
+        AnalysisSession session = Fitted(out ChartHostBinding host);
+        session.Replay.Play();
+        Assert.True(Painted(session, host));
+        Assert.Equal(1f, session.View.ViewZoom, 3);
+
+        // The hours played so far are few, and their fit is wider than
+        // a bar's natural width: it is left as it is.
+        session.SetPeriod(Interval.MIN60);
+        Assert.True(Painted(session, host));
+        Assert.True(session.View.ViewZoom > 1f, $"the hourly bars rest at a zoom of {session.View.ViewZoom}");
+        Assert.True(session.View.EndsAtTheLimit);
+
+        // The one-minute bars fit at a pixel each, and the zoom's own
+        // three steps bring them to eight.
+        session.SetPeriod(Interval.MIN1);
+        Assert.True(Painted(session, host));
+        Assert.Equal(1f, session.View.ViewZoom, 3);
+        Assert.True(session.View.EndsAtTheLimit);
+        Bar newest = session.Bars[session.Bars.Count - 1];
+        RectF window = session.View.DrawingSpaceWindow();
+        Assert.True(newest.High <= window.Top + 0.00002f && newest.Low >= window.Y - 0.00002f);
+
+        // A fit that is no power of two below the natural width is
+        // doubled until it is at least that, on a paused replay as on a
+        // playing one.
+        session.Replay.Pause();
+        session.SetPeriod(Interval.MIN5);
+        Assert.True(Painted(session, host));
+        Assert.InRange(session.View.ViewZoom, 1f, 1.999f);
+        Assert.True(session.View.EndsAtTheLimit);
+
+        // A change of period no host has painted before the replay
+        // stops owes the whole history its plain fit: a pixel a bar.
+        session.SetPeriod(Interval.MIN1);
+        session.Replay.Stop();
+        Assert.True(Painted(session, host));
+        Assert.Equal(3300, session.Bars.Count);
+        Assert.Equal(1f, session.View.ViewZoom * session.View.Pitch, 3);
+
+        // And with no replay a change of period is the fit and no more.
+        session.SetPeriod(Interval.MIN5);
+        Assert.True(Painted(session, host));
+        Assert.True(session.View.ViewZoom < 1f, $"with no replay the fit was zoomed to {session.View.ViewZoom}");
+    }
+
+    [Fact]
     public void Each_pulse_is_announced_as_a_tick_and_a_load_ends_the_replay()
     {
         AnalysisSession session = Fitted(out _);
