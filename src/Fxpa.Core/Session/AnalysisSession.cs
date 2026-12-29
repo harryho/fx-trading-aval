@@ -67,6 +67,7 @@ public sealed partial class AnalysisSession
     /// </summary>
     public void LoadBars(IReadOnlyList<Bar> bars)
     {
+        _replay?.Abandon();
         _sourceBars.Clear();
         _sourceBars.AddRange(bars);
         _bars = IntervalBucketer.Bucket(_sourceBars, Period);
@@ -83,7 +84,7 @@ public sealed partial class AnalysisSession
     public void SetPeriod(Interval interval)
     {
         Period = interval;
-        _bars = IntervalBucketer.Bucket(_sourceBars, interval);
+        _bars = IntervalBucketer.Bucket(Feedstock, interval);
         RecomputeIndicators();
         RaisePeriodChanged(interval);
 

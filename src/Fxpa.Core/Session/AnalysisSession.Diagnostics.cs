@@ -30,6 +30,7 @@ public sealed partial class AnalysisSession
             Drawings = Drawings.Count,
             SelectedDrawings = Drawings.SelectedCount,
             Bars = _bars.Count,
+            Replay = Replay.Place,
         };
     }
 

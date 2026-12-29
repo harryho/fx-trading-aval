@@ -106,6 +106,7 @@ public class ReadoutTests
                 "last failure: failed data load: no file",
                 "tool: none",
                 "drawings: 0 (0 selected)",
+                "replay: off",
             },
             snapshot.Describe().Select(line => line.Key + ": " + line.Value));
         Assert.Equal(

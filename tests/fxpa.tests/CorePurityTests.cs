@@ -371,7 +371,7 @@ public class CorePurityTests
             bool movesTheViewItself =
                 (declaringType == "Fxpa.Core.Charting.ChartViewState"
                     && memberName is "Pan" or "PanAcross" or "Zoom" or "ZoomAcross" or "ZoomVertical"
-                        or "FitToScreen" or "ScrollToEnd" or "SyncGeometry")
+                        or "FitToScreen" or "ScrollToEnd" or "EndAtTheLimit" or "SyncGeometry")
                 || declaringType is "Fxpa.Core.Charting.WheelDispatch" or "Fxpa.Core.Charting.WheelDecision"
                 || (declaringType == "Fxpa.Core.Session.AnalysisSession" && memberName == "FitPrices");
 

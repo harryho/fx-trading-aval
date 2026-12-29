@@ -10,12 +10,14 @@ namespace Fxpa.Core.Session;
 /// How a session's data changed. The source distinguishes the initial
 /// update from the later ones and fits the drawing space on the initial
 /// one. A change of period is a later update that owes a fit as well,
-/// because here it replaces the series.
+/// because here it replaces the series. A tick is the replay's: the
+/// series grows or its newest bar changes, and no fit is owed.
 /// </summary>
 public enum DataUpdateKind
 {
     Initial,
     Later,
+    Tick,
 }
 
 /// <summary>
@@ -89,17 +91,47 @@ public sealed partial class AnalysisSession
     /// is whether the view was fitted. The fit is the series' own: a
     /// binding of bars the session has since replaced, by a reload or a
     /// change of period, was painted with those bars and cannot spend it.
+    /// A view that was following the replay is brought to the new newest
+    /// bar here as well, at the scale it has, and answers the same way.
+    /// A replay that has just started on bars drawn narrower than their
+    /// natural width is first zoomed in, by the zoom's own step, until
+    /// they are at least that wide: a bar a pixel wide cannot be watched
+    /// as it forms.
     /// </summary>
     public bool ApplyFit(SessionBinding binding)
     {
-        if (!_fitOwed || !ReferenceEquals(binding.Bars, _bars))
+        if (!ReferenceEquals(binding.Bars, _bars))
         {
             return false;
         }
 
-        _fitOwed = false;
-        FitView();
-        return true;
+        bool moved = false;
+        if (_fitOwed)
+        {
+            _fitOwed = false;
+            _followOwed = _readableOwed;
+            FitView();
+            moved = true;
+        }
+
+        if (_followOwed)
+        {
+            _followOwed = false;
+            if (_readableOwed)
+            {
+                _readableOwed = false;
+                while (View.ViewZoom < 1f)
+                {
+                    View.Zoom(default, 2f);
+                }
+            }
+
+            View.EndAtTheLimit();
+            FitPrices();
+            moved = true;
+        }
+
+        return moved;
     }
 
     /// <summary>

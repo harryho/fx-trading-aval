@@ -1,0 +1,523 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Fxpa.Core;
+using Fxpa.Core.Charting;
+using Fxpa.Core.Data;
+using Fxpa.Core.Indicators;
+using Fxpa.Core.Session;
+using Fxpa.Core.Trading;
+using Xunit;
+
+namespace fxpa.tests;
+
+/// <summary>
+/// The session's replay, on the bundled history and with no window and
+/// no clock: where it starts, what a pulse, a step, a stop and a restart
+/// do to the bars the session draws, what the session quotes, and when
+/// the view follows the newest bar.
+/// </summary>
+public class SessionReplayTests
+{
+    private const int ChartWidth = 720;
+    private const int ChartHeight = 539;
+
+    // The bundled history's last day starts at its 2,641st bar and holds 660.
+    private const int LastDayStart = 2640;
+
+    private static AnalysisSession Fitted(out ChartHostBinding host)
+    {
+        AppConst.InitAppSettings();
+        var session = new AnalysisSession(Symbol.GBPUSD);
+        session.LoadBars(DrawingFixture.BundledBars());
+        host = new ChartHostBinding();
+        host.Bind(session, ChartHeight);
+        DrawingFixture.Paint(session, out _, ChartWidth, ChartHeight).Dispose();
+        Assert.True(session.ApplyFit(host.Binding!));
+        return session;
+    }
+
+    /// <summary>One paint pass as the chart host runs it; the answer is whether the view then moved.</summary>
+    private static bool Painted(AnalysisSession session, ChartHostBinding host)
+    {
+        DrawingFixture.Paint(session, out _, ChartWidth, ChartHeight).Dispose();
+        bool moved = session.ApplyFit(host.Binding!);
+        if (moved)
+        {
+            DrawingFixture.Paint(session, out _, ChartWidth, ChartHeight).Dispose();
+        }
+
+        return moved;
+    }
+
+    [Fact]
+    public void Before_any_replay_the_session_quotes_its_newest_close()
+    {
+        AnalysisSession session = Fitted(out _);
+
+        Assert.False(session.Replay.IsActive);
+        Assert.False(session.Replay.IsPlaying);
+        Assert.Equal(new Quote(new DateTime(2010, 12, 31, 20, 59, 0), 1.5592, 1.5594), session.Quote);
+        Assert.Equal(0, session.Replay.LastMove);
+        Assert.Equal(string.Empty, session.Replay.Status);
+
+        // A session with no bars has no price, and nothing to play.
+        var empty = new AnalysisSession(Symbol.USDJPY);
+        Assert.Null(empty.Quote);
+        Assert.False(empty.Replay.Play());
+        Assert.False(empty.Replay.StepBar());
+        Assert.False(empty.Replay.IsActive);
+    }
+
+    [Fact]
+    public void Play_from_a_view_that_shows_the_newest_bar_starts_at_the_last_days_first_bar()
+    {
+        AnalysisSession session = Fitted(out _);
+        List<Bar> history = DrawingFixture.BundledBars();
+        Assert.Equal(new DateTime(2010, 12, 31).Date, history[LastDayStart].Time.Date);
+        Assert.NotEqual(history[LastDayStart].Time.Date, history[LastDayStart - 1].Time.Date);
+
+        Assert.True(session.Replay.Play());
+
+        Assert.True(session.Replay.IsActive);
+        Assert.True(session.Replay.IsPlaying);
+        Assert.Equal(LastDayStart, session.Replay.Position);
+        Assert.Equal(3300, session.Replay.Length);
+        Assert.Equal(history.Take(LastDayStart), session.Bars);
+
+        Bar shown = history[LastDayStart - 1];
+        Assert.Equal(new Quote(shown.Time, shown.Close, Math.Round(shown.Close + 0.0002, 10)), session.Quote);
+    }
+
+    [Fact]
+    public void Play_from_a_view_scrolled_back_starts_at_the_bar_at_its_right_edge()
+    {
+        AnalysisSession session = Fitted(out ChartHostBinding host);
+
+        // A thousand columns back at a pixel a bar: the plot's right edge
+        // stands a thousand bars before the newest.
+        session.DragView(new Pt(1000f, 0f), free: false);
+        Painted(session, host);
+        Assert.False(session.View.EndsAtTheLimit);
+        RectF window = session.View.DrawingSpaceWindow();
+        int atTheEdge = (int)(window.Right / session.View.Pitch);
+        Assert.InRange(atTheEdge, 2298, 2302);
+
+        Assert.True(session.Replay.Play());
+
+        Assert.Equal(atTheEdge, session.Replay.Position);
+        Assert.Equal(atTheEdge, session.Bars.Count);
+
+        // The bars that were ahead of the edge are gone, and the view now
+        // ends at the newest of those left.
+        Assert.True(Painted(session, host));
+        Assert.True(session.View.EndsAtTheLimit);
+    }
+
+    [Fact]
+    public void A_pulse_plays_as_many_ticks_as_the_speed_while_playing_and_none_while_paused()
+    {
+        AnalysisSession session = Fitted(out _);
+        List<Bar> history = DrawingFixture.BundledBars();
+        Bar next = history[LastDayStart];
+        session.Replay.Play();
+        Assert.Equal(1, session.Replay.Speed);
+
+        // At one bar a second a pulse is a quarter of a bar: the bar's
+        // open first, as a bar of its own.
+        Assert.Equal(1, session.Replay.Pulse());
+        Assert.Equal(LastDayStart + 1, session.Bars.Count);
+        Assert.Equal(new Bar(next.Time, next.Open, next.Open, next.Open, next.Open, 0d), session.Bars[LastDayStart]);
+        Assert.Equal(next.Open, session.Quote!.Value.Bid);
+
+        session.Replay.Pulse();
+        session.Replay.Pulse();
+        Assert.Equal(1, session.Replay.Pulse());
+        Assert.Equal(next, session.Bars[LastDayStart]);
+        Assert.Equal(LastDayStart + 1, session.Replay.Position);
+
+        // Five bars a second: five ticks a pulse, a bar and a quarter.
+        Assert.True(session.Replay.SetSpeed(5));
+        Assert.Equal(5, session.Replay.Pulse());
+        Assert.Equal(LastDayStart + 3, session.Bars.Count);
+        Assert.Equal(history[LastDayStart + 1], session.Bars[LastDayStart + 1]);
+
+        // A speed that is not offered is refused.
+        Assert.False(session.Replay.SetSpeed(7));
+        Assert.Equal(5, session.Replay.Speed);
+
+        session.Replay.Pause();
+        Assert.False(session.Replay.IsPlaying);
+        Assert.True(session.Replay.IsActive);
+        Assert.Equal(0, session.Replay.Pulse());
+        Assert.Equal(LastDayStart + 3, session.Bars.Count);
+    }
+
+    [Fact]
+    public void A_step_plays_one_bar_and_leaves_the_replay_paused()
+    {
+        AnalysisSession session = Fitted(out _);
+        List<Bar> history = DrawingFixture.BundledBars();
+
+        // The first step starts the replay, paused, and plays its first bar.
+        Assert.True(session.Replay.StepBar());
+        Assert.True(session.Replay.IsActive);
+        Assert.False(session.Replay.IsPlaying);
+        Assert.Equal(history.Take(LastDayStart + 1), session.Bars);
+
+        // A step while playing pauses, and finishes the bar being formed.
+        session.Replay.Play();
+        session.Replay.Pulse();
+        Assert.True(session.Replay.StepBar());
+        Assert.False(session.Replay.IsPlaying);
+        Assert.Equal(history.Take(LastDayStart + 2), session.Bars);
+    }
+
+    public static TheoryData<Interval> EveryPeriod()
+    {
+        var periods = new TheoryData<Interval>();
+        foreach (Interval period in Enum.GetValues<Interval>())
+        {
+            periods.Add(period);
+        }
+
+        return periods;
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryPeriod))]
+    public void A_step_finishes_the_charts_bar_at_every_period(Interval period)
+    {
+        AnalysisSession session = Fitted(out _);
+        session.SetPeriod(period);
+        IReadOnlyList<Bar> whole = IntervalBucketer.Bucket(DrawingFixture.BundledBars(), period);
+
+        session.Replay.Play();
+        session.Replay.Pause();
+        int shown = session.Bars.Count;
+        bool formed = session.Bars[shown - 1] == whole[shown - 1];
+
+        // The chart's last bar is finished where the replay started
+        // inside it, and otherwise the next one is played whole.
+        Assert.True(session.Replay.StepBar());
+        int after = formed ? shown + 1 : shown;
+        Assert.Equal(whole.Take(after), session.Bars);
+
+        // A step from inside a bar finishes that bar and goes no further.
+        session.Replay.Play();
+        session.Replay.Pulse();
+        Assert.True(session.Replay.StepBar());
+        Assert.False(session.Replay.IsPlaying);
+        Assert.Equal(whole.Take(after + 1), session.Bars);
+    }
+
+    [Fact]
+    public void On_an_hourly_chart_a_step_plays_the_hour_and_the_status_counts_hours()
+    {
+        AnalysisSession session = Fitted(out _);
+        session.SetPeriod(Interval.MIN60);
+        List<Bar> history = DrawingFixture.BundledBars();
+
+        // The hours are counted from the history's first bar, at 14:40,
+        // so the last day's first forty minutes are an hour's bar.
+        Assert.True(session.Replay.StepBar());
+        Assert.Equal(LastDayStart + 40, session.Replay.Position);
+        Bar hour = session.Bars[session.Bars.Count - 1];
+        Assert.Equal(new DateTime(2010, 12, 31, 9, 40, 0), hour.Time);
+        Assert.Equal(history[LastDayStart].Open, hour.Open);
+        Assert.Equal(history[LastDayStart + 39].Close, hour.Close);
+        Assert.Equal("Replay paused · 31/12/2010 10:39 · bar 56 of 67", session.Replay.Status);
+
+        Assert.True(session.Replay.StepBar());
+        Assert.Equal(LastDayStart + 100, session.Replay.Position);
+        Assert.Equal("Replay paused · 31/12/2010 11:39 · bar 57 of 67", session.Replay.Status);
+
+        // The place is counted in the chart's bars at whatever period it
+        // is read: the same replay on the one-minute chart.
+        session.SetPeriod(Interval.MIN1);
+        Assert.Equal("Replay paused · 31/12/2010 11:39 · bar 2,740 of 3,300", session.Replay.Status);
+    }
+
+    [Fact]
+    public void The_speed_counts_the_charts_bars_so_four_pulses_at_one_bar_a_second_make_one()
+    {
+        AnalysisSession session = Fitted(out _);
+        session.SetPeriod(Interval.MIN5);
+        IReadOnlyList<Bar> whole = IntervalBucketer.Bucket(DrawingFixture.BundledBars(), Interval.MIN5);
+        session.Replay.Play();
+        int shown = session.Bars.Count;
+
+        // A five-minute bar is five of the history's bars and twenty
+        // ticks: a quarter of a second plays five of them.
+        Assert.Equal(5, session.Replay.Pulse());
+        Assert.Equal(shown + 1, session.Bars.Count);
+        Assert.Equal(LastDayStart + 2, session.Replay.Position);
+        Assert.Equal(5, session.Replay.Pulse());
+        Assert.Equal(5, session.Replay.Pulse());
+        Assert.Equal(5, session.Replay.Pulse());
+        Assert.Equal(whole.Take(shown + 1), session.Bars);
+        Assert.Equal(LastDayStart + 5, session.Replay.Position);
+
+        // Two bars a second: half a bar a pulse.
+        session.Replay.SetSpeed(2);
+        Assert.Equal(10, session.Replay.Pulse());
+        Assert.Equal(10, session.Replay.Pulse());
+        Assert.Equal(whole.Take(shown + 2), session.Bars);
+
+        // The last day's first hour bar holds forty of the history's bars,
+        // and a quarter of a second plays a quarter of them.
+        session.Replay.SetSpeed(1);
+        session.SetPeriod(Interval.MIN60);
+        Assert.Equal(40, session.Replay.Pulse());
+    }
+
+    [Fact]
+    public void The_replay_ends_paused_on_the_whole_history_and_play_is_then_refused()
+    {
+        AnalysisSession session = Fitted(out _);
+        session.Replay.Play();
+        session.Replay.SetSpeed(60);
+
+        int pulses = 0;
+        while (session.Replay.IsPlaying)
+        {
+            session.Replay.Pulse();
+            pulses++;
+        }
+
+        // 660 bars of four ticks, sixty ticks a pulse.
+        Assert.Equal(44, pulses);
+        Assert.True(session.Replay.AtEnd);
+        Assert.True(session.Replay.IsActive);
+        Assert.Equal(DrawingFixture.BundledBars(), session.Bars);
+        Assert.False(session.Replay.Play());
+        Assert.False(session.Replay.StepBar());
+        Assert.False(session.Replay.IsPlaying);
+    }
+
+    [Fact]
+    public void Stop_shows_the_whole_history_and_restart_goes_back_to_where_the_replay_began()
+    {
+        AnalysisSession session = Fitted(out _);
+        session.Replay.Play();
+        session.Replay.SetSpeed(10);
+        session.Replay.Pulse();
+        Assert.Equal(LastDayStart + 3, session.Bars.Count);
+
+        Assert.True(session.Replay.Restart());
+        Assert.Equal(LastDayStart, session.Bars.Count);
+        Assert.False(session.Replay.IsPlaying);
+        Assert.Equal(10, session.Replay.Speed);
+
+        session.Replay.Stop();
+        Assert.False(session.Replay.IsActive);
+        Assert.Equal(3300, session.Bars.Count);
+        Assert.Equal(1.5592, session.Quote!.Value.Bid);
+
+        // With no replay under way there is nothing to restart or stop.
+        Assert.False(session.Replay.Restart());
+        session.Replay.Stop();
+        Assert.Equal(3300, session.Bars.Count);
+    }
+
+    [Fact]
+    public void The_period_buckets_the_bars_played_so_far_and_the_indicators_follow_them()
+    {
+        AnalysisSession session = Fitted(out _);
+        session.AddIndicator(new CatalogueIndicator(IndicatorCatalog.Get("Sma")));
+        session.Replay.Play();
+        session.SetPeriod(Interval.MIN5);
+
+        IReadOnlyList<Bar> played = DrawingFixture.BundledBars().Take(LastDayStart).ToList();
+        Assert.Equal(IntervalBucketer.Bucket(played, Interval.MIN5), session.Bars);
+        int before = session.Bars.Count;
+
+        // A tick moves the newest five-minute bar's close, or opens the
+        // next one; the indicator is computed over the bars as they are.
+        session.Replay.Pulse();
+        Bar newest = session.Bars[session.Bars.Count - 1];
+        Assert.Equal(session.Quote!.Value.Bid, newest.Close);
+        Assert.InRange(session.Bars.Count, before, before + 1);
+        Assert.Equal(session.Bars.Count, session.Indicators[0].Outputs[0].Values.Length);
+        Assert.Equal(Interval.MIN5, session.Period);
+    }
+
+    [Fact]
+    public void A_view_at_the_newest_bar_follows_the_replay_and_a_view_scrolled_back_stays()
+    {
+        AnalysisSession session = Fitted(out ChartHostBinding host);
+        session.Replay.Play();
+        Assert.True(Painted(session, host));
+        float zoom = session.View.ViewZoom;
+
+        // A bar more: the view keeps its scale and ends at the new bar,
+        // with that bar inside its prices.
+        session.Replay.SetSpeed(5);
+        session.Replay.Pulse();
+        Assert.True(Painted(session, host));
+        Assert.True(session.View.EndsAtTheLimit);
+        Assert.Equal(zoom, session.View.ViewZoom);
+        RectF window = session.View.DrawingSpaceWindow();
+        Bar newest = session.Bars[session.Bars.Count - 1];
+        Assert.True(newest.High <= window.Top + 0.00002f && newest.Low >= window.Y - 0.00002f);
+
+        // Scrolled back to look at older bars, the trader is left there.
+        session.DragView(new Pt(300f, 0f), free: false);
+        Painted(session, host);
+        Assert.False(session.View.EndsAtTheLimit);
+        RectF held = session.View.DrawingSpaceWindow();
+
+        session.Replay.Pulse();
+        Assert.False(Painted(session, host));
+        Assert.Equal(held, session.View.DrawingSpaceWindow());
+
+        // Back at the newest bar the view follows again.
+        session.FitView();
+        session.Replay.Pulse();
+        Assert.True(Painted(session, host));
+        Assert.True(session.View.EndsAtTheLimit);
+    }
+
+    [Fact]
+    public void A_replay_that_starts_on_bars_a_pixel_wide_zooms_in_to_their_natural_width()
+    {
+        AnalysisSession session = Fitted(out ChartHostBinding host);
+
+        // The fit of 3,300 bars rests at the floor of a pixel a bar.
+        Assert.Equal(1f, session.View.ViewZoom * session.View.Pitch, 3);
+
+        session.Replay.Play();
+        Assert.True(Painted(session, host));
+
+        // Three steps of the zoom: two, four, then eight pixels a bar.
+        Assert.Equal(1f, session.View.ViewZoom, 3);
+        Assert.True(session.View.EndsAtTheLimit);
+        Bar newest = session.Bars[session.Bars.Count - 1];
+        RectF window = session.View.DrawingSpaceWindow();
+        Assert.True(newest.High <= window.Top + 0.00002f && newest.Low >= window.Y - 0.00002f);
+
+        // The trader's own scale is theirs from then on: a zoom out
+        // stays through the pulses, a restart and a stop.
+        session.ZoomView(new Pt(window.Right, window.Y), 0.5f);
+        float chosen = session.View.ViewZoom;
+        session.Replay.Pulse();
+        Painted(session, host);
+        session.Replay.Restart();
+        Painted(session, host);
+        session.Replay.Stop();
+        Painted(session, host);
+        Assert.Equal(chosen, session.View.ViewZoom);
+        Assert.True(session.View.EndsAtTheLimit);
+
+        // A scale already wider than the natural one is left alone.
+        session.ZoomView(new Pt(window.Right, window.Y), 8f);
+        float wide = session.View.ViewZoom;
+        session.Replay.Play();
+        Painted(session, host);
+        Assert.Equal(wide, session.View.ViewZoom);
+    }
+
+    [Fact]
+    public void Each_pulse_is_announced_as_a_tick_and_a_load_ends_the_replay()
+    {
+        AnalysisSession session = Fitted(out _);
+        var kinds = new List<DataUpdateKind>();
+        int changes = 0;
+        session.DataUpdated += (_, kind) => kinds.Add(kind);
+        session.Replay.Changed += _ => changes++;
+
+        session.Replay.Play();
+        session.Replay.Pulse();
+        session.Replay.Pause();
+
+        Assert.Equal(new[] { DataUpdateKind.Tick, DataUpdateKind.Tick }, kinds);
+        Assert.Equal(3, changes);
+
+        session.LoadBars(DrawingFixture.BundledBars());
+        Assert.False(session.Replay.IsActive);
+        Assert.False(session.Replay.IsPlaying);
+        Assert.Equal(3300, session.Bars.Count);
+        Assert.Equal(DataUpdateKind.Initial, kinds[kinds.Count - 1]);
+    }
+
+    [Fact]
+    public void A_replay_counts_the_bars_of_the_history_it_plays_and_not_of_the_one_before()
+    {
+        AppConst.InitAppSettings();
+        var start = new DateTime(2010, 12, 30, 9, 0, 0);
+        var session = new AnalysisSession(Symbol.GBPUSD);
+        session.LoadBars(Enumerable.Range(0, 6)
+            .Select(minute => new Bar(start.AddMinutes(minute), 1.5000, 1.5000, 1.5000, 1.5000, 0d)).ToList());
+        Assert.True(session.Replay.StepBar());
+        Assert.Equal("Replay paused · 30/12/2010 09:03 · bar 4 of 6", session.Replay.Status);
+
+        session.LoadBars(new List<Bar>
+        {
+            new(start, 1.5000, 1.5000, 1.5000, 1.5000, 0d),
+            new(start.AddMinutes(1), 1.5000, 1.5010, 1.4990, 1.5005, 0d),
+        });
+        Assert.True(session.Replay.StepBar());
+        Assert.Equal("Replay ended · 30/12/2010 09:01 · bar 2 of 2", session.Replay.Status);
+    }
+
+    [Fact]
+    public void The_last_move_says_whether_the_bid_last_rose_or_fell()
+    {
+        AppConst.InitAppSettings();
+        var start = new DateTime(2010, 12, 30, 9, 0, 0);
+        var session = new AnalysisSession(Symbol.GBPUSD);
+        session.LoadBars(new List<Bar>
+        {
+            new(start, 1.5000, 1.5000, 1.5000, 1.5000, 0d),
+            new(start.AddMinutes(1), 1.5000, 1.5010, 1.4990, 1.5005, 0d),
+        });
+
+        // The view has never been painted, so the replay starts as from
+        // a view that shows the newest bar; a one-day history is started
+        // half way through.
+        session.Replay.Play();
+        Assert.Equal(1, session.Replay.Position);
+        Assert.Equal(0, session.Replay.LastMove);
+
+        var moves = new List<int>();
+        while (session.Replay.Pulse() > 0)
+        {
+            moves.Add(session.Replay.LastMove);
+        }
+
+        // Open 1.5000 is no move; the low is a fall; the high and the
+        // close after it: a rise, then a fall.
+        Assert.Equal(new[] { 0, -1, 1, -1 }, moves);
+    }
+
+    [Fact]
+    public void The_status_reads_the_replays_state_its_time_and_its_place()
+    {
+        AnalysisSession session = Fitted(out _);
+        Assert.Equal("off", session.Replay.Place);
+
+        session.Replay.Play();
+        Assert.Equal("Replay playing · 30/12/2010 23:59 · bar 2,640 of 3,300", session.Replay.Status);
+        Assert.Equal("playing · 30/12/2010 23:59 · bar 2,640 of 3,300 · 1 bar/s", session.Replay.Place);
+        Assert.Contains(" · replay: " + session.Replay.Place, session.Snapshot().DescribeOnOneLine());
+
+        session.Replay.SetSpeed(10);
+        session.Replay.Pulse();
+        session.Replay.Pause();
+        Assert.Equal("Replay paused · 31/12/2010 10:02 · bar 2,643 of 3,300", session.Replay.Status);
+        Assert.Equal("paused · 31/12/2010 10:02 · bar 2,643 of 3,300 · 10 bars/s", session.Replay.Place);
+
+        session.Replay.SetSpeed(60);
+        session.Replay.Play();
+        while (session.Replay.IsPlaying)
+        {
+            session.Replay.Pulse();
+        }
+
+        Assert.Equal("Replay ended · 31/12/2010 20:59 · bar 3,300 of 3,300", session.Replay.Status);
+
+        session.Replay.Stop();
+        Assert.Equal(string.Empty, session.Replay.Status);
+        Assert.Equal("off", session.Replay.Place);
+    }
+}

@@ -340,7 +340,11 @@ public sealed class ChartViewState
     /// </summary>
     private float RoomRightOfTheLimit => PlotArea.Width - ViewPan - ViewZoom * DisplayLimit.Right;
 
-    private void EndAtTheLimit() => ViewPan = PlotArea.Width - ViewZoom * DisplayLimit.Right;
+    /// <summary>
+    /// Brings the display limit's right edge to the plot area's right
+    /// edge at the scale the view has, whichever is the wider.
+    /// </summary>
+    public void EndAtTheLimit() => ViewPan = PlotArea.Width - ViewZoom * DisplayLimit.Right;
 
     /// <summary>
     /// Holds the horizontal scale at the floor of one pixel per bar. The

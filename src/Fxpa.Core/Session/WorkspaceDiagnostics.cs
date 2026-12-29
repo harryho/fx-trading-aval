@@ -47,6 +47,9 @@ public sealed record WorkspaceSnapshot(
     /// <summary>How many bars the session draws at its period.</summary>
     public int Bars { get; init; }
 
+    /// <summary>The replay's state, place and speed, or the explicit "off".</summary>
+    public string Replay { get; init; } = "off";
+
     /// <summary>
     /// The armed tool, or the explicit "none" - with the reason, when the
     /// last attempt to arm one was refused.
@@ -68,6 +71,7 @@ public sealed record WorkspaceSnapshot(
         new KeyValuePair<string, string>("last failure", LastFailureText),
         new KeyValuePair<string, string>("tool", ArmedToolText),
         new KeyValuePair<string, string>("drawings", Drawings + " (" + SelectedDrawings + " selected)"),
+        new KeyValuePair<string, string>("replay", Replay),
     };
 
     /// <summary>The same lines as one, each "label: value".</summary>
