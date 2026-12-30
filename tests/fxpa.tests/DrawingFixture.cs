@@ -39,6 +39,9 @@ internal static class DrawingFixture
         return bars;
     }
 
+    /// <summary>The bundled history's last day starts at its 2,641st bar and holds 660.</summary>
+    public const int BundledLastDayStart = 2640;
+
     public static List<Bar> BundledBars()
     {
         CdlLoader.Load(Path.Combine(AppContext.BaseDirectory, "Data", "GBPUSD.cdl"), out List<Bar> bars);

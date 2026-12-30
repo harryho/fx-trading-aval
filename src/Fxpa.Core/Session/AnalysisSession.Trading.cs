@@ -120,14 +120,16 @@ public sealed partial class AnalysisSession
     /// <summary>
     /// Opens a market order from a ticket as it was typed: the volume,
     /// and a stop loss and a take profit that may each be left empty.
+    /// A level is read beside the replay's price.
     /// </summary>
     public SimulatedOrder? PlaceOrder(OrderSide side, string? volume, string? stopLoss, string? takeProfit)
     {
         double? stop = null;
         double? target = null;
+        double? price = Replay.IsActive ? Quote?.Bid : null;
         if (!OrderTicket.TryVolume(volume, out double lots, out string? refusal)
-            || !OrderTicket.TryLevel(stopLoss, "stop loss", out stop, out refusal)
-            || !OrderTicket.TryLevel(takeProfit, "take profit", out target, out refusal))
+            || !OrderTicket.TryLevel(stopLoss, "stop loss", price, out stop, out refusal)
+            || !OrderTicket.TryLevel(takeProfit, "take profit", price, out target, out refusal))
         {
             Orders.Refuse(refusal!);
             Refused("Not placed");

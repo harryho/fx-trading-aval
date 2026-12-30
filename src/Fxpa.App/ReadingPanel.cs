@@ -22,7 +22,9 @@ namespace Fxpa.App;
 /// button from one tick of a replay to the next. Every row is one
 /// height, the headers stay while the rows scroll under them, and a
 /// turn of the wheel moves the rows by one: a panel as high as so many
-/// rows shows that many whole.
+/// rows shows that many whole. A panel that was told how may leave
+/// columns out where its room is too narrow for all of them; which, is
+/// the core's to say.
 /// </summary>
 public sealed class ReadingPanel : ContentControl
 {
@@ -33,6 +35,9 @@ public sealed class ReadingPanel : ContentControl
     private static readonly double RowHeight = Math.Floor(Chrome.Em(1.75));
     private static readonly double HeaderHeight = Math.Ceiling(Chrome.Em(1.2));
     private static readonly double Edge = Math.Round(Chrome.Em(0.15));
+
+    // The width the theme gives the rows' scroll bar.
+    private const double RowsBarWidth = 18;
 
     // What parts one column's text from the next column's. Whole
     // pixels, as a column's width is, so that a table is as wide as its
@@ -64,6 +69,8 @@ public sealed class ReadingPanel : ContentControl
     private readonly List<PanelColumn> _columns = new();
     private Action<int, string>? _close;
     private int _lotsColumn;
+    private Func<double, IReadOnlyList<bool>>? _fit;
+    private IReadOnlyList<bool> _shown = Array.Empty<bool>();
 
     public ReadingPanel(string caption)
     {
@@ -99,6 +106,65 @@ public sealed class ReadingPanel : ContentControl
 
     /// <summary>The headers, in the source's order.</summary>
     public IReadOnlyList<string> Headers => new List<string>(_headers);
+
+    public bool ShowsColumn(int column) => column >= _shown.Count || _shown[column];
+
+    /// <summary>
+    /// Has the panel leave columns out where it is too narrow for all
+    /// of them. It asks with the room its columns have, in letters'
+    /// heights, each time its width changes; the room is what is left
+    /// of the panel beside the glyphs and the rows' scroll bar, shown
+    /// or not, so a table that fits goes on fitting as it fills.
+    /// </summary>
+    public void FitColumns(Func<double, IReadOnlyList<bool>> fit)
+    {
+        _fit = fit;
+        Refit();
+    }
+
+    protected override void OnSizeChanged(SizeChangedEventArgs e)
+    {
+        base.OnSizeChanged(e);
+        Refit();
+    }
+
+    private void Refit()
+    {
+        if (_fit is null || Bounds.Width <= 0)
+        {
+            return;
+        }
+
+        double room = Bounds.Width - _root.Margin.Left - _root.Margin.Right - GlyphWidth - RowsBarWidth;
+        IReadOnlyList<bool> shown = _fit(room / Chrome.FontSize);
+        bool same = shown.Count == _shown.Count;
+        for (int i = 0; same && i < shown.Count; i++)
+        {
+            same = shown[i] == _shown[i];
+        }
+
+        if (same)
+        {
+            return;
+        }
+
+        _shown = new List<bool>(shown);
+        for (int i = 0; i < _headers.Count && i < _header.Children.Count; i++)
+        {
+            _header.Children[i].IsVisible = ShowsColumn(i);
+        }
+
+        foreach (Control child in _rows.Children)
+        {
+            if (child is Line line)
+            {
+                for (int i = 0; i < line.Cells.Count; i++)
+                {
+                    ((Control)line.Cells[i].Parent!).IsVisible = ShowsColumn(i);
+                }
+            }
+        }
+    }
 
     /// <summary>The height of a panel that shows so many rows whole under its headers.</summary>
     public static double HeightFor(int rows) => 2 * Edge + HeaderHeight + rows * RowHeight;
@@ -253,6 +319,7 @@ public sealed class ReadingPanel : ContentControl
         for (int i = 0; i < written.Count; i++)
         {
             Border header = Seat(HeaderCell(written[i], Alignment(i)), ColumnWidth(i), 0);
+            header.IsVisible = ShowsColumn(i);
             ToolTip.SetTip(header, i < _columns.Count && _columns[i].Tip.Length > 0 ? _columns[i].Tip : null);
             _header.Children.Add(header);
         }
@@ -320,7 +387,9 @@ public sealed class ReadingPanel : ContentControl
                 VerticalAlignment = VerticalAlignment.Center,
             };
             line.Cells.Add(cell);
-            line.Children.Add(Seat(cell, ColumnWidth(i), 2));
+            Border seat = Seat(cell, ColumnWidth(i), 2);
+            seat.IsVisible = ShowsColumn(i);
+            line.Children.Add(seat);
         }
 
         if (_close is { } close && row.Key >= 0)

@@ -266,7 +266,7 @@ public sealed class OrderBook
                && Math.Abs(hundredths - Math.Round(hundredths)) < 1e-6;
     }
 
-    private static string? StopsRefusal(OrderSide side, Quote quote, double? stopLoss, double? takeProfit)
+    private string? StopsRefusal(OrderSide side, Quote quote, double? stopLoss, double? takeProfit)
     {
         if (stopLoss is { } stop && !IsAPrice(stop))
         {
@@ -286,19 +286,31 @@ public sealed class OrderBook
         {
             if (stopLoss >= quote.Bid)
             {
-                return "a buy's stop loss must be below the bid";
+                return WrongSide("a buy's stop loss", stopLoss.Value, "below the bid", quote.Bid);
             }
 
-            return takeProfit <= quote.Ask ? "a buy's take profit must be above the ask" : null;
+            return takeProfit <= quote.Ask
+                ? WrongSide("a buy's take profit", takeProfit.Value, "above the ask", quote.Ask)
+                : null;
         }
 
         if (stopLoss <= quote.Ask)
         {
-            return "a sell's stop loss must be above the ask";
+            return WrongSide("a sell's stop loss", stopLoss.Value, "above the ask", quote.Ask);
         }
 
-        return takeProfit >= quote.Bid ? "a sell's take profit must be below the bid" : null;
+        return takeProfit >= quote.Bid
+            ? WrongSide("a sell's take profit", takeProfit.Value, "below the bid", quote.Bid)
+            : null;
     }
+
+    // Both figures are in the refusal, the level as it was read and the
+    // price it was held against, so the trader need look up neither.
+    private string WrongSide(string level, double read, string side, double price)
+        => level + " (" + Written(read) + ") must be " + side + " (" + Written(price) + ")";
+
+    private string Written(double price)
+        => price.ToString(AppConst.MessageFormatFor(_symbol), CultureInfo.InvariantCulture).Trim();
 
     private SimulatedOrder? Find(int ticket)
     {

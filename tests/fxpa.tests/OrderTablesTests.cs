@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Fxpa.Core;
@@ -132,12 +133,52 @@ public class OrderTablesTests
         PanelRow row = OrderTables.Open(session).Single();
         Assert.Equal(new[] { "#1", "Buy", "0.06", "1.5437", "", "", "1.5495", "+34.80", "+58.0" }, row.Cells);
         Assert.Equal("Opened 30/12/2010 23:59 with 0.10 lots; 0.04 closed for +23.20 USD", row.Tip);
-        Assert.Equal("Floating +34.80 USD", OrderTables.OpenTotal(session));
+
+        // The floating figure is of the lots still open; what the part
+        // made stands beside it, so the two are the order's whole result.
+        Assert.Equal("Floating +34.80 USD · Realised +23.20 USD", OrderTables.OpenTotal(session));
+        Assert.Equal("+34.80 USD", OrderTables.OpenTotalFigure(session));
+        Assert.Equal("+23.20 USD", OrderTables.OpenRealisedFigure(session));
         Assert.Equal(G, TradeText.Tone(OrderTables.OpenTotalFigure(session)));
+        Assert.Equal(G, TradeText.Tone(OrderTables.OpenRealisedFigure(session)));
         Assert.Empty(OrderTables.Closed(session));
         Assert.Equal(
             "Net +23.20 USD · Trades 0 · Wins 0 · Losses 0 · Gross profit +23.20 · Gross loss 0.00",
             OrderTables.Summary(session));
+
+        // An order with no part closed adds nothing to it, and once the
+        // part-closed order is closed the figure goes with it.
+        session.PlaceOrder(OrderSide.Sell, "0.10", "", "");
+        Assert.Equal("+23.20 USD", OrderTables.OpenRealisedFigure(session));
+        session.CloseOrder(1, "0.06");
+        Assert.Equal(string.Empty, OrderTables.OpenRealisedFigure(session));
+        Assert.Equal("Floating -2.00 USD", OrderTables.OpenTotal(session));
+        session.CloseOrder(2, "0.10");
+        Assert.Equal(string.Empty, OrderTables.OpenTotal(session));
+        Assert.Equal(string.Empty, OrderTables.OpenRealisedFigure(session));
+        Assert.Equal(
+            "Net +56.00 USD · Trades 2 · Wins 1 · Losses 1 · Gross profit +58.00 · Gross loss -2.00",
+            OrderTables.Summary(session));
+    }
+
+    [Theory]
+    [InlineData(64.55, "")]
+    [InlineData(64.5, "Points")]
+    [InlineData(60.6, "Points")]
+    [InlineData(60.5, "Points,Open Time")]
+    [InlineData(51.05, "Points,Open Time")]
+    [InlineData(51, "Points,Open Time,Open Price")]
+    [InlineData(45.1, "Points,Open Time,Open Price")]
+    [InlineData(20, "Points,Open Time,Open Price")]
+    public void A_narrow_room_leaves_out_the_points_then_the_opening_and_never_the_result(double room, string left)
+    {
+        IReadOnlyList<bool> shown = OrderTables.ClosedShown(room);
+
+        Assert.Equal(OrderTables.ClosedColumns.Count, shown.Count);
+        Assert.Equal(
+            left.Split(',', StringSplitOptions.RemoveEmptyEntries),
+            OrderTables.ClosedColumns.Where((_, column) => !shown[column]).Select(column => column.Header)
+                .OrderBy(header => Array.IndexOf(new[] { "Points", "Open Time", "Open Price" }, header)));
     }
 
     [Fact]
@@ -187,7 +228,10 @@ public class OrderTablesTests
         Assert.Equal("Pips", OrderTables.ClosedColumns[OrderTables.ClosedProfitColumn + 1].Header);
         Assert.Equal("Points", OrderTables.ClosedColumns[OrderTables.ClosedPointsColumn].Header);
         Assert.Equal(0, rows[1].Glyph);
-        Assert.Equal(string.Empty, rows[1].Tip);
+
+        // Pointed at, a row says the whole of its order: a narrow
+        // window leaves columns out, and never what they held.
+        Assert.Equal("Opened 30/12/2010 23:59 at 1.5435, closed 31/12/2010 10:00 at 1.5497: -620 points.", rows[1].Tip);
 
         Assert.Equal(
             new[]
@@ -206,7 +250,10 @@ public class OrderTablesTests
             rows[3].Cells);
         Assert.Equal(new[] { P, P, P, G, G, P, P, P, P, P, G }, rows[3].Tones);
         Assert.Equal(1, rows[3].Glyph);
-        Assert.Equal("Closed in 2 parts: 0.04 at 1.5495 (trader), 0.06 at 1.5495 (trader)", rows[3].Tip);
+        Assert.Equal(
+            "Opened 30/12/2010 23:59 at 1.5437, closed 31/12/2010 10:00 at 1.5495: +580 points."
+            + " Closed in 2 parts: 0.04 at 1.5495 (trader), 0.06 at 1.5495 (trader).",
+            rows[3].Tip);
 
         Assert.Equal("Orders", OrderTables.OpenCaption(session));
         Assert.Equal("Statistics (4)", OrderTables.ClosedCaption(session));
@@ -248,7 +295,10 @@ public class OrderTablesTests
         PanelRow row = OrderTables.Closed(session).Single();
         Assert.Equal("stop loss", row.Cells[5]);
         Assert.Equal("-38.00", row.Cells[3]);
-        Assert.Equal("Closed in 2 parts: 0.04 at 1.5437 (trader), 0.06 at 1.5497 (stop loss)", row.Tip);
+        Assert.Equal(
+            "Opened 30/12/2010 23:59 at 1.5435, closed 31/12/2010 10:00 at 1.5497: -380 points."
+            + " Closed in 2 parts: 0.04 at 1.5437 (trader), 0.06 at 1.5497 (stop loss).",
+            row.Tip);
         Assert.Equal("Order #1 stopped out at 1.5497: -38.00 USD, -38.0 pips.", session.TradeNote.Text);
     }
 

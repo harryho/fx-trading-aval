@@ -32,7 +32,7 @@ namespace fxpa.tests;
 /// </summary>
 public class ReplayWorkflowTests
 {
-    private const int LastDayStart = 2640;
+    private const int LastDayStart = DrawingFixture.BundledLastDayStart;
 
     private sealed class Stage
     {

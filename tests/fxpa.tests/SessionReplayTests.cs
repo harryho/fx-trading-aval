@@ -22,8 +22,7 @@ public class SessionReplayTests
     private const int ChartWidth = 720;
     private const int ChartHeight = 539;
 
-    // The bundled history's last day starts at its 2,641st bar and holds 660.
-    private const int LastDayStart = 2640;
+    private const int LastDayStart = DrawingFixture.BundledLastDayStart;
 
     private static AnalysisSession Fitted(out ChartHostBinding host)
     {

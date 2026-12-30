@@ -21,6 +21,7 @@ using Fxpa.Core;
 using Fxpa.Core.Charting;
 using Fxpa.Core.Session;
 using Xunit;
+using Stage = fxpa.tests.WindowStage;
 
 namespace fxpa.tests;
 
@@ -42,349 +43,8 @@ public class TradingWorkflowTests
     private static readonly Color Gain = Color.Parse(DirectionColours.Up.Solid);
     private static readonly Color Loss = Color.Parse(DirectionColours.Down.Solid);
 
-    private sealed class Stage
-    {
-        private readonly string _shots;
-        private int _shot;
-
-        public Stage(Window window, WorkspaceControl workspace, AnalysisSession session, string shots)
-        {
-            Window = window;
-            Workspace = workspace;
-            Session = session;
-            _shots = shots;
-        }
-
-        public Window Window { get; }
-
-        public WorkspaceControl Workspace { get; }
-
-        public AnalysisSession Session { get; }
-
-        public ReadingPanel Open => Workspace.OrdersPanel;
-
-        public ReadingPanel Closed => Workspace.StatisticsPanel;
-
-        public string Note => Workspace.TradeNoteText;
-
-        /// <summary>The order marks the chart last painted.</summary>
-        public IReadOnlyList<OrderMarkShape> Marks => Workspace.Chart.Surface!.Panes[0].OrderMarks;
-
-        /// <summary>How many pixels of the plot lie right of the newest bar's right edge.</summary>
-        public float Room
-        {
-            get
-            {
-                ChartViewState view = Session.View;
-                return view.PlotArea.Right - view.PixelAt(new Pt(Session.Bars.Count * view.Pitch, 0f)).X;
-            }
-        }
-
-        /// <summary>Charts a symbol by a click on its row of the tool row's drop-down.</summary>
-        public void ChooseSymbol(Symbol symbol)
-        {
-            ComboBox chooser = Workspace.SessionChooser;
-            Click(chooser);
-            Assert.True(chooser.IsDropDownOpen, "the symbol drop-down did not open");
-            Control? row = chooser.ContainerFromIndex(Workspace.Editor.Symbols.ToList().IndexOf(symbol));
-            Assert.NotNull(row);
-            Click(row!);
-        }
-
-        /// <summary>Walks the menu bar by clicks, down to the last item named.</summary>
-        public MenuItem ChooseFromMenu(params string[] path)
-        {
-            ItemsControl parent = Workspace.MenuBar;
-            MenuItem? item = null;
-            foreach (string header in path)
-            {
-                item = parent.Items.OfType<MenuItem>()
-                    .FirstOrDefault(entry => (entry.Header as string)?.Replace("_", string.Empty) == header);
-                Assert.True(item is not null, $"the menu has no item '{header}'");
-                Click(item!);
-                parent = item!;
-            }
-
-            return item!;
-        }
-
-        public void Click(Point at)
-        {
-            Window.MouseMove(at);
-            Window.MouseDown(at, MouseButton.Left);
-            Window.MouseUp(at, MouseButton.Left);
-            Settle();
-        }
-
-        public Point Centre(Control control)
-            => control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), Window)!.Value;
-
-        public void Click(Control control) => Click(Centre(control));
-
-        /// <summary>Clicks into a box, and types over all that it holds.</summary>
-        public void Type(TextBox box, string text)
-        {
-            Click(box);
-            Assert.True(box.IsFocused, "the click did not put the caret in the box");
-            Window.KeyPressQwerty(PhysicalKey.A, RawInputModifiers.Control);
-            Window.KeyReleaseQwerty(PhysicalKey.A, RawInputModifiers.Control);
-            if (text.Length == 0)
-            {
-                Window.KeyPressQwerty(PhysicalKey.Delete, RawInputModifiers.None);
-                Window.KeyReleaseQwerty(PhysicalKey.Delete, RawInputModifiers.None);
-            }
-            else
-            {
-                Window.KeyTextInput(text);
-            }
-
-            Settle();
-            Assert.Equal(text, box.Text ?? string.Empty);
-        }
-
-        public int Pulse(int times = 1)
-        {
-            int played = 0;
-            for (int i = 0; i < times; i++)
-            {
-                played += Workspace.ReplayPulse();
-            }
-
-            Settle();
-            return played;
-        }
-
-        /// <summary>Whether the whole of a control lies inside the window, where a pointer can reach it.</summary>
-        public bool IsOnTheWindow(Control control)
-        {
-            Point? corner = control.TranslatePoint(new Point(0, 0), Window);
-            return control.IsEffectivelyVisible && corner is { } at
-                   && at.X >= 0 && at.Y >= 0
-                   && at.X + control.Bounds.Width <= Window.ClientSize.Width + 0.5
-                   && at.Y + control.Bounds.Height <= Window.ClientSize.Height + 0.5;
-        }
-
-        /// <summary>The one shown block of text that holds a sentence.</summary>
-        public TextBlock Drawn(string sentence)
-            => Workspace.GetVisualDescendants().OfType<TextBlock>()
-                .Single(block => (block.Inlines is { Count: > 0 } runs ? runs.Text : block.Text) == sentence
-                                 && block.IsEffectivelyVisible);
-
-        /// <summary>A block's text as it is drawn: whole, or cut short and ending in an ellipsis.</summary>
-        public string Written(TextBlock block)
-            => string.Concat(block.TextLayout.TextLines.SelectMany(line => line.TextRuns).Select(run => run.Text.ToString()));
-
-        /// <summary>A table's sideways scroller: the headers and the rows move in it together.</summary>
-        public ScrollViewer Across(ReadingPanel panel) => panel.GetVisualDescendants().OfType<ScrollViewer>().First();
-
-        /// <summary>The rows' own scroller, under the headers.</summary>
-        public ScrollViewer Rows(ReadingPanel panel) => panel.GetVisualDescendants().OfType<ScrollViewer>().ElementAt(1);
-
-        /// <summary>Whether a table is wider than the room it has.</summary>
-        public bool ScrollsSideways(ReadingPanel panel) => Across(panel).Extent.Width > Across(panel).Viewport.Width + 0.5;
-
-        /// <summary>How many of a table's rows are whole in the rows' view, and how many its edge cuts.</summary>
-        public (int Whole, int Cut) RowsShown(ReadingPanel panel)
-        {
-            ScrollViewer rows = Rows(panel);
-            double top = rows.TranslatePoint(new Point(0, 0), Window)!.Value.Y;
-            double bottom = top + rows.Viewport.Height;
-            int whole = 0;
-            int cut = 0;
-            for (int row = 0; row < panel.RowCount; row++)
-            {
-                var line = (Control)panel.CellBox(row, 0)!.Parent!;
-                double from = line.TranslatePoint(new Point(0, 0), Window)!.Value.Y;
-                double to = from + line.Bounds.Height;
-                if (from >= top - 0.5 && to <= bottom + 0.5)
-                {
-                    whole++;
-                }
-                else if (to > top + 0.5 && from < bottom - 0.5)
-                {
-                    cut++;
-                }
-            }
-
-            return (whole, cut);
-        }
-
-        /// <summary>Every header of a table and every cell of one row, as each is drawn against what it holds.</summary>
-        public IEnumerable<(string Held, string Drawn)> HeadersAndCells(ReadingPanel panel, int row)
-        {
-            for (int column = 0; column < panel.Headers.Count; column++)
-            {
-                yield return (panel.Headers[column], Written(panel.HeaderText(column)!));
-                var cell = (TextBlock)panel.CellBox(row, column)!.Child!;
-                yield return (cell.Text ?? string.Empty, Written(cell));
-            }
-        }
-
-        /// <summary>Whether a box shows all it holds: none of its text lies outside the box's own view of it.</summary>
-        public bool ShowsItsTextWhole(TextBox box)
-        {
-            TextPresenter text = box.GetVisualDescendants().OfType<TextPresenter>().Single();
-            ScrollViewer view = box.GetVisualDescendants().OfType<ScrollViewer>().Single();
-            return text.TextLayout.WidthIncludingTrailingWhitespace <= view.Viewport.Width + 0.5
-                   && view.Extent.Width <= view.Viewport.Width + 0.5;
-        }
-
-        /// <summary>The colour a block of text, or a tab's caption, is written in.</summary>
-        public Color Ink(Control written)
-            => ((ISolidColorBrush)(written is TextBlock block
-                ? block.Foreground!
-                : written.GetVisualDescendants().OfType<TextBlock>().First().Foreground!)).Color;
-
-        /// <summary>The colour of the chrome's plain words.</summary>
-        public Color PlainInk => ((ISolidColorBrush)Workspace.Foreground!).Color;
-
-        /// <summary>The colour a table's cell is written in where it has one of its own.</summary>
-        public Color? CellInk(ReadingPanel panel, int row, int column) => (panel.CellInk(row, column) as ISolidColorBrush)?.Color;
-
-        /// <summary>The colour the open orders' total is written in where it has one of its own.</summary>
-        public Color? TotalInk => (Workspace.OpenTotalInk as ISolidColorBrush)?.Color;
-
-        /// <summary>Whether a table paints nothing behind any of its cells.</summary>
-        public bool FillsNoCell(ReadingPanel panel)
-            => !panel.GetLogicalDescendants().OfType<Border>().Any(box => box.Background is not null);
-
-        /// <summary>
-        /// How many of a control's pixels the window draws in a colour.
-        /// A letter's edge is blended with what is behind it, and its
-        /// stems are the colour itself, so the count is of the stems.
-        /// </summary>
-        public int Inked(Control control, Color colour) => InkedPixels(control, colour).Count;
-
-        /// <summary>The window's pixels of a control that are drawn in a colour.</summary>
-        public List<PixelPoint> InkedPixels(Control control, Color colour)
-        {
-            Dispatcher.UIThread.RunJobs();
-            using WriteableBitmap frame = Window.CaptureRenderedFrame()!;
-            using ILockedFramebuffer pixels = frame.Lock();
-            bool blueFirst = pixels.Format == PixelFormat.Bgra8888;
-            int top = (int)Math.Ceiling(Bottom(control) - control.Bounds.Height);
-            var inked = new List<PixelPoint>();
-            for (int y = top; y < (int)Math.Floor(Bottom(control)); y++)
-            {
-                for (int x = (int)Math.Ceiling(Left(control)); x < (int)Math.Floor(Right(control)); x++)
-                {
-                    int at = y * pixels.RowBytes + x * 4;
-                    byte first = Marshal.ReadByte(pixels.Address, at);
-                    byte green = Marshal.ReadByte(pixels.Address, at + 1);
-                    byte third = Marshal.ReadByte(pixels.Address, at + 2);
-                    if (Math.Abs((blueFirst ? third : first) - colour.R) <= 4
-                        && Math.Abs(green - colour.G) <= 4
-                        && Math.Abs((blueFirst ? first : third) - colour.B) <= 4)
-                    {
-                        inked.Add(new PixelPoint(x, y));
-                    }
-                }
-            }
-
-            return inked;
-        }
-
-        /// <summary>The colour of the ticket's labels: the chrome's muted text.</summary>
-        public Color MutedInk
-            => Ink(((Panel)Workspace.TicketLots.Parent!).Children.OfType<TextBlock>().First());
-
-        public double Left(Control control) => control.TranslatePoint(new Point(0, 0), Window)!.Value.X;
-
-        public double Top(Control control) => control.TranslatePoint(new Point(0, 0), Window)!.Value.Y;
-
-        public void Move(Point to)
-        {
-            Window.MouseMove(to);
-            Settle();
-        }
-
-        /// <summary>
-        /// Presses at one point, carries the pointer to another by way
-        /// of a point between, and lets go there. The window is laid out
-        /// after each step, as it is between two moves of a hand.
-        /// </summary>
-        public void Drag(Point from, Point to)
-        {
-            Move(from);
-            Window.MouseDown(from, MouseButton.Left);
-            Move(new Point((from.X + to.X) / 2, (from.Y + to.Y) / 2));
-            Move(to);
-            Window.MouseUp(to, MouseButton.Left);
-            Settle();
-        }
-
-        /// <summary>Gives the window a new size, as a drag on its frame does.</summary>
-        public void Resize(double width, double height)
-        {
-            Window.Width = width;
-            Window.Height = height;
-            Settle();
-            Settle();
-        }
-
-        /// <summary>The scroll bar of a table's rows, where it is shown.</summary>
-        public ScrollBar? RowsBar(ReadingPanel panel)
-            => Rows(panel).GetVisualDescendants().OfType<ScrollBar>()
-                .SingleOrDefault(found => found.Orientation == Orientation.Vertical && found.IsEffectivelyVisible);
-
-        public static Color Colour(IBrush brush) => ((ISolidColorBrush)brush).Color;
-
-        public double Right(Control control) => Left(control) + control.Bounds.Width;
-
-        public double Bottom(Control control)
-            => control.TranslatePoint(new Point(0, control.Bounds.Height), Window)!.Value.Y;
-
-        public void Settle()
-        {
-            Dispatcher.UIThread.RunJobs();
-            Window.CaptureRenderedFrame()?.Dispose();
-        }
-
-        public void Shot(string step)
-        {
-            Dispatcher.UIThread.RunJobs();
-            using WriteableBitmap? frame = Window.CaptureRenderedFrame();
-            Assert.NotNull(frame);
-
-            string? folder = Environment.GetEnvironmentVariable("FXPA_WORKFLOW_SHOTS");
-            if (string.IsNullOrEmpty(folder))
-            {
-                return;
-            }
-
-            Directory.CreateDirectory(folder);
-            _shot++;
-            frame!.Save(Path.Combine(folder, $"{_shots}-{_shot:00}-{step}.png"));
-        }
-    }
-
     private static void OnThePlatform(string shots, Action<Stage> work, int width = 1280, int height = 760)
-    {
-        HeadlessPlatform.Ensure();
-        HeadlessPlatform.Run(() =>
-        {
-            AppConst.InitAppSettings();
-            var workspace = new WorkspaceControl();
-
-            // Delivered input runs a timer that has fallen due, so the
-            // window's clock is held off and a fact sends every pulse.
-            workspace.ReplayPulsePeriod = TimeSpan.FromDays(1);
-            AnalysisSession session = workspace.Open(Symbol.GBPUSD);
-
-            var window = new Window { Width = width, Height = height, Content = workspace };
-            window.Show();
-            try
-            {
-                var stage = new Stage(window, workspace, session, shots);
-                stage.Shot("opened");
-                work(stage);
-            }
-            finally
-            {
-                window.Close();
-            }
-        });
-    }
+        => WindowStage.Run(shots, work, width, height);
 
     [Fact]
     public void Before_a_replay_the_ticket_waits_and_says_how_to_start()
@@ -581,7 +241,10 @@ public class TradingWorkflowTests
                     "31/12/2010 10:00", "1.5495", "+580",
                 },
                 stage.Closed.RowCells(0));
-            Assert.StartsWith("Closed in 2 parts: 0.04 at 1.5495", stage.Closed.RowTip(0));
+            Assert.Equal(
+                "Opened 30/12/2010 23:59 at 1.5437, closed 31/12/2010 10:00 at 1.5495: +580 points."
+                + " Closed in 2 parts: 0.04 at 1.5495 (trader), 0.06 at 1.5495 (trader).",
+                stage.Closed.RowTip(0));
             Assert.Null(stage.Closed.CloseButton(0));
 
             // The note is read on this tab as on the other.
@@ -702,7 +365,8 @@ public class TradingWorkflowTests
             stage.Type(workspace.TicketLots, "0.10");
             stage.Type(workspace.TicketStopLoss, "1.5500");
             stage.Click(workspace.BuyButton);
-            Assert.Equal("Not placed: a buy's stop loss must be below the bid.", stage.Note);
+            Assert.Equal("Not placed: a buy's stop loss (1.5500) must be below the bid (1.5435).", stage.Note);
+            Assert.Equal(stage.Note, stage.Written(stage.Drawn(stage.Note)));
             Assert.True(workspace.TradeNoteIsARefusal);
             Assert.Equal("1.5500", workspace.TicketStopLoss.Text);
             Assert.Equal("Orders", workspace.OrdersTabCaption);
@@ -739,7 +403,7 @@ public class TradingWorkflowTests
             // A level typed finer than a price is checked as the row would write it: at the ask, and so refused.
             stage.Type(workspace.TicketStopLoss, "1.54374");
             stage.Click(workspace.SellButton);
-            Assert.Equal("Not placed: a sell's stop loss must be above the ask.", stage.Note);
+            Assert.Equal("Not placed: a sell's stop loss (1.5437) must be above the ask (1.5437).", stage.Note);
             Assert.Equal(1, stage.Open.RowCount);
             stage.Shot("finer-than-a-price");
         });
@@ -927,9 +591,17 @@ public class TradingWorkflowTests
             Assert.StartsWith("Net ", workspace.RunSummaryText);
             Assert.Equal(chartHeight, workspace.Chart.Bounds.Height);
 
-            // The closed orders are whole from the restored window's width
-            // up; the smallest window scrolls them sideways.
-            Assert.Equal(width < 1024, stage.ScrollsSideways(stage.Closed));
+            // The closed orders never scroll sideways: every column from
+            // the restored window's width up, and in a narrower window all
+            // but the ones it gives up. What is shown is shown whole.
+            Assert.False(stage.ScrollsSideways(stage.Closed));
+            Assert.Equal(
+                width >= 1024
+                    ? stage.Closed.Headers
+                    : new[] { "Order", "Buy/Sell", "Lots", "Profit", "Pips", "Closed by", "Close Time", "Close Price" },
+                stage.ShownHeaders(stage.Closed));
+            Assert.All(stage.HeadersAndCells(stage.Closed, 0), text => Assert.Equal(text.Held, text.Drawn));
+            Assert.Equal((1, 0), stage.RowsShown(stage.Closed));
             stage.Shot("statistics");
 
             stage.Click(workspace.OrdersTab);
@@ -1005,13 +677,14 @@ public class TradingWorkflowTests
             Assert.True(stage.ShowsItsTextWhole(stage.Open.CloseBox(0)!), "a hundred lots are cut short in the row's box");
             stage.Shot("widest-row");
 
-            // The closed orders are wider than this window: they scroll
-            // sideways, and the rows over that bar are whole ones.
+            // The smallest window leaves three of the closed orders'
+            // columns out and scrolls nothing sideways, so the rows it
+            // has the height for are all read.
             stage.Click(workspace.ReplayStopButton);
             stage.Click(workspace.StatisticsTab);
             Assert.Equal("Statistics (5)", workspace.StatisticsTabCaption);
-            Assert.True(stage.ScrollsSideways(stage.Closed), "the closed orders fit the smallest window");
-            Assert.Equal((2, 0), stage.RowsShown(stage.Closed));
+            Assert.False(stage.ScrollsSideways(stage.Closed), "the closed orders scroll sideways in the smallest window");
+            Assert.Equal((3, 0), stage.RowsShown(stage.Closed));
             stage.Shot("statistics");
         }, 800, 600);
     }
@@ -1411,10 +1084,10 @@ public class TradingWorkflowTests
             stage.Click(workspace.ReplayStopButton);
             stage.Click(workspace.StatisticsTab);
             ScrollBar closed = stage.RowsBar(stage.Closed)!;
-            Border last = stage.Closed.CellBox(0, stage.Closed.Headers.Count - 1)!;
+            Border last = stage.Closed.CellBox(0, stage.Closed.Headers.ToList().IndexOf(stage.ShownHeaders(stage.Closed)[^1]))!;
             double halfGap = (stage.Left(stage.Closed.CellBox(0, 1)!) - stage.Right(stage.Closed.CellBox(0, 0)!)) / 2;
             Assert.Equal(halfGap, stage.Left(closed) - stage.Right(last), 0);
-            Assert.Equal(width >= 1024, stage.IsOnTheWindow(closed));
+            Assert.True(stage.IsOnTheWindow(closed), "the closed orders' scroll bar is off the window");
             stage.Shot("five-closed");
         }, width, height);
     }

@@ -178,9 +178,9 @@ public class OrderEngineTests
         Quote now = Q(1.5000);
 
         Assert.Null(book.Open(OrderSide.Buy, 0.10, now, stopLoss: 1.5000));
-        Assert.Equal("a buy's stop loss must be below the bid", book.Refusal);
+        Assert.Equal("a buy's stop loss (1.5000) must be below the bid (1.5000)", book.Refusal);
         Assert.Null(book.Open(OrderSide.Sell, 0.10, now, stopLoss: 1.5002));
-        Assert.Equal("a sell's stop loss must be above the ask", book.Refusal);
+        Assert.Equal("a sell's stop loss (1.5002) must be above the ask (1.5002)", book.Refusal);
 
         // A target stands beyond the price the order opens at: a buy
         // opens at the ask and a sell at the bid, and a target at that
@@ -188,9 +188,9 @@ public class OrderEngineTests
         foreach (double inside in new[] { 1.5000, 1.5001, 1.5002 })
         {
             Assert.Null(book.Open(OrderSide.Buy, 0.10, now, takeProfit: inside));
-            Assert.Equal("a buy's take profit must be above the ask", book.Refusal);
+            Assert.Equal($"a buy's take profit ({inside:0.0000}) must be above the ask (1.5002)", book.Refusal);
             Assert.Null(book.Open(OrderSide.Sell, 0.10, now, takeProfit: inside));
-            Assert.Equal("a sell's take profit must be below the bid", book.Refusal);
+            Assert.Equal($"a sell's take profit ({inside:0.0000}) must be below the bid (1.5000)", book.Refusal);
         }
 
         Assert.Empty(book.Orders);

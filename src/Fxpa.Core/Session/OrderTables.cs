@@ -45,6 +45,18 @@ public static class OrderTables
     /// <summary>The word before the open orders' total.</summary>
     public const string OpenTotalLabel = "Floating";
 
+    public const string OpenRealisedLabel = "Realised";
+
+    public const int ClosedOpenTimeColumn = 6;
+
+    public const int ClosedOpenPriceColumn = 7;
+
+    // The closed orders' columns a narrow window does without, the
+    // first given up first: the points are the pips times ten, and an
+    // order's opening is the older half of its story. Every figure of
+    // a row is in what the row says when pointed at.
+    private static readonly int[] ClosedGivenUp = { ClosedPointsColumn, ClosedOpenTimeColumn, ClosedOpenPriceColumn };
+
     /// <summary>The source's header over an order's result in points.</summary>
     public const string PointsInTheSourcesWords = "Profit/Loss (Point)";
 
@@ -80,6 +92,36 @@ public static class OrderTables
         new PanelColumn("Close Price", 6, Figures: true),
         new PanelColumn("Points", 3.95, Figures: true, Tip: PointsInTheSourcesWords + ": the result in points, ten to a pip."),
     };
+
+    /// <summary>
+    /// Which of the closed orders' columns are shown in a room so many
+    /// letters' heights wide: all where they fit, and otherwise all but
+    /// the ones a narrow window gives up, in their order, until the
+    /// rest fit. The result and how the order closed are never given up.
+    /// </summary>
+    public static IReadOnlyList<bool> ClosedShown(double roomEms)
+    {
+        var shown = new bool[ClosedColumns.Count];
+        double needed = 0d;
+        for (int i = 0; i < shown.Length; i++)
+        {
+            shown[i] = true;
+            needed += ClosedColumns[i].Ems;
+        }
+
+        foreach (int column in ClosedGivenUp)
+        {
+            if (needed <= roomEms)
+            {
+                break;
+            }
+
+            shown[column] = false;
+            needed -= ClosedColumns[column].Ems;
+        }
+
+        return shown;
+    }
 
     /// <summary>
     /// The open orders, the newest first. An order's result here is of
@@ -158,7 +200,10 @@ public static class OrderTables
         {
             bool buy = order.Side == OrderSide.Buy;
             double money = order.Result(ResultMode.Currency);
-            string tip = string.Empty;
+            string tip = "Opened " + TradeText.Time(order.OpenTime) + " at " + TradeText.Price(order.Symbol, order.OpenPrice)
+                         + ", closed " + TradeText.Time(order.CloseTime ?? order.OpenTime) + " at "
+                         + TradeText.Price(order.Symbol, order.ClosePrice ?? order.OpenPrice) + ": "
+                         + TradeText.Points(order.Result(ResultMode.Points)) + " points.";
             if (order.Fills.Count > 1)
             {
                 var parts = new List<string>();
@@ -168,7 +213,7 @@ public static class OrderTables
                               + " (" + ClosedBy(fill.Reason) + ")");
                 }
 
-                tip = "Closed in " + order.Fills.Count + " parts: " + string.Join(", ", parts);
+                tip += " Closed in " + order.Fills.Count + " parts: " + string.Join(", ", parts) + ".";
             }
 
             var cells = new List<string>
@@ -212,7 +257,10 @@ public static class OrderTables
     public static string OpenTotal(AnalysisSession session)
     {
         string figure = OpenTotalFigure(session);
-        return figure.Length == 0 ? string.Empty : OpenTotalLabel + " " + figure;
+        string realised = OpenRealisedFigure(session);
+        return figure.Length == 0
+            ? string.Empty
+            : OpenTotalLabel + " " + figure + (realised.Length == 0 ? string.Empty : " · " + OpenRealisedLabel + " " + realised);
     }
 
     /// <summary>That total's figure and its currency, without the word before them.</summary>
@@ -224,6 +272,29 @@ public static class OrderTables
         }
 
         return TradeText.Money(session.Orders.Floating(quote)) + " " + Instruments.QuoteCurrency(session.Symbol);
+    }
+
+    /// <summary>
+    /// What the parts closed out of the orders still open have made,
+    /// with its currency. Nothing while no open order has closed a
+    /// part: the floating figure is then the whole of what is open.
+    /// </summary>
+    public static string OpenRealisedFigure(AnalysisSession session)
+    {
+        double realised = 0d;
+        bool any = false;
+        foreach (SimulatedOrder order in session.Orders.Orders)
+        {
+            if (order.IsOpen && order.Fills.Count > 0)
+            {
+                any = true;
+                realised += order.Result(ResultMode.Currency);
+            }
+        }
+
+        return any && OpenTotalFigure(session).Length > 0
+            ? TradeText.Money(Math.Round(realised, 2)) + " " + Instruments.QuoteCurrency(session.Symbol)
+            : string.Empty;
     }
 
     /// <summary>The first tab's caption: the source's word, with how many orders are open.</summary>

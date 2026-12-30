@@ -1,3 +1,4 @@
+using System;
 using System.Globalization;
 
 namespace Fxpa.Core.Trading;
@@ -5,8 +6,10 @@ namespace Fxpa.Core.Trading;
 /// <summary>
 /// What a trader types into an order ticket, read as figures. A comma is
 /// taken for the decimal mark as a point is, so a figure reads the same
-/// whatever the machine's own format. A level left empty names none; a
-/// volume left empty is refused.
+/// whatever the machine's own format. A level typed with a lone comma
+/// before exactly three digits can be read two ways, a thousand apart,
+/// and is read the way that lands nearer the price it is typed against.
+/// A level left empty names none; a volume left empty is refused.
 /// </summary>
 public static class OrderTicket
 {
@@ -42,6 +45,17 @@ public static class OrderTicket
     /// answer is whether it could be read, with the reason where not.
     /// </summary>
     public static bool TryLevel(string? text, string name, out double? level, out string? refusal)
+        => TryLevel(text, name, null, out level, out refusal);
+
+    /// <summary>
+    /// Reads a level typed beside a price. "1,385" is 1385 beside a
+    /// price of 1380 and 1.385 beside one of 1.5437: the two readings
+    /// are a thousand apart, so the price always tells them apart.
+    /// With no price to go by the comma is the decimal mark. Where a
+    /// comma and a point are both typed, three digits apart, the first
+    /// of them parts the thousands and the second is the decimal mark.
+    /// </summary>
+    public static bool TryLevel(string? text, string name, double? near, out double? level, out string? refusal)
     {
         level = null;
         refusal = null;
@@ -50,13 +64,73 @@ public static class OrderTicket
             return true;
         }
 
-        if (!TryFigure(text, out double figure))
+        string typed = text.Trim();
+        if (!TryFigure(WithoutAThousandsMark(typed), out double figure))
         {
-            refusal = "the " + name + " is not a number: " + text.Trim();
+            refusal = "the " + name + " is not a number: " + typed;
             return false;
         }
 
-        level = figure;
+        // The nearer of two readings a thousand apart, by how many
+        // times the price each is.
+        level = near is { } price && price > 0d && CommaAsThousands(typed) is { } thousands
+                && figure * thousands < price * price
+            ? thousands
+            : figure;
+        return true;
+    }
+
+    /// <summary>
+    /// The figure without its first mark where two different marks are
+    /// typed with exactly three digits between them: "1,385.50" and
+    /// "1.385,50" are both 1385.50. Any other figure as it was typed.
+    /// </summary>
+    private static string WithoutAThousandsMark(string typed)
+    {
+        int comma = typed.IndexOf(',');
+        int point = typed.IndexOf('.');
+        if (comma < 0 || point < 0 || comma != typed.LastIndexOf(',') || point != typed.LastIndexOf('.'))
+        {
+            return typed;
+        }
+
+        int first = Math.Min(comma, point);
+        return Math.Abs(comma - point) == 4 && HasOneToThreeDigitsBefore(typed, first) ? typed.Remove(first, 1) : typed;
+    }
+
+    /// <summary>
+    /// The figure with its comma taken for a thousands mark, where it
+    /// can be one: a lone comma and no point, one to three digits
+    /// before it and exactly three after.
+    /// </summary>
+    private static double? CommaAsThousands(string typed)
+    {
+        int comma = typed.IndexOf(',');
+        if (comma < 0 || comma != typed.LastIndexOf(',') || typed.Contains('.')
+            || typed.Length - comma - 1 != 3 || !HasOneToThreeDigitsBefore(typed, comma))
+        {
+            return null;
+        }
+
+        return TryFigure(typed.Remove(comma, 1), out double thousands) ? thousands : null;
+    }
+
+    private static bool HasOneToThreeDigitsBefore(string typed, int mark)
+    {
+        int start = typed.Length > 0 && typed[0] is ('+' or '-') ? 1 : 0;
+        if (mark - start is < 1 or > 3)
+        {
+            return false;
+        }
+
+        for (int i = start; i < mark; i++)
+        {
+            if (!char.IsAsciiDigit(typed[i]))
+            {
+                return false;
+            }
+        }
+
         return true;
     }
 

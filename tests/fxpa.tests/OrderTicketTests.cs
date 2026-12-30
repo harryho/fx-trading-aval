@@ -93,20 +93,24 @@ public class OrderTicketTests
     [InlineData(OrderSide.Buy, "0.105", "", "", "the volume must be between 0.01 and 100 lots, in steps of 0.01")]
     [InlineData(OrderSide.Buy, "0.10", "0", "", "a stop loss must be a price above zero")]
     [InlineData(OrderSide.Sell, "0.10", "", "-1", "a take profit must be a price above zero")]
-    [InlineData(OrderSide.Buy, "0.10", "1.5435", "", "a buy's stop loss must be below the bid")]
-    [InlineData(OrderSide.Buy, "0.10", "", "1.5437", "a buy's take profit must be above the ask")]
-    [InlineData(OrderSide.Sell, "0.10", "1.5437", "", "a sell's stop loss must be above the ask")]
-    [InlineData(OrderSide.Sell, "0.10", "", "1.5435", "a sell's take profit must be below the bid")]
+    [InlineData(OrderSide.Buy, "0.10", "1.5435", "", "a buy's stop loss (1.5435) must be below the bid (1.5435)")]
+    [InlineData(OrderSide.Buy, "0.10", "", "1.5437", "a buy's take profit (1.5437) must be above the ask (1.5437)")]
+    [InlineData(OrderSide.Sell, "0.10", "1.5437", "", "a sell's stop loss (1.5437) must be above the ask (1.5437)")]
+    [InlineData(OrderSide.Sell, "0.10", "", "1.5435", "a sell's take profit (1.5435) must be below the bid (1.5435)")]
     [InlineData(OrderSide.Buy, "NaN", "", "", "the volume is not a number: NaN")]
     [InlineData(OrderSide.Buy, "Infinity", "", "", "the volume is not a number: Infinity")]
     [InlineData(OrderSide.Buy, "0.10", "Infinity", "", "the stop loss is not a number: Infinity")]
     [InlineData(OrderSide.Sell, "0.10", "", "-Infinity", "the take profit is not a number: -Infinity")]
     [InlineData(OrderSide.Sell, "0.10", "nan", "", "the stop loss is not a number: nan")]
-    [InlineData(OrderSide.Buy, "0.10", "1.54349999", "", "a buy's stop loss must be below the bid")]
-    [InlineData(OrderSide.Buy, "0.10", "", "1.54371", "a buy's take profit must be above the ask")]
-    [InlineData(OrderSide.Sell, "0.10", "1.54374", "", "a sell's stop loss must be above the ask")]
-    [InlineData(OrderSide.Sell, "0.10", "", "1.54353", "a sell's take profit must be below the bid")]
+    [InlineData(OrderSide.Buy, "0.10", "1.54349999", "", "a buy's stop loss (1.5435) must be below the bid (1.5435)")]
+    [InlineData(OrderSide.Buy, "0.10", "", "1.54371", "a buy's take profit (1.5437) must be above the ask (1.5437)")]
+    [InlineData(OrderSide.Sell, "0.10", "1.54374", "", "a sell's stop loss (1.5437) must be above the ask (1.5437)")]
+    [InlineData(OrderSide.Sell, "0.10", "", "1.54353", "a sell's take profit (1.5435) must be below the bid (1.5435)")]
     [InlineData(OrderSide.Buy, "0.10", "0.00004", "", "a stop loss must be a price above zero")]
+    [InlineData(OrderSide.Buy, "0.10", "1.5500", "", "a buy's stop loss (1.5500) must be below the bid (1.5435)")]
+    [InlineData(OrderSide.Sell, "0.10", "", "1,56", "a sell's take profit (1.5600) must be below the bid (1.5435)")]
+    [InlineData(OrderSide.Buy, "0.10", "1,545", "", "a buy's stop loss (1.5450) must be below the bid (1.5435)")]
+    [InlineData(OrderSide.Buy, "0.10", "1,5,4", "", "the stop loss is not a number: 1,5,4")]
     public void A_ticket_that_cannot_be_placed_changes_nothing_and_the_note_says_why(
         OrderSide side, string volume, string stopLoss, string takeProfit, string reason)
     {
@@ -121,6 +125,62 @@ public class OrderTicketTests
         // A trader who reports that an order did not go through has the reason in the diagnostics.
         Assert.Contains(
             new KeyValuePair<string, string>("last order act", "Not placed: " + reason + "."), session.Snapshot().Describe());
+    }
+
+    [Theory]
+    [InlineData("1,385", 1380d, 1385d)]
+    [InlineData("1,385", 1.5435d, 1.385d)]
+    [InlineData("1,545", 1.5435d, 1.545d)]
+    [InlineData("108,255", 108.2d, 108.255d)]
+    [InlineData("108,255", 108000d, 108255d)]
+    [InlineData(" 1,385 ", 1380d, 1385d)]
+    [InlineData("1,5300", 1380d, 1.53d)]
+    [InlineData("12,34", 1380d, 12.34d)]
+    [InlineData("1234,385", 1380d, 1234.385d)]
+    [InlineData("1,385.50", 1.5435d, 1385.5d)]
+    [InlineData("1.385,50", 1.5435d, 1385.5d)]
+    [InlineData("1.385", 1380d, 1.385d)]
+    [InlineData("1385", 1.5435d, 1385d)]
+    public void A_level_typed_with_a_comma_is_read_the_way_that_lands_nearer_the_price(string typed, double price, double read)
+    {
+        Assert.True(OrderTicket.TryLevel(typed, "stop loss", price, out double? level, out string? refusal));
+        Assert.Null(refusal);
+        Assert.Equal(read, level!.Value, 9);
+    }
+
+    [Fact]
+    public void With_no_price_beside_it_a_comma_is_the_decimal_mark_and_two_marks_still_say_which_is_which()
+    {
+        Assert.True(OrderTicket.TryLevel("1,385", "stop loss", out double? level, out _));
+        Assert.Equal(1.385, level);
+        Assert.True(OrderTicket.TryLevel("1,385", "stop loss", null, out level, out _));
+        Assert.Equal(1.385, level);
+        Assert.True(OrderTicket.TryLevel("1,385.5", "stop loss", null, out level, out _));
+        Assert.Equal(1385.5, level);
+
+        // Two marks that are not three digits apart, or two of one kind, are no figure.
+        foreach (string typed in new[] { "1,38.5", "1,385,5", "1.385.5", "1,3855.5", "1234,385.5", ",385.5" })
+        {
+            Assert.False(OrderTicket.TryLevel(typed, "take profit", 1380d, out level, out string? refusal));
+            Assert.Null(level);
+            Assert.Equal("the take profit is not a number: " + typed, refusal);
+        }
+
+        // A volume is never thousands of lots: its comma is the decimal mark.
+        Assert.True(OrderTicket.TryVolume("0,125", out double lots, out _));
+        Assert.Equal(0.125, lots);
+    }
+
+    [Fact]
+    public void A_placed_order_says_the_levels_as_they_were_read()
+    {
+        AnalysisSession session = Replaying();
+
+        // Beside a price of 1.5435 a comma before three digits is the decimal mark.
+        SimulatedOrder sell = session.PlaceOrder(OrderSide.Sell, "0,10", "1,545", "1,54")!;
+        Assert.Equal(1.545, sell.StopLoss);
+        Assert.Equal(1.54, sell.TakeProfit);
+        Assert.Equal("Order #1: sold 0.10 at 1.5435, stop loss 1.5450, take profit 1.5400.", session.TradeNote.Text);
     }
 
     [Fact]

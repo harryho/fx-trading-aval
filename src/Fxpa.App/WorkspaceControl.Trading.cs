@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
@@ -26,6 +27,10 @@ public sealed partial class WorkspaceControl
     private const double CaptionClear = 1;
     private static readonly double StripHeight = Math.Round(Chrome.Em(2)) - 3;
 
+    // Two lines of the smaller letters stand in the strip, above its rule.
+    private static readonly double StackedFontSize = Chrome.Em(0.8);
+    private static readonly double StackedLineHeight = (StripHeight - 1) / 2;
+
     private const string LotsTip = "Volume in lots, from 0.01 to 100. One lot is 100,000 of the base currency.";
 
     private const string StopLossTip =
@@ -46,6 +51,8 @@ public sealed partial class WorkspaceControl
     private readonly TextBlock _openTotal = new();
     private readonly Run _openTotalLabel = new();
     private readonly Run _openTotalFigure = new();
+    private readonly Run _openRealisedLabel = new();
+    private readonly Run _openRealisedFigure = new();
     private readonly TextBlock _tradeNote = new();
     private readonly TextBlock _runSummary = new();
     private TabItem? _ordersTab;
@@ -82,6 +89,10 @@ public sealed partial class WorkspaceControl
     /// <summary>The colour that total's figure is written in where it has one of its own, and otherwise nothing.</summary>
     public IBrush? OpenTotalInk
         => _openTotalFigure.IsSet(TextElement.ForegroundProperty) ? _openTotalFigure.Foreground : null;
+
+    /// <summary>The colour of what the open orders' closed parts have made, where it has one of its own.</summary>
+    public IBrush? OpenRealisedInk
+        => _openRealisedFigure.IsSet(TextElement.ForegroundProperty) ? _openRealisedFigure.Foreground : null;
 
     /// <summary>The run's figures over the closed orders, or nothing while the run has no order.</summary>
     public string RunSummaryText => _runSummary.IsVisible ? _runSummary.Text ?? string.Empty : string.Empty;
@@ -166,10 +177,14 @@ public sealed partial class WorkspaceControl
         ticket.Children.Add(_sell);
         ticket.Children.Add(_buy);
 
-        _openTotal.Inlines = new InlineCollection { _openTotalLabel, _openTotalFigure };
+        _openTotal.Inlines = new InlineCollection
+        {
+            _openTotalLabel, _openTotalFigure, _openRealisedLabel, _openRealisedFigure,
+        };
         _openTotal.VerticalAlignment = VerticalAlignment.Center;
         _openTotal.TextTrimming = TextTrimming.CharacterEllipsis;
         _openTotal.Margin = new Thickness(Chrome.Em(0.9), 0, 0, 0);
+        _openTotal.SizeChanged += (_, _) => FitOpenTotal();
         var ticketRow = new Grid();
         ticketRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         ticketRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
@@ -183,6 +198,7 @@ public sealed partial class WorkspaceControl
         _orders.Height = ReadingPanel.HeightFor(OrderRowsShown);
         _statisticsPanel.SetColumns(OrderTables.ClosedColumns);
         _statisticsPanel.SetEmptyNote(OrderTables.NoClosedOrders);
+        _statisticsPanel.FitColumns(OrderTables.ClosedShown);
         _statisticsPanel.Height = ReadingPanel.HeightFor(OrderRowsShown);
 
         _runSummary.FontWeight = FontWeight.SemiBold;
@@ -280,6 +296,51 @@ public sealed partial class WorkspaceControl
         };
     }
 
+    /// <summary>
+    /// Writes the two figures side by side where the strip has room for
+    /// both, and one above the other in smaller letters where it has
+    /// not: the smallest window shows both whole, and the strip is no
+    /// higher for it.
+    /// </summary>
+    private void FitOpenTotal()
+    {
+        string realised = _openRealisedFigure.Text ?? string.Empty;
+        string sideBySide = " \u00B7 " + OrderTables.OpenRealisedLabel + " ";
+        var line = new FormattedText(
+            _openTotalLabel.Text + _openTotalFigure.Text + sideBySide + realised,
+            CultureInfo.CurrentCulture,
+            _openTotal.FlowDirection,
+            new Typeface(_openTotal.FontFamily, _openTotal.FontStyle, _openTotal.FontWeight),
+            Chrome.FontSize,
+            null);
+        bool stacked = realised.Length > 0 && Math.Ceiling(line.WidthIncludingTrailingWhitespace) > _openTotal.Bounds.Width;
+        _openRealisedLabel.Text = realised.Length == 0
+            ? string.Empty
+            : stacked ? "\n" + OrderTables.OpenRealisedLabel + " " : sideBySide;
+        if (stacked)
+        {
+            _openTotal.FontSize = StackedFontSize;
+            _openTotal.LineHeight = StackedLineHeight;
+        }
+        else
+        {
+            _openTotal.ClearValue(TextBlock.FontSizeProperty);
+            _openTotal.ClearValue(TextBlock.LineHeightProperty);
+        }
+    }
+
+    private static void Tone(Run figure, string written)
+    {
+        if (Chrome.Toned(TradeText.Tone(written)) is { } ink)
+        {
+            figure.Foreground = ink;
+        }
+        else
+        {
+            figure.ClearValue(TextElement.ForegroundProperty);
+        }
+    }
+
     private void Place(OrderSide side)
     {
         // An order's levels are that order's: a price left in the box
@@ -337,16 +398,22 @@ public sealed partial class WorkspaceControl
         string total = OrderTables.OpenTotalFigure(session);
         _openTotalLabel.Text = total.Length == 0 ? string.Empty : OrderTables.OpenTotalLabel + " ";
         _openTotalFigure.Text = total;
-        if (Chrome.Toned(TradeText.Tone(total)) is { } ink)
-        {
-            _openTotalFigure.Foreground = ink;
-        }
-        else
-        {
-            _openTotalFigure.ClearValue(TextElement.ForegroundProperty);
-        }
+        Tone(_openTotalFigure, total);
 
-        ToolTip.SetTip(_openTotal, total.Length == 0 ? null : "What closing every open order now would add to the run.");
+        string realised = OrderTables.OpenRealisedFigure(session);
+        _openRealisedFigure.Text = realised;
+        Tone(_openRealisedFigure, realised);
+        FitOpenTotal();
+
+        ToolTip.SetTip(
+            _openTotal,
+            total.Length == 0
+                ? null
+                : OrderTables.OpenTotalLabel + " " + total + ": what closing every open order now would add to the run."
+                  + (realised.Length == 0
+                      ? string.Empty
+                      : " " + OrderTables.OpenRealisedLabel + " " + realised
+                        + ": what the parts already closed out of these orders have made; it is in the run's net."));
         _runSummary.IsVisible = session.Orders.Orders.Count > 0;
         _runSummary.Text = OrderTables.Summary(session);
 
