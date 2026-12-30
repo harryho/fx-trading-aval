@@ -21,7 +21,7 @@ internal static class Program
 {
     // What the workspace's own bands leave the chart of the gate's window.
     private const int ChartFloorWidth = 760;
-    private const int ChartFloorHeight = 403;
+    private const int ChartFloorHeight = OrderRowsSplit.LeastChartHeight;
 
     public static int Main(string[] args)
     {

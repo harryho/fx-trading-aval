@@ -899,6 +899,7 @@ public class TradingWorkflowTests
             // The chart keeps the height it opened with, whatever the tabs hold.
             Assert.Equal(chartHeight, workspace.Chart.Bounds.Height);
             Assert.True(chartHeight >= chart, $"the chart is {chartHeight} high in a {width}x{height} window");
+            Assert.Equal(154, stage.Bottom((Control)workspace.StatisticsTab.Parent!) - stage.Top(workspace.TabsHandle), 0);
 
             // Nobody has dragged the handle: three rows, and it can be
             // dragged where the chart has a row's height to give.
@@ -1411,7 +1412,8 @@ public class TradingWorkflowTests
             stage.Click(workspace.StatisticsTab);
             ScrollBar closed = stage.RowsBar(stage.Closed)!;
             Border last = stage.Closed.CellBox(0, stage.Closed.Headers.Count - 1)!;
-            Assert.InRange(stage.Left(closed) - stage.Right(last), 0, 8);
+            double halfGap = (stage.Left(stage.Closed.CellBox(0, 1)!) - stage.Right(stage.Closed.CellBox(0, 0)!)) / 2;
+            Assert.Equal(halfGap, stage.Left(closed) - stage.Right(last), 0);
             Assert.Equal(width >= 1024, stage.IsOnTheWindow(closed));
             stage.Shot("five-closed");
         }, width, height);
