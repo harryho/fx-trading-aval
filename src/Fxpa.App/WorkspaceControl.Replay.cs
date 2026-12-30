@@ -81,7 +81,7 @@ public sealed partial class WorkspaceControl
         _replayPlay.Click += (_, _) => RunReplay(() => _editor.ToggleReplay());
         Dress(_replayStep, ToolIcons.Step, "Step one bar (F6): plays one bar and pauses.", solid: true);
         _replayStep.Click += (_, _) => RunReplay(() => _editor.StepReplay());
-        Dress(_replayStop, ToolIcons.Stop, "Stop replay: shows the whole history again.", solid: true);
+        Dress(_replayStop, ToolIcons.Stop, "Stop replay: closes the open orders at the last price and shows the whole history again, where the replay stood.", solid: true);
         _replayStop.Click += (_, _) => RunReplay(_editor.StopReplay);
 
         _replaySpeeds.ItemsSource = SessionReplay.Speeds;

@@ -3,6 +3,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Styling;
+using Fxpa.Core;
 using Fxpa.Core.Session;
 using Fxpa.Core.Trading;
 
@@ -42,6 +44,7 @@ public sealed partial class WorkspaceControl
     private readonly TextBlock _runSummary = new();
     private TabItem? _ordersTab;
     private TabItem? _statisticsTab;
+    private Symbol? _ticketSymbol;
 
     /// <summary>The ticket's volume, in lots.</summary>
     public TextBox TicketLots => _lots;
@@ -180,6 +183,19 @@ public sealed partial class WorkspaceControl
         tabs.Items.Add(_ordersTab);
         tabs.Items.Add(_statisticsTab);
 
+        // The theme writes a tab's caption in a grey fainter than the
+        // chrome's muted text, the chosen one too. A caption is read as
+        // any other word is, and the chosen one stands out by its weight.
+        foreach (TabItem tab in new[] { _ordersTab, _statisticsTab })
+        {
+            tab[!ForegroundProperty] = this[!ForegroundProperty];
+        }
+
+        tabs.Styles.Add(new Style(tab => tab.OfType<TabItem>().Class(":selected"))
+        {
+            Setters = { new Setter(FontWeightProperty, FontWeight.SemiBold) },
+        });
+
         // The note stands in the tab strip, right of the two captions,
         // so it is read whichever tab is shown and costs no row.
         _tradeNote.VerticalAlignment = VerticalAlignment.Top;
@@ -267,6 +283,16 @@ public sealed partial class WorkspaceControl
         {
             return;
         }
+
+        // A level is a price of one symbol and means nothing on the
+        // next; the lots are the trader's size and stay.
+        if (_ticketSymbol is { } last && last != session.Symbol)
+        {
+            _stopLoss.Text = string.Empty;
+            _takeProfit.Text = string.Empty;
+        }
+
+        _ticketSymbol = session.Symbol;
 
         Quote? quote = session.Replay.IsActive ? session.Quote : null;
         _sell.IsEnabled = quote is not null;

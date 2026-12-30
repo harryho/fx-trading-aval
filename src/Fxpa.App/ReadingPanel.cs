@@ -29,7 +29,7 @@ public sealed class ReadingPanel : ContentControl
     // The glyph's own column: the rows start with it, and the headers
     // stand clear of it.
     private static readonly double GlyphWidth = Math.Round(Chrome.Em(1.2));
-    private static readonly double CloseBoxWidth = Chrome.Em(3.8);
+    private static readonly double CloseBoxWidth = Chrome.Em(4.2);
     private static readonly double RowHeight = Math.Floor(Chrome.Em(1.75));
     private static readonly double HeaderHeight = Math.Ceiling(Chrome.Em(1.2));
     private static readonly double Edge = Math.Round(Chrome.Em(0.15));
@@ -327,7 +327,7 @@ public sealed class ReadingPanel : ContentControl
                 MinHeight = 0,
                 Height = RowHeight - 2,
                 Margin = new Thickness(ColumnGap / 2, 0, 0, 0),
-                Padding = new Thickness(Chrome.Em(0.3), 0),
+                Padding = new Thickness(Chrome.Em(0.2), 0),
                 VerticalContentAlignment = VerticalAlignment.Center,
             };
             ToolTip.SetTip(box, "Lots to close: all that is open. Type fewer to close a part of the order.");
@@ -336,7 +336,7 @@ public sealed class ReadingPanel : ContentControl
                 Content = "Close",
                 MinHeight = 0,
                 Height = RowHeight - 2,
-                Padding = new Thickness(Chrome.Em(0.5), 0),
+                Padding = new Thickness(Chrome.Em(0.3), 0),
                 Margin = new Thickness(ColumnGap / 2, 0, 0, 0),
                 VerticalContentAlignment = VerticalAlignment.Center,
             };

@@ -488,8 +488,9 @@ public class ReplayWorkflowTests
             stage.Shot("restarted");
 
             // Stop, from the menu and then from the tool row, each on a
-            // replay of its own.
-            void Stopped(string by)
+            // replay of its own. The whole history is drawn where the
+            // replay stood, and not from its newest bar.
+            void Stopped(string by, float pan)
             {
                 Assert.False(stage.Replay.IsActive, $"{by} left the replay under way");
                 Assert.Equal(3300, stage.Session.Bars.Count);
@@ -497,19 +498,25 @@ public class ReplayWorkflowTests
                 Assert.Equal("GBPUSD · M1 · 3,300 bars", stage.Workspace.SummaryText);
                 Assert.Equal(new[] { "GBPUSD", "1.5592", "1.5594", "" }, stage.Price);
                 Assert.False(stage.Workspace.ReplayStopButton.IsEnabled);
-                Assert.True(stage.Session.View.EndsAtTheLimit);
+                Assert.Equal(pan, stage.Session.View.ViewPan);
+                Assert.False(stage.Session.View.EndsAtTheLimit, $"{by} took the chart to the history's newest bar");
             }
 
+            float stoodAt = stage.Session.View.ViewPan;
             stage.ChooseFromMenu("Chart", "Replay", "Stop");
             Assert.False(stage.Workspace.MenuBar.IsOpen);
-            Stopped("the menu's Stop");
+            Stopped("the menu's Stop", stoodAt);
             stage.Shot("stopped-from-the-menu");
 
+            // The next replay shows the bars the plot shows: the six
+            // that came in where the room was are no longer to play.
             stage.Click(stage.Workspace.ReplayPlayButton);
+            Assert.Equal(LastDayStart + 6, stage.Session.Bars.Count);
             stage.Pulse(4);
-            Assert.Equal(LastDayStart + 1, stage.Session.Bars.Count);
+            Assert.Equal(LastDayStart + 7, stage.Session.Bars.Count);
+            stoodAt = stage.Session.View.ViewPan;
             stage.Click(stage.Workspace.ReplayStopButton);
-            Stopped("the tool row's Stop");
+            Stopped("the tool row's Stop", stoodAt);
             stage.Shot("stopped");
         });
     }

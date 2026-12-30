@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Fxpa.Core;
@@ -96,6 +97,16 @@ public class OrderTicketTests
     [InlineData(OrderSide.Buy, "0.10", "", "1.5437", "a buy's take profit must be above the ask")]
     [InlineData(OrderSide.Sell, "0.10", "1.5437", "", "a sell's stop loss must be above the ask")]
     [InlineData(OrderSide.Sell, "0.10", "", "1.5435", "a sell's take profit must be below the bid")]
+    [InlineData(OrderSide.Buy, "NaN", "", "", "the volume is not a number: NaN")]
+    [InlineData(OrderSide.Buy, "Infinity", "", "", "the volume is not a number: Infinity")]
+    [InlineData(OrderSide.Buy, "0.10", "Infinity", "", "the stop loss is not a number: Infinity")]
+    [InlineData(OrderSide.Sell, "0.10", "", "-Infinity", "the take profit is not a number: -Infinity")]
+    [InlineData(OrderSide.Sell, "0.10", "nan", "", "the stop loss is not a number: nan")]
+    [InlineData(OrderSide.Buy, "0.10", "1.54349999", "", "a buy's stop loss must be below the bid")]
+    [InlineData(OrderSide.Buy, "0.10", "", "1.54371", "a buy's take profit must be above the ask")]
+    [InlineData(OrderSide.Sell, "0.10", "1.54374", "", "a sell's stop loss must be above the ask")]
+    [InlineData(OrderSide.Sell, "0.10", "", "1.54353", "a sell's take profit must be below the bid")]
+    [InlineData(OrderSide.Buy, "0.10", "0.00004", "", "a stop loss must be a price above zero")]
     public void A_ticket_that_cannot_be_placed_changes_nothing_and_the_note_says_why(
         OrderSide side, string volume, string stopLoss, string takeProfit, string reason)
     {
@@ -110,6 +121,27 @@ public class OrderTicketTests
         // A trader who reports that an order did not go through has the reason in the diagnostics.
         Assert.Contains(
             new KeyValuePair<string, string>("last order act", "Not placed: " + reason + "."), session.Snapshot().Describe());
+    }
+
+    [Fact]
+    public void A_level_typed_finer_than_a_price_is_held_as_the_row_writes_it()
+    {
+        AnalysisSession session = Replaying();
+
+        // A level is checked, held and met as the four decimals it is
+        // read back in, whichever way the fifth rounds it.
+        SimulatedOrder buy = session.PlaceOrder(OrderSide.Buy, "0.10", "1.54344", "1.54376")!;
+        Assert.Equal(1.5434, buy.StopLoss);
+        Assert.Equal(1.5438, buy.TakeProfit);
+        Assert.Equal("Order #1: bought 0.10 at 1.5437, stop loss 1.5434, take profit 1.5438.", session.TradeNote.Text);
+        Assert.Equal(new[] { "1.5434", "1.5438" }, OrderTables.Open(session)[0].Cells.Skip(4).Take(2));
+
+        // The decimals are the ones a price of the symbol is written with.
+        foreach (Symbol symbol in new[] { Symbol.GBPUSD, Symbol.USDJPY })
+        {
+            string written = TradeText.Price(symbol, 1.23456789);
+            Assert.Equal(Instruments.PriceDigits(symbol), written.Length - written.IndexOf('.') - 1);
+        }
     }
 
     [Fact]
@@ -135,8 +167,14 @@ public class OrderTicketTests
             session.TradeNote);
         Assert.False(session.CloseOrder(buy.Ticket, "half"));
         Assert.Equal("Not closed: the volume is not a number: half.", session.TradeNote.Text);
+
+        // An empty box is told the most this order can close, which is not a ticket's hundred.
         Assert.False(session.CloseOrder(buy.Ticket, ""));
-        Assert.Equal("Not closed: enter a volume in lots, from 0.01 to 100.", session.TradeNote.Text);
+        Assert.Equal("Not closed: enter the volume to close, from 0.01 to the order's 0.06 lots.", session.TradeNote.Text);
+        Assert.False(session.CloseOrder(buy.Ticket, "  "));
+        Assert.Equal("Not closed: enter the volume to close, from 0.01 to the order's 0.06 lots.", session.TradeNote.Text);
+        Assert.False(session.CloseOrder(buy.Ticket, "Infinity"));
+        Assert.Equal("Not closed: the volume is not a number: Infinity.", session.TradeNote.Text);
         Assert.Equal(0.06, buy.CurrentVolume);
 
         // All that is open, typed, is the close.
@@ -171,19 +209,42 @@ public class OrderTicketTests
             new TradeNote("Order #1 took its profit at 1.5495: +58.00 USD, +58.0 pips.", TradeNoteKind.Done),
             session.TradeNote);
 
+        // One tick that closes two orders names both, each with how
+        // it closed and what it made.
         session.Replay.Restart();
         session.Replay.Play();
         session.PlaceOrder(OrderSide.Sell, "0.10", "1.5490", "");
         session.PlaceOrder(OrderSide.Buy, "0.10", "", "1.5490");
         session.Replay.Pulse();
         Assert.Equal(
-            new TradeNote("2 orders closed on their stops and targets.", TradeNoteKind.Done),
+            new TradeNote("2 orders closed: #1 stop loss -62.00, #2 take profit +58.00 USD.", TradeNoteKind.Done),
             session.TradeNote);
         Assert.Equal(new[] { 1, 2 }, session.Orders.Swept.Select(order => order.Ticket));
 
         // A tick that closes nothing leaves the note as it was.
         session.Replay.Pulse();
-        Assert.Equal("2 orders closed on their stops and targets.", session.TradeNote.Text);
+        Assert.Equal("2 orders closed: #1 stop loss -62.00, #2 take profit +58.00 USD.", session.TradeNote.Text);
+    }
+
+    [Fact]
+    public void A_pulse_whose_ticks_close_orders_one_after_another_names_every_one_of_them()
+    {
+        AnalysisSession session = Replaying();
+        session.Replay.SetSpeed(60);
+
+        // Sixty ticks to the pulse: the first, at 10:00, stops the sell
+        // out, and the fiftieth, at 10:12, meets the buy's target.
+        SimulatedOrder sell = session.PlaceOrder(OrderSide.Sell, "0.10", "1.5490", "")!;
+        SimulatedOrder buy = session.PlaceOrder(OrderSide.Buy, "0.10", "", "1.5500")!;
+        SimulatedOrder kept = session.PlaceOrder(OrderSide.Buy, "0.30", "1.5300", "")!;
+        Assert.Equal(60, session.Replay.Pulse());
+
+        Assert.Equal(new DateTime(2010, 12, 31, 10, 0, 0), sell.CloseTime);
+        Assert.Equal(new DateTime(2010, 12, 31, 10, 12, 0), buy.CloseTime);
+        Assert.True(kept.IsOpen);
+        Assert.Equal(
+            new TradeNote("2 orders closed: #1 stop loss -62.00, #2 take profit +63.00 USD.", TradeNoteKind.Done),
+            session.TradeNote);
     }
 
     [Fact]

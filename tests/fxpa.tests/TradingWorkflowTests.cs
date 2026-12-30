@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -212,6 +213,24 @@ public class TradingWorkflowTests
             }
         }
 
+        /// <summary>Whether a box shows all it holds: none of its text lies outside the box's own view of it.</summary>
+        public bool ShowsItsTextWhole(TextBox box)
+        {
+            TextPresenter text = box.GetVisualDescendants().OfType<TextPresenter>().Single();
+            ScrollViewer view = box.GetVisualDescendants().OfType<ScrollViewer>().Single();
+            return text.TextLayout.WidthIncludingTrailingWhitespace <= view.Viewport.Width + 0.5
+                   && view.Extent.Width <= view.Viewport.Width + 0.5;
+        }
+
+        /// <summary>The colour a block of text, or a tab's caption, is written in.</summary>
+        public Color Ink(Control written)
+            => ((ISolidColorBrush)(written is TextBlock block
+                ? block.Foreground!
+                : written.GetVisualDescendants().OfType<TextBlock>().First().Foreground!)).Color;
+
+        /// <summary>The colour of the chrome's plain words.</summary>
+        public Color PlainInk => ((ISolidColorBrush)Workspace.Foreground!).Color;
+
         public double Left(Control control) => control.TranslatePoint(new Point(0, 0), Window)!.Value.X;
 
         public double Right(Control control) => Left(control) + control.Bounds.Width;
@@ -280,6 +299,16 @@ public class TradingWorkflowTests
 
             Assert.Equal(IdleHint, stage.Note);
             Assert.False(workspace.TradeNoteIsARefusal);
+
+            // A tab's caption is read as any other word of the chrome,
+            // and the chosen tab's is the heavier of the two. The words
+            // under a tab keep their own weight.
+            Assert.Equal(stage.PlainInk, stage.Ink(workspace.OrdersTab));
+            Assert.Equal(stage.PlainInk, stage.Ink(workspace.StatisticsTab));
+            Assert.Equal(FontWeight.SemiBold, workspace.OrdersTab.FontWeight);
+            Assert.Equal(FontWeight.Normal, workspace.StatisticsTab.FontWeight);
+            Assert.Equal(FontWeight.Normal, ((Panel)workspace.TicketLots.Parent!).Children.OfType<TextBlock>().First().FontWeight);
+
             Assert.False(workspace.SellButton.IsEnabled);
             Assert.False(workspace.BuyButton.IsEnabled);
             Assert.Equal(string.Empty, workspace.SellPriceText);
@@ -304,6 +333,9 @@ public class TradingWorkflowTests
             stage.Click(workspace.StatisticsTab);
             Assert.StartsWith("No closed orders yet", stage.Closed.EmptyNote);
             Assert.Equal(string.Empty, workspace.RunSummaryText);
+            Assert.Equal(FontWeight.SemiBold, workspace.StatisticsTab.FontWeight);
+            Assert.Equal(FontWeight.Normal, workspace.OrdersTab.FontWeight);
+            Assert.Equal(stage.PlainInk, stage.Ink(workspace.StatisticsTab));
             stage.Shot("statistics-empty");
         });
     }
@@ -438,6 +470,10 @@ public class TradingWorkflowTests
             stage.Shot("statistics");
 
             // Stop closes what is open at the last price, and the run's figures stay to be read.
+            Assert.EndsWith(
+                "closes the open orders at the last price and shows the whole history again, where the replay stood.",
+                ToolTip.GetTip(workspace.ReplayStopButton) as string);
+            float stoodAt = stage.Session.View.ViewPan;
             stage.Click(workspace.ReplayStopButton);
             Assert.Equal("Replay stopped: 1 open order closed at the last price.", stage.Note);
             Assert.Equal("Orders", workspace.OrdersTabCaption);
@@ -452,9 +488,25 @@ public class TradingWorkflowTests
             Assert.Equal(string.Empty, workspace.BuyPriceText);
             stage.Shot("stopped");
 
-            // The run's marks stay on the whole history; the next replay is a new run.
-            Assert.Equal(5, stage.Session.OrderMarks().Count);
+            // The chart stays where the replay stood, on the whole
+            // history: every act of the run is still marked in the plot,
+            // the stop's own close with the rest.
+            Assert.Equal(3300, stage.Session.Bars.Count);
+            Assert.Equal(stoodAt, stage.Session.View.ViewPan);
+            Assert.Equal(
+                new[] { (true, true), (false, false), (false, false), (false, true), (true, false) },
+                stage.Marks.Select(mark => (mark.Up, mark.Opening)));
+            plot = stage.Session.View.PlotArea;
+            Assert.All(stage.Marks, mark => Assert.All(mark.Outline, point => Assert.True(
+                point.X >= plot.X && point.X <= plot.Right && point.Y >= plot.Y && point.Y <= plot.Bottom,
+                "a mark of the run is not whole inside the plot")));
+            stage.Click(workspace.OrdersTab);
+            stage.Shot("stopped-orders");
+
+            // The next replay is a new run, from the bars the plot
+            // shows: the one the last had reached and the six after it.
             stage.Click(workspace.ReplayPlayButton);
+            Assert.Equal(2647, stage.Session.Bars.Count);
             Assert.Empty(stage.Marks);
             Assert.Equal(ReplayHint, stage.Note);
             Assert.Equal("Statistics", workspace.StatisticsTabCaption);
@@ -495,9 +547,11 @@ public class TradingWorkflowTests
             Assert.True(item.IsChecked);
             Assert.Equal(48f, stage.Room, 1);
 
-            // The whole history is never shifted.
+            // The whole history is never shifted: its bars run on
+            // through what was the room.
             stage.Click(workspace.ReplayStopButton);
-            Assert.Equal(0f, stage.Room, 1);
+            Assert.Equal(0f, stage.Session.View.EndRoom);
+            Assert.True(stage.Room < 0f, "the plot is empty right of the history's bars");
             Assert.True(workspace.Editor.ChartShift);
         });
     }
@@ -546,6 +600,24 @@ public class TradingWorkflowTests
             Assert.Equal("0.5", stage.Open.CloseBox(0)!.Text);
             Assert.Equal(1, stage.Open.RowCount);
             stage.Shot("too-many-lots");
+
+            // An emptied box is told the most this order can close.
+            stage.Type(stage.Open.CloseBox(0)!, "");
+            stage.Click(stage.Open.CloseButton(0)!);
+            Assert.Equal("Not closed: enter the volume to close, from 0.01 to the order's 0.10 lots.", stage.Note);
+            Assert.True(workspace.TradeNoteIsARefusal);
+
+            // A word the parser takes for a number is none on a ticket.
+            stage.Type(workspace.TicketStopLoss, "Infinity");
+            stage.Click(workspace.SellButton);
+            Assert.Equal("Not placed: the stop loss is not a number: Infinity.", stage.Note);
+
+            // A level typed finer than a price is checked as the row would write it: at the ask, and so refused.
+            stage.Type(workspace.TicketStopLoss, "1.54374");
+            stage.Click(workspace.SellButton);
+            Assert.Equal("Not placed: a sell's stop loss must be above the ask.", stage.Note);
+            Assert.Equal(1, stage.Open.RowCount);
+            stage.Shot("finer-than-a-price");
         });
     }
 
@@ -564,7 +636,9 @@ public class TradingWorkflowTests
 
             stage.Pulse();
 
-            Assert.Equal("2 orders closed on their stops and targets.", stage.Note);
+            // The note names both, and is read whole beside the captions.
+            Assert.Equal("2 orders closed: #1 stop loss -62.00, #2 take profit +58.00 USD.", stage.Note);
+            Assert.Equal(stage.Note, stage.Written(stage.Drawn(stage.Note)));
             Assert.Equal("Orders", workspace.OrdersTabCaption);
             Assert.Equal("Statistics (2)", workspace.StatisticsTabCaption);
             Assert.Equal(0, stage.Open.RowCount);
@@ -621,8 +695,18 @@ public class TradingWorkflowTests
             stage.Click(workspace.BuyButton);
             Assert.Equal("Orders (1)", workspace.OrdersTabCaption);
 
+            // A ticket made ready for the pound, and not placed.
+            stage.Type(workspace.TicketLots, "0.33");
+            stage.Type(workspace.TicketStopLoss, "1.5400");
+            stage.Type(workspace.TicketTakeProfit, "1.5600");
+
             stage.ChooseSymbol(Symbol.USDJPY);
 
+            // Its levels are prices of the pound and do not follow to
+            // the yen; the lots are the trader's size and do.
+            Assert.True(string.IsNullOrEmpty(workspace.TicketStopLoss.Text), "the pound's stop loss stands on the yen's ticket");
+            Assert.True(string.IsNullOrEmpty(workspace.TicketTakeProfit.Text), "the pound's take profit stands on the yen's ticket");
+            Assert.Equal("0.33", workspace.TicketLots.Text);
             Assert.Equal(Symbol.USDJPY, workspace.Editor.Session!.Symbol);
             Assert.Equal("No history is loaded for USDJPY: there is no price to trade at.", stage.Note);
             Assert.False(workspace.BuyButton.IsEnabled);
@@ -635,6 +719,8 @@ public class TradingWorkflowTests
 
             // Back on the pound its replay waits, paused, with the order still open.
             stage.ChooseSymbol(Symbol.GBPUSD);
+            Assert.True(string.IsNullOrEmpty(workspace.TicketStopLoss.Text));
+            Assert.Equal("0.33", workspace.TicketLots.Text);
             Assert.Equal("Orders (1)", workspace.OrdersTabCaption);
             Assert.Equal("#1", stage.Open.RowCells(0)[0]);
             Assert.Equal("Order #1: bought 0.10 at 1.5437.", stage.Note);
@@ -781,6 +867,11 @@ public class TradingWorkflowTests
             Assert.All(stage.HeadersAndCells(stage.Open, 0), text => Assert.Equal(text.Held, text.Drawn));
             Assert.False(stage.ScrollsSideways(stage.Open));
 
+            // Its box holds all hundred lots to be read.
+            Assert.Equal("100.00", stage.Open.CloseBox(0)!.Text);
+            Assert.True(stage.ShowsItsTextWhole(stage.Open.CloseBox(0)!), "a hundred lots are cut short in the row's box");
+            stage.Shot("widest-row");
+
             // The closed orders are wider than this window: they scroll
             // sideways, and the rows over that bar are whole ones.
             stage.Click(workspace.ReplayStopButton);
@@ -827,6 +918,9 @@ public class TradingWorkflowTests
 
             Assert.Equal(1, stage.Pulse());
             Assert.All(stage.HeadersAndCells(stage.Open, 0), text => Assert.Equal(text.Held, text.Drawn));
+            Assert.Equal("100.00", stage.Open.CloseBox(0)!.Text);
+            Assert.True(stage.ShowsItsTextWhole(stage.Open.CloseBox(0)!), "a hundred lots are cut short in the row's box");
+            stage.Shot("hundred-lots-open");
             stage.Click(workspace.ReplayStopButton);
             stage.Click(workspace.StatisticsTab);
 

@@ -28,6 +28,7 @@ public sealed partial class AnalysisSession
 {
     public const string NoReplayRefusal = "no replay is under way: an order fills at a replay's price";
 
+    private readonly List<SimulatedOrder> _closedByTicks = new();
     private OrderBook? _orders;
     private TradeNote? _note;
 
@@ -170,36 +171,61 @@ public sealed partial class AnalysisSession
 
     /// <summary>
     /// Closes as much of an open order as was typed, which is all of it
-    /// where the figure is all that is open.
+    /// where the figure is all that is open. Nothing typed is refused
+    /// with the most that order can close, which is not a ticket's.
     /// </summary>
     public bool CloseOrder(int ticket, string? volume)
     {
         if (!OrderTicket.TryVolume(volume, out double lots, out string? refusal))
         {
-            Orders.Refuse(refusal!);
+            Orders.Refuse(string.IsNullOrWhiteSpace(volume) && Find(ticket) is { IsOpen: true } order
+                ? "enter the volume to close, from 0.01 to the order's " + TradeText.Lots(order.CurrentVolume) + " lots"
+                : refusal!);
             return Refused("Not closed");
         }
 
         return DecreaseOrder(ticket, lots);
     }
 
-    /// <summary>Holds the open orders against a tick of the replay, and notes any it closed.</summary>
+    /// <summary>
+    /// Holds the open orders against a tick of the replay, and keeps
+    /// any it closed for the note of the pulse the tick is played in.
+    /// </summary>
     internal void SweepOrders(Quote quote)
     {
-        if (_orders is null || _orders.Sweep(quote) == 0)
+        if (_orders is not null && _orders.Sweep(quote) > 0)
         {
-            return;
+            _closedByTicks.AddRange(_orders.Swept);
+        }
+    }
+
+    /// <summary>
+    /// Notes every order the ticks played since the last note closed on
+    /// a stop or a target: one order in a sentence of its own, and more
+    /// as a list in the order they closed, each with how it closed and
+    /// what it made. A pulse plays many ticks, and a note of the last
+    /// of them alone would pass over the orders the others closed.
+    /// </summary>
+    internal void NoteOrdersClosedByTicks()
+    {
+        if (_closedByTicks.Count == 1)
+        {
+            Done(Closed(_closedByTicks[0], Stopped(_closedByTicks[0]) ? "stopped out" : "took its profit"));
+        }
+        else if (_closedByTicks.Count > 1)
+        {
+            var each = new List<string>();
+            foreach (SimulatedOrder order in _closedByTicks)
+            {
+                each.Add("#" + order.Ticket + (Stopped(order) ? " stop loss " : " take profit ")
+                         + TradeText.Money(order.Result(ResultMode.Currency)));
+            }
+
+            Done(_closedByTicks.Count + " orders closed: " + string.Join(", ", each) + " "
+                 + Instruments.QuoteCurrency(Symbol) + ".");
         }
 
-        if (_orders.Swept.Count > 1)
-        {
-            Done(_orders.Swept.Count + " orders closed on their stops and targets.");
-            return;
-        }
-
-        SimulatedOrder order = _orders.Swept[0];
-        bool stopped = order.Fills[order.Fills.Count - 1].Reason == FillReason.StopLoss;
-        Done(Closed(order, stopped ? "stopped out" : "took its profit"));
+        _closedByTicks.Clear();
     }
 
     /// <summary>Closes what is open at the price a stopped replay leaves, and notes how many.</summary>
@@ -219,6 +245,8 @@ public sealed partial class AnalysisSession
         Orders.Clear();
         _note = null;
     }
+
+    private static bool Stopped(SimulatedOrder order) => order.Fills[order.Fills.Count - 1].Reason == FillReason.StopLoss;
 
     private string Closed(SimulatedOrder order, string how)
         => "Order #" + order.Ticket + " " + how + " at " + TradeText.Price(Symbol, order.ClosePrice ?? 0d) + ": "

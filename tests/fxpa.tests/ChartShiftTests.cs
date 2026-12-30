@@ -188,11 +188,44 @@ public class ChartShiftTests
         Painted(session, host);
         Assert.Equal(48f, Room(session), 1);
 
+        // The whole history keeps no room: where the view stands, its
+        // bars run on through what was the room, and a drag to its
+        // newest bar ends at the plot's edge.
         session.Replay.Stop();
         Painted(session, host);
         Assert.Equal(0f, session.View.EndRoom);
         Assert.Equal(3300, session.Bars.Count);
+        Assert.True(Room(session) < 0f, "the plot is empty right of the history's bars");
+        session.DragView(new Pt(-100000f, 0f), free: false);
         Assert.Equal(0f, Room(session), 1);
+
+        // The switch is the replay's: with none under way it makes no room.
+        session.SetChartShift(false);
+        session.SetChartShift(true);
+        Assert.Equal(0f, session.View.EndRoom);
+    }
+
+    [Fact]
+    public void A_replay_stopped_at_the_historys_end_gives_its_room_up()
+    {
+        AnalysisSession session = Fitted(out ChartHostBinding host);
+        session.Replay.Play();
+        session.Replay.SetSpeed(60);
+        while (session.Replay.IsPlaying)
+        {
+            session.Replay.Pulse();
+        }
+
+        Painted(session, host);
+        Assert.True(session.Replay.AtEnd);
+        Assert.Equal(48f, Room(session), 1);
+
+        // There is no bar to come in where the room was, and the
+        // history's chart leaves no plot empty right of its newest bar.
+        session.Replay.Stop();
+        Painted(session, host);
+        Assert.Equal(0f, Room(session), 1);
+        Assert.True(session.View.EndsAtTheLimit);
     }
 
     [Fact]

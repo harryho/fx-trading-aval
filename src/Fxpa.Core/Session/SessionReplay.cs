@@ -215,7 +215,8 @@ public sealed class SessionReplay
 
     /// <summary>
     /// Ends the replay: the open orders are closed at its last price,
-    /// and the session draws its whole history again.
+    /// and the session draws its whole history again, where the replay
+    /// stood.
     /// </summary>
     public void Stop()
     {
@@ -227,7 +228,7 @@ public sealed class SessionReplay
         _session.CloseOrdersAtTheStop(_feed.Current);
         _feed = null;
         IsPlaying = false;
-        _session.ShowReplay(follow: true);
+        _session.ShowTheHistoryWhereTheReplayStood();
         RaiseChanged();
     }
 
@@ -263,6 +264,7 @@ public sealed class SessionReplay
             played++;
         }
 
+        _session.NoteOrdersClosedByTicks();
         if (played > 0)
         {
             _session.ShowReplay(follow: false);

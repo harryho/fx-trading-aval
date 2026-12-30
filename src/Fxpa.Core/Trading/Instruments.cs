@@ -22,6 +22,9 @@ public static class Instruments
 
     public static double Spread(Symbol symbol) => SpreadPips * PipSize(symbol);
 
+    /// <summary>The decimals a price of the symbol is written to, wherever one is shown.</summary>
+    public static int PriceDigits(Symbol symbol) => AppConst.IsJpyGold(symbol) ? 5 : 4;
+
     /// <summary>
     /// The currency a result on the symbol is counted in: the second of
     /// a pair's two, and the dollar for a metal.

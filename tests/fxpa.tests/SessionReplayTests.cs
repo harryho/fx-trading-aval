@@ -321,6 +321,81 @@ public class SessionReplayTests
     }
 
     [Fact]
+    public void Stop_leaves_the_view_where_the_replay_stood_and_the_next_replay_starts_from_it()
+    {
+        AnalysisSession session = Fitted(out ChartHostBinding host);
+        session.Replay.Play();
+        Painted(session, host);
+        session.Replay.SetSpeed(10);
+        session.Replay.Pulse();
+        Painted(session, host);
+
+        // The replay follows its newest bar, the room's width short of the plot's edge.
+        int reached = session.Bars.Count;
+        Assert.Equal(LastDayStart + 3, reached);
+        ChartViewState view = session.View;
+        float pan = view.ViewPan;
+        float zoom = view.ViewZoom;
+        float PixelOfTheBarReached() => view.PixelAt(new Pt(reached * view.Pitch, 0f)).X;
+        Assert.Equal(view.PlotArea.Right - AnalysisSession.ReplayEndRoom, PixelOfTheBarReached(), 1);
+
+        session.Replay.Stop();
+        Assert.True(Painted(session, host));
+
+        // The whole history is drawn, and the bar the replay had
+        // reached has not moved: the bars it had not reached have come
+        // in right of it, where the room was.
+        Assert.Equal(3300, session.Bars.Count);
+        Assert.Equal(pan, view.ViewPan);
+        Assert.Equal(zoom, view.ViewZoom);
+        Assert.Equal(view.PlotArea.Right - AnalysisSession.ReplayEndRoom, PixelOfTheBarReached(), 1);
+        Assert.False(view.EndsAtTheLimit);
+        Assert.Equal(0f, view.EndRoom);
+
+        // The plot shows six bars more than the replay had reached, and
+        // a replay started now shows those and plays the ones after.
+        session.Replay.Play();
+        Assert.Equal(reached + 6, session.Bars.Count);
+        Assert.Empty(session.Orders.Orders);
+    }
+
+    [Fact]
+    public void A_stop_that_comes_before_the_last_ticks_were_painted_leaves_the_view_alone_too()
+    {
+        AnalysisSession session = Fitted(out ChartHostBinding host);
+        session.Replay.Play();
+        Painted(session, host);
+        float pan = session.View.ViewPan;
+
+        // The view was owed the tick's new bar and never shown it: the
+        // stop does not send it on to the history's newest instead.
+        session.Replay.Pulse();
+        session.Replay.Stop();
+        Painted(session, host);
+
+        Assert.Equal(pan, session.View.ViewPan);
+        Assert.False(session.View.EndsAtTheLimit);
+        Assert.Equal(3300, session.Bars.Count);
+    }
+
+    [Fact]
+    public void A_view_scrolled_back_in_a_replay_is_left_there_when_it_stops()
+    {
+        AnalysisSession session = Fitted(out ChartHostBinding host);
+        session.Replay.Play();
+        Painted(session, host);
+        session.DragView(new Pt(200f, 0f), free: false);
+        Painted(session, host);
+        float pan = session.View.ViewPan;
+
+        session.Replay.Stop();
+        Painted(session, host);
+
+        Assert.Equal(pan, session.View.ViewPan);
+        Assert.Equal(3300, session.Bars.Count);
+    }
+
+    [Fact]
     public void The_period_buckets_the_bars_played_so_far_and_the_indicators_follow_them()
     {
         AnalysisSession session = Fitted(out _);
@@ -404,10 +479,10 @@ public class SessionReplayTests
         Painted(session, host);
         session.Replay.Restart();
         Painted(session, host);
+        Assert.True(session.View.EndsAtTheLimit);
         session.Replay.Stop();
         Painted(session, host);
         Assert.Equal(chosen, session.View.ViewZoom);
-        Assert.True(session.View.EndsAtTheLimit);
 
         // A scale already wider than the natural one is left alone.
         session.ZoomView(new Pt(window.Right, window.Y), 8f);

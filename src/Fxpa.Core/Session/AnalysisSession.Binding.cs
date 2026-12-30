@@ -134,7 +134,15 @@ public sealed partial class AnalysisSession
             FitPrices();
             moved = true;
         }
+        else if (_settleOwed)
+        {
+            // The history a stopped replay gives back is held to its
+            // limit and its prices are fitted, where the view stands.
+            DragView(default, free: false);
+            moved = true;
+        }
 
+        _settleOwed = false;
         return moved;
     }
 

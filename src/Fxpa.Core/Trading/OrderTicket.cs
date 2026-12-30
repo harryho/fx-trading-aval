@@ -60,6 +60,9 @@ public static class OrderTicket
         return true;
     }
 
+    // The parser reads "NaN" and "Infinity" as it reads digits, and
+    // neither is a figure a ticket can hold.
     private static bool TryFigure(string text, out double figure)
-        => double.TryParse(text.Trim().Replace(',', '.'), Figure, CultureInfo.InvariantCulture, out figure);
+        => double.TryParse(text.Trim().Replace(',', '.'), Figure, CultureInfo.InvariantCulture, out figure)
+           && double.IsFinite(figure);
 }

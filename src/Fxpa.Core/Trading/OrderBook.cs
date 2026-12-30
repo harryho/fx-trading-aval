@@ -66,12 +66,17 @@ public sealed class OrderBook
 
     /// <summary>
     /// Opens a market order at the quote: a buy at the ask, a sell at
-    /// the bid, with a stop loss, a take profit, both or neither. The
-    /// answer is the order, or none with the refusal set.
+    /// the bid, with a stop loss, a take profit, both or neither. A
+    /// level is taken to the decimals a price is written to before it
+    /// is held against the quote, so the level an order's row shows is
+    /// the one that was checked and the one a tick is held against.
+    /// The answer is the order, or none with the refusal set.
     /// </summary>
     public SimulatedOrder? Open(
         OrderSide side, double volume, Quote quote, double? stopLoss = null, double? takeProfit = null)
     {
+        stopLoss = AsWritten(stopLoss);
+        takeProfit = AsWritten(takeProfit);
         string? refusal = !Tradable(volume, MaxVolume) ? VolumeRefusal : StopsRefusal(side, quote, stopLoss, takeProfit);
         if (refusal is not null)
         {
@@ -247,6 +252,11 @@ public sealed class OrderBook
     /// typed as nought or under it is refused and not silently dropped.
     /// </summary>
     private static bool IsAPrice(double level) => level > 0d && double.IsFinite(level);
+
+    private double? AsWritten(double? level)
+        => level is { } price && double.IsFinite(price)
+            ? Math.Round(price, Instruments.PriceDigits(_symbol), MidpointRounding.AwayFromZero)
+            : level;
 
     /// <summary>Whether a volume is a whole number of hundredths of a lot, from one of them up to the most allowed.</summary>
     private static bool Tradable(double volume, double most)

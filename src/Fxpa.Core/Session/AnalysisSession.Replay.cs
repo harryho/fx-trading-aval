@@ -21,6 +21,7 @@ public sealed partial class AnalysisSession
     private SessionReplay? _replay;
     private bool _followOwed;
     private bool _readableOwed;
+    private bool _settleOwed;
 
     /// <summary>
     /// Whether a replay's chart keeps room right of its newest bar, so
@@ -126,18 +127,36 @@ public sealed partial class AnalysisSession
     }
 
     /// <summary>
-    /// Draws the bars the replay now shows, or the whole history once it
-    /// has stopped. A view that ended at the newest bar is owed the new
-    /// newest bar, and so is the view of a replay that has just started,
-    /// restarted or stopped; a view scrolled back is left where it is.
-    /// A replay that has just started is owed bars wide enough to read
-    /// as well.
+    /// Draws the bars the replay now shows. A view that ended at the
+    /// newest bar is owed the new newest bar, and so is the view of a
+    /// replay that has just started or restarted; a view scrolled back
+    /// is left where it is. A replay that has just started is owed bars
+    /// wide enough to read as well.
     /// </summary>
     internal void ShowReplay(bool follow, bool readable = false)
     {
         _followOwed = _followOwed || follow || View.EndsAtTheLimit;
         _readableOwed = _readableOwed || readable;
         KeepEndRoom();
+        _bars = IntervalBucketer.Bucket(Feedstock, Period);
+        RecomputeIndicators();
+        RaiseDataUpdated(DataUpdateKind.Tick);
+    }
+
+    /// <summary>
+    /// Draws the whole history again once the replay has stopped, with
+    /// the view left where the replay stood: the bars the trader was
+    /// watching and the marks of the orders just made stay in sight,
+    /// and the bars the replay had not reached come in at their right.
+    /// The room the chart shift kept is given up, and the next paint
+    /// settles the view as a drag of no length would.
+    /// </summary>
+    internal void ShowTheHistoryWhereTheReplayStood()
+    {
+        _followOwed = false;
+        _readableOwed = false;
+        _settleOwed = true;
+        View.EndRoom = 0f;
         _bars = IntervalBucketer.Bucket(Feedstock, Period);
         RecomputeIndicators();
         RaiseDataUpdated(DataUpdateKind.Tick);
