@@ -327,28 +327,66 @@ public class CrosshairWorkflowTests
     }
 
     [Fact]
-    public void Off_the_plots_there_is_no_crosshair_and_the_titles_read_the_newest_bar()
+    public void Between_the_plots_the_upright_line_stays_and_beside_them_there_is_no_crosshair()
     {
         OnThePlatform("off-the-plots", stage =>
         {
             WorkspaceControl workspace = stage.Workspace;
             IndicatorPickerDriver.Add(stage.Window, workspace, "Rsi");
             stage.Settle();
-            stage.Click(workspace.CrosshairButton);
             string ink = stage.Session.View.Appearance.Palette.AxisLabelColour;
+            string plate = stage.Session.View.Appearance.Palette.TitleColour;
             string newest = AxisLayout.FormatShortDateTime(stage.Session.Bars[^1].Time);
             Point inside = stage.InPlot(0.4, 0.4);
             Rect prices = stage.PanePlot(0);
             Rect rsi = stage.PanePlot(1);
             Point origin = stage.Chart.TranslatePoint(new Point(0, 0), stage.Window)!.Value;
+            string Time() => stage.Chart.Surface!.Panes[0].Title!.Runs[1].Text;
+            int Upright(double column) => stage.Pixels(new Rect(column - 1, rsi.Y + 24, 3, rsi.Height - 28), ink);
+
+            // The two margins as they are with no value's tag in them:
+            // on this scheme the axis's own figures are the plate's colour.
+            int InTheMargins() => stage.Pixels(new Rect(origin.X, prices.Y, prices.X - origin.X - 1, prices.Height), plate)
+                                  + stage.Pixels(new Rect(origin.X, rsi.Y, rsi.X - origin.X - 1, rsi.Height), plate);
+            stage.Move(inside);
+            stage.Settle();
+            int bare = InTheMargins();
+            stage.Click(workspace.CrosshairButton);
 
             void ThereIsOne()
             {
                 stage.Move(inside);
                 CrosshairSurface crosshair = Drawn(stage)!;
                 Assert.NotNull(crosshair.TimeTag);
-                Assert.NotEqual(newest, stage.Chart.Surface!.Panes[0].Title!.Runs[1].Text);
+                Assert.NotNull(crosshair.ValueTag);
+                Assert.True(InTheMargins() > bare + 100, "the value's tag is not drawn in the margin");
+                Assert.NotEqual(newest, Time());
                 Assert.True(stage.Pixels(new Rect(inside.X - 1, rsi.Y, 3, rsi.Height), ink) > rsi.Height * 0.6);
+            }
+
+            void TheUprightLineStays(string where, Point at)
+            {
+                stage.Move(at);
+                CrosshairSurface? crosshair = Drawn(stage);
+                Assert.True(crosshair is not null, $"no crosshair is drawn with the pointer {where}");
+
+                // The line down every pane at the pointer's column, and the time's tag under the prices.
+                Assert.True(Upright(at.X) > (rsi.Height - 28) * 0.6, $"with the pointer {where} no upright line stands at {at.X}");
+                Assert.True(Upright(inside.X) < rsi.Height * 0.2, $"with the pointer {where} a line still stands at {inside.X}");
+                Fxpa.Core.Charting.PixelRect time = crosshair!.TimeTag!.Plate;
+                var timePlate = new Rect(origin.X + time.X, origin.Y + time.Y, time.Width, time.Height);
+                Assert.True(stage.Pixels(timePlate, plate) > timePlate.Width * timePlate.Height * 0.5);
+
+                // The titles read that line's bar, as the tag does.
+                Assert.Equal(crosshair.Bar, stage.Session.PointedBar);
+                Assert.Equal(crosshair.TimeTag.Text, Time());
+                Assert.NotEqual(newest, Time());
+
+                // No pane is pointed at: no level line, and no value's tag in either margin.
+                Assert.Null(crosshair.Pane);
+                Assert.Null(crosshair.ValueTag);
+                Assert.All(crosshair.Lines, line => Assert.Equal(line.X1, line.X2));
+                Assert.Equal(bare, InTheMargins());
             }
 
             void ThereIsNone(string where, Point at)
@@ -356,31 +394,79 @@ public class CrosshairWorkflowTests
                 stage.Move(at);
                 Assert.True(Drawn(stage) is null, $"a crosshair is drawn with the pointer {where}");
                 Assert.Null(stage.Session.PointedBar);
-                Assert.Equal(newest, stage.Chart.Surface!.Panes[0].Title!.Runs[1].Text);
+                Assert.Equal(newest, Time());
 
                 // Neither the line that stood at the last place inside, nor one at the pointer's column.
                 foreach (double column in new[] { inside.X, at.X })
                 {
                     if (column >= rsi.X + 2 && column < rsi.Right - 2)
                     {
-                        Assert.True(
-                            stage.Pixels(new Rect(column - 1, rsi.Y + 24, 3, rsi.Height - 28), ink) < rsi.Height * 0.2,
-                            $"with the pointer {where} an upright line stands at {column}");
+                        Assert.True(Upright(column) < rsi.Height * 0.2, $"with the pointer {where} an upright line stands at {column}");
                     }
                 }
             }
 
             ThereIsOne();
-            ThereIsNone("on the time axis under the prices", new Point(Math.Round(prices.X + (prices.Width * 0.7)), prices.Bottom + 8));
+            var onTheTimeAxis = new Point(Math.Round(prices.X + (prices.Width * 0.7)), prices.Bottom + 8);
+            TheUprightLineStays("on the time axis under the prices", onTheTimeAxis);
             stage.Shot("on-the-time-axis");
             ThereIsOne();
             ThereIsNone("in the price margin", new Point(origin.X + 10, prices.Y + (prices.Height * 0.2)));
             stage.Shot("in-the-price-margin");
             ThereIsOne();
-            ThereIsNone("on the bar between the two panes", new Point(Math.Round(prices.X + (prices.Width * 0.3)), rsi.Y - 3));
+            TheUprightLineStays("on the bar between the two panes", new Point(Math.Round(prices.X + (prices.Width * 0.3)), rsi.Y - 3));
             ThereIsOne();
             ThereIsNone("in the RSI's margin", new Point(origin.X + 10, rsi.Y + (rsi.Height * 0.5)));
             ThereIsOne();
+
+            // Switched off, the crosshair draws nothing there and the
+            // titles read the bar at the pointer's column all the same.
+            stage.Click(workspace.CrosshairButton);
+            Assert.False(stage.Session.View.CrosshairVisible);
+            stage.Move(inside);
+            stage.Move(onTheTimeAxis);
+            Assert.Null(Drawn(stage));
+            Assert.NotNull(stage.Session.PointedBar);
+            Assert.NotEqual(newest, Time());
+            Assert.True(Upright(onTheTimeAxis.X) < rsi.Height * 0.2);
+            stage.Move(new Point(origin.X + 10, prices.Y + (prices.Height * 0.2)));
+            Assert.Null(stage.Session.PointedBar);
+            Assert.Equal(newest, Time());
+        });
+    }
+
+    [Fact]
+    public void A_drag_carried_off_the_chart_takes_the_crosshair_and_the_titles_bar_with_it()
+    {
+        OnThePlatform("dragged-off", stage =>
+        {
+            stage.Click(stage.Workspace.CrosshairButton);
+            string newest = AxisLayout.FormatShortDateTime(stage.Session.Bars[^1].Time);
+            string Time() => stage.Chart.Surface!.Panes[0].Title!.Runs[1].Text;
+            Point origin = stage.Chart.TranslatePoint(new Point(0, 0), stage.Window)!.Value;
+            Point from = stage.InPlot(0.4, 0.4);
+
+            // The button held, the pointer goes up over the toolbar: the
+            // chart still hears it, between the plots' edges and off the chart.
+            stage.Move(from);
+            Assert.NotNull(Drawn(stage));
+            stage.Window.MouseDown(from, MouseButton.Left);
+            var above = new Point(from.X + 30, origin.Y - 12);
+            stage.Move(new Point(from.X + 15, from.Y - 40));
+            stage.Move(above);
+            Assert.True(Drawn(stage) is null, "a crosshair is drawn with the pointer carried off the chart");
+            Assert.Null(stage.Session.PointedBar);
+            Assert.Equal(newest, Time());
+
+            // Carried back, the crosshair and its bar are back with it.
+            var back = new Point(from.X + 30, from.Y);
+            stage.Move(back);
+            CrosshairSurface crosshair = Drawn(stage)!;
+            Assert.NotNull(crosshair);
+            Assert.Equal(crosshair.Bar, stage.Session.PointedBar);
+            Assert.Equal(crosshair.TimeTag!.Text, Time());
+            stage.Window.MouseUp(back, MouseButton.Left);
+            stage.Settle();
         });
     }
 

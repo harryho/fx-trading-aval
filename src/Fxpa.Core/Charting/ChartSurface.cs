@@ -86,6 +86,8 @@ public sealed record ChartSurface(IReadOnlyList<PaneSurface> Panes, RectF Drawin
 {
     /// <summary>The crosshair as it was drawn over the panes, or none while it is switched off.</summary>
     public CrosshairSurface? Crosshair { get; init; }
+
+    public int PixelHeight { get; init; }
 }
 
 /// <summary>What a chart is asked to draw.</summary>
@@ -214,7 +216,7 @@ public sealed class ChartSurfaceBuilder
             paneTop += FindLayout(request, group.Key).Height;
         }
 
-        return new ChartSurface(panes, _displayLimit);
+        return new ChartSurface(panes, _displayLimit) { PixelHeight = request.PixelHeight };
     }
 
     private PaneSurface BuildPricePane(ChartSurfaceRequest request, int subPaneCount)

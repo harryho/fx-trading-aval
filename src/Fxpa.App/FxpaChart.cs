@@ -355,7 +355,7 @@ public sealed class FxpaChart : Control
         SyncPointer();
 
         // The titles read the bar the pointer stands over.
-        if (!_dragging && _host.Session?.PointAt(OverAPlot(position)) == true)
+        if (!_dragging && _host.Session?.PointAt(UnderTheLine(position)) == true)
         {
             InvalidateVisual();
         }
@@ -370,7 +370,7 @@ public sealed class FxpaChart : Control
         else if (view.CrosshairVisible)
         {
             // The crosshair is painted at the pointer's pixel, and goes
-            // as the pointer leaves the plots.
+            // as the pointer leaves the plots' span.
             InvalidateVisual();
         }
     }
@@ -596,7 +596,7 @@ public sealed class FxpaChart : Control
             // bar under it, and no pointer event says so.
             if (_pointerAt is { } at)
             {
-                stale |= session.PointAt(OverAPlot(at));
+                stale |= session.PointAt(UnderTheLine(at));
             }
         }
 
@@ -790,11 +790,10 @@ public sealed class FxpaChart : Control
     private static Pt ToPt(Point point) => new((float)point.X, (float)point.Y);
 
     /// <summary>
-    /// The pointer's pixel while it is over the plot of the prices or
-    /// of an indicator, and none on an axis, in a margin and on a bar
-    /// between two panes: there the titles read the newest bar and
-    /// there is no crosshair.
+    /// The pointer's pixel while the crosshair's upright line would stand
+    /// there, switched on or not: the titles read that line's bar, and
+    /// the newest bar everywhere else.
     /// </summary>
-    private Pt? OverAPlot(Point position)
-        => _surface is { } surface && CrosshairLayout.PaneAt(surface, ToPt(position)) >= 0 ? ToPt(position) : null;
+    private Pt? UnderTheLine(Point position)
+        => _surface is { } surface && CrosshairLayout.Stands(surface, ToPt(position)) ? ToPt(position) : null;
 }

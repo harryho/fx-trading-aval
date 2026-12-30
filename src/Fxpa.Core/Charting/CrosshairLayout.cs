@@ -11,14 +11,14 @@ public readonly record struct PixelLine(float X1, float Y1, float X2, float Y2);
 public sealed record CrosshairTag(PixelRect Plate, string Text, float TextX, float TextY);
 
 /// <summary>
-/// The crosshair as it is drawn: the pointer's place, the pane and the
-/// bar under it, the upright line through every pane and the level line
-/// across the pane under the pointer, the value's tag on that pane's
-/// price axis, and the time's tag on the time axis.
+/// The crosshair as it is drawn: the pointer's place, the bar under it,
+/// the upright line through every pane and the time's tag on the time
+/// axis; and, while the pointer is over a pane's plot, that pane, the
+/// level line across it and the value's tag on its price axis.
 /// </summary>
 public sealed record CrosshairSurface(
     Pt Pixel,
-    int Pane,
+    int? Pane,
     int? Bar,
     IReadOnlyList<PixelLine> Lines,
     CrosshairTag? ValueTag,
@@ -49,31 +49,32 @@ public sealed record CrosshairRequest(ChartSurface Surface, IReadOnlyList<Bar> B
 /// price pane's scale of this paint has at that column, and the value
 /// is the one the pointed pane's own scale has at that row. So bars
 /// that move under a still pointer leave the lines where they are and
-/// change what the tags say. There is a crosshair only while the
-/// pointer is over a pane's plot: on an axis, in a margin and on a bar
-/// between two panes there is none. The source draws its two lines in
-/// the price pane alone and writes its labels on the plot; the line
-/// through every pane and the tags on the axes are the rewrite's. What
-/// the bar under the pointer holds is read in the panes' titles, which
-/// follow the pointer, and nothing is drawn over the bars beside it.
+/// change what the tags say. The upright line and the time's tag stand
+/// wherever the pointer is between the plots' left and right edges, so
+/// that they do not go and come back as the pointer crosses the time
+/// axis or a bar between two panes; the level line and the value's tag
+/// need a plot to belong to. Left of the plots and off the chart there
+/// is no crosshair. The source draws its two lines in the price pane
+/// alone and writes its labels on the plot; the line through every
+/// pane and the tags on the axes are the rewrite's. What the bar under
+/// the pointer holds is read in the panes' titles, which follow the
+/// pointer, and nothing is drawn over the bars beside it.
 /// </summary>
 public static class CrosshairLayout
 {
     public const float TagPadding = 2f;
 
-    /// <summary>The crosshair for a pointer's pixel, or none where the pixel is over no pane's plot.</summary>
+    /// <summary>The crosshair for a pointer's pixel, or none where no upright line stands.</summary>
     public static CrosshairSurface? Build(CrosshairRequest request)
     {
         ChartSurface surface = request.Surface;
         Pt pixel = request.Pixel;
-        int over = PaneAt(surface, pixel);
-        if (over < 0)
+        if (!Stands(surface, pixel))
         {
             return null;
         }
 
         PaneSurface price = surface.Panes[0];
-        PaneSurface pointed = surface.Panes[over];
         int? bar = BarAt(ColumnAt(price, pixel.X), request.Pitch, request.Bars.Count);
 
         var lines = new List<PixelLine>();
@@ -82,17 +83,35 @@ public static class CrosshairLayout
             lines.Add(new PixelLine(pixel.X, pane.PlotArea.Y, pixel.X, pane.PlotArea.Bottom));
         }
 
-        lines.Add(new PixelLine(pointed.PlotArea.X, pixel.Y, pointed.PlotArea.Right, pixel.Y));
-        CrosshairTag valueTag = ValueTag(
-            pointed, pixel.Y, ValueText(over, ValueAt(pointed, pixel.Y), request.PriceFormat), request);
+        int over = PaneAt(surface, pixel);
+        CrosshairTag? valueTag = null;
+        if (over >= 0)
+        {
+            PaneSurface pointed = surface.Panes[over];
+            lines.Add(new PixelLine(pointed.PlotArea.X, pixel.Y, pointed.PlotArea.Right, pixel.Y));
+            valueTag = ValueTag(
+                pointed, pixel.Y, ValueText(over, ValueAt(pointed, pixel.Y), request.PriceFormat), request);
+        }
+
         CrosshairTag? timeTag = bar is { } at
             ? TimeTag(price, pixel.X, AxisLayout.FormatShortDateTime(request.Bars[at].Time), request)
             : null;
 
-        return new CrosshairSurface(pixel, over, bar, lines, valueTag, timeTag)
+        return new CrosshairSurface(pixel, over >= 0 ? over : null, bar, lines, valueTag, timeTag)
         {
             TimesLeftOut = timeTag is null ? Array.Empty<int>() : TimesMet(price, timeTag.Plate, request),
         };
+    }
+
+    /// <summary>
+    /// Whether the upright line stands at a pixel: anywhere on the chart
+    /// between the plots' left and right edges, which is over a plot, on
+    /// the time axis and on a bar between two panes.
+    /// </summary>
+    public static bool Stands(ChartSurface surface, Pt pixel)
+    {
+        PixelRect plot = surface.Panes[0].PlotArea;
+        return pixel.X >= plot.X && pixel.X < plot.Right && pixel.Y >= 0f && pixel.Y < surface.PixelHeight;
     }
 
     /// <summary>The pane whose plot holds a pixel; minus one where none does.</summary>

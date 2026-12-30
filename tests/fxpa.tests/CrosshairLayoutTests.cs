@@ -61,7 +61,7 @@ public class CrosshairLayoutTests
         session.SyncView(surface.Panes[0].PlotArea, surface.DrawingSpaceDisplayLimit);
         if (pointer is { } at)
         {
-            session.PointAt(CrosshairLayout.PaneAt(surface, at) >= 0 ? at : null);
+            session.PointAt(CrosshairLayout.Stands(surface, at) ? at : null);
         }
 
         return bitmap;
@@ -266,19 +266,18 @@ public class CrosshairLayoutTests
         Assert.NotNull(session.PointedBar);
     }
 
-    public static IEnumerable<object[]> OffThePlots()
+    public static IEnumerable<object[]> BesideThePlots()
     {
-        // On the time axis under the prices, in the price margin, on the
-        // bar between two panes, and right of the plots.
-        yield return new object[] { "the time axis", 0.5f, 0, 8f, false };
+        // In the price margin, right of the plots, and above and below the chart.
         yield return new object[] { "the price margin", -1f, 0, -40f, false };
-        yield return new object[] { "the bar between two panes", 0.5f, 1, -3f, true };
         yield return new object[] { "the room right of the plots", 2f, 0, -40f, false };
+        yield return new object[] { "the room above the chart", 0.5f, 0, -8f, true };
+        yield return new object[] { "the room below the chart", 0.5f, 2, 12f, false };
     }
 
     [Theory]
-    [MemberData(nameof(OffThePlots))]
-    public void Off_the_plots_there_is_no_crosshair_and_the_titles_read_the_newest_bar(
+    [MemberData(nameof(BesideThePlots))]
+    public void Beside_the_plots_and_off_the_chart_there_is_no_crosshair_and_the_titles_read_the_newest_bar(
         string where, float across, int pane, float fromTheEdge, bool fromTheTop)
     {
         AnalysisSession session = Session();
@@ -287,7 +286,10 @@ public class CrosshairLayoutTests
         float x = across < 0f ? area.X - 10f : across > 1f ? area.Right + 3f : MathF.Round(area.X + (area.Width * across));
         float y = fromTheTop ? area.Y + fromTheEdge : area.Bottom + fromTheEdge;
         var pointer = new Pt(x, y);
-        Assert.True(CrosshairLayout.PaneAt(first, pointer) < 0, $"{where} is inside a plot at ({x}, {y})");
+        PixelRect plots = first.Panes[0].PlotArea;
+        Assert.True(
+            x < plots.X || x >= plots.Right || y < 0f || y >= Height,
+            $"{where} is on the chart between the plots' edges at ({x}, {y})");
 
         // The pointer comes from inside the prices' plot, where it had a crosshair and a bar.
         var inside = new Pt(MathF.Round(first.Panes[0].PlotArea.X + 300f), first.Panes[0].PlotArea.Y + 60f);
@@ -312,6 +314,99 @@ public class CrosshairLayoutTests
                 Assert.True(
                     painted.GetPixel(column, row) == plain.GetPixel(column, row),
                     $"with the pointer on {where} the crosshair changed pixel ({column}, {row})");
+            }
+        }
+    }
+
+    public static IEnumerable<object[]> BetweenThePlots()
+    {
+        // On the time axis under the prices, on the bar between two panes,
+        // over the prices' top margin, and on the foot of the last pane.
+        yield return new object[] { "the time axis", 0, 8f, false };
+        yield return new object[] { "the bar between two panes", 1, -3f, true };
+        yield return new object[] { "the margin over the prices", 0, -3f, true };
+        yield return new object[] { "the foot of the last pane", 2, 4f, false };
+    }
+
+    [Theory]
+    [MemberData(nameof(BetweenThePlots))]
+    public void Between_the_plots_the_upright_line_and_the_time_stay_and_the_level_line_and_the_value_go(
+        string where, int pane, float fromTheEdge, bool fromTheTop)
+    {
+        AnalysisSession session = Session();
+        Paint(session, out ChartSurface first).Dispose();
+        PixelRect prices = first.Panes[0].PlotArea;
+        PixelRect area = first.Panes[pane].PlotArea;
+        float x = MathF.Round(prices.X + (prices.Width * 0.5f));
+        var pointer = new Pt(x, fromTheTop ? area.Y + fromTheEdge : area.Bottom + fromTheEdge);
+        Assert.True(CrosshairLayout.PaneAt(first, pointer) < 0, $"{where} is inside a plot at ({pointer.X}, {pointer.Y})");
+        Assert.True(pointer.Y >= 0f && pointer.Y < Height, $"{where} is off the chart at {pointer.Y}");
+        string ink = session.View.Appearance.Palette.AxisLabelColour;
+        string plate = session.View.Appearance.Palette.TitleColour;
+
+        // The pointer comes straight down, or up, from a plot at the same column.
+        var inside = new Pt(x, prices.Y + 60f);
+        PointAt(session, inside, out ChartSurface over).Dispose();
+        CrosshairSurface whole = over.Crosshair!;
+        Assert.Equal(first.Panes.Count + 1, whole.Lines.Count);
+        Assert.NotNull(whole.ValueTag);
+        int bar = whole.Bar!.Value;
+        string read = session.PaneTitles()[0].Text;
+        Assert.NotEqual(session.Bars.Count - 1, bar);
+
+        using SKBitmap painted = PointAt(session, pointer, out ChartSurface surface);
+        CrosshairSurface crosshair = surface.Crosshair!;
+        Assert.True(crosshair is not null, $"no crosshair is drawn with the pointer on {where}");
+
+        // The upright line down every pane, and the time's tag, as they were.
+        Assert.Equal(first.Panes.Count, crosshair.Lines.Count);
+        for (int i = 0; i < first.Panes.Count; i++)
+        {
+            PixelRect plot = surface.Panes[i].PlotArea;
+            Assert.Equal(whole.Lines[i], crosshair.Lines[i]);
+            Assert.True(
+                DrawingFixture.Count(painted, ink, x - 1f, plot.Y, x + 1f, plot.Bottom) > plot.Height * 0.6f,
+                $"with the pointer on {where} the upright line is not drawn down pane {i}");
+        }
+
+        Assert.Equal(whole.TimeTag, crosshair.TimeTag);
+        PixelRect time = crosshair.TimeTag!.Plate;
+        Assert.True(DrawingFixture.Count(painted, plate, time.X, time.Y, time.Right, time.Bottom) > time.Width * time.Height * 0.5f);
+
+        // The same bar is read, in the tag and in the titles.
+        Assert.Equal(bar, crosshair.Bar);
+        Assert.Equal(bar, session.PointedBar);
+        Assert.Equal(read, session.PaneTitles()[0].Text);
+
+        // No pane is pointed at, so there is no level line and no value's tag.
+        Assert.Null(crosshair.Pane);
+        Assert.Null(crosshair.ValueTag);
+        Assert.All(crosshair.Lines, line => Assert.Equal(line.X1, line.X2));
+        session.View.CrosshairVisible = false;
+        using SKBitmap plain = Paint(session, out _, pointer);
+        foreach (PaneSurface each in surface.Panes)
+        {
+            for (int row = (int)each.PlotArea.Y; row < (int)each.PlotArea.Bottom; row++)
+            {
+                for (int column = 0; column < (int)each.PlotArea.X - 1; column++)
+                {
+                    Assert.True(
+                        painted.GetPixel(column, row) == plain.GetPixel(column, row),
+                        $"with the pointer on {where} something stands in the margin at ({column}, {row})");
+                }
+            }
+        }
+
+        // Nothing but the level line and the value's tag differs from the whole crosshair's frame.
+        using SKBitmap before = PointAt(session, inside, out _);
+        for (int row = 0; row < Height; row++)
+        {
+            bool onTheLevel = Math.Abs(row - inside.Y) <= 1f || (row >= whole.ValueTag!.Plate.Y && row < whole.ValueTag.Plate.Bottom);
+            for (int column = 0; column < Width && !onTheLevel; column++)
+            {
+                Assert.True(
+                    painted.GetPixel(column, row) == before.GetPixel(column, row),
+                    $"with the pointer on {where} pixel ({column}, {row}) is not the whole crosshair's");
             }
         }
     }
