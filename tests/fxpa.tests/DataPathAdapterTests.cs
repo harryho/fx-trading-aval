@@ -35,7 +35,7 @@ public class DataPathAdapterTests
     }
 
     private static WorkspaceControl Workspace(string dataRoot)
-        => new(new SignalBoard(), dataRoot);
+        => new(dataRoot);
 
     [Fact]
     public void The_workspace_loads_the_bundled_history_on_open()

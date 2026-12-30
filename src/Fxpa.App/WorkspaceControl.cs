@@ -23,41 +23,9 @@ namespace Fxpa.App;
 /// </summary>
 public sealed partial class WorkspaceControl : ContentControl
 {
-    // The two panels' headers, in the source's order. The values land
-    // under them positionally, which is the source's own misalignment
-    // kept: on the orders list the text lands under "Open Time" and the
-    // time under "Buy/Sell", the reverse of the statistics list's
-    // middle order.
-    private static readonly string[] OrdersHeaders =
-    {
-        "Symbol",
-        "Open Price",
-        "Open Time",
-        "Buy/Sell",
-        "Close Time",
-        "Close Price",
-        "Profit",
-    };
-
-    private static readonly string[] StatisticsHeaders =
-    {
-        "Symbol",
-        "Open Price",
-        "Buy/Sell",
-        "Open Time",
-        "Close Time",
-        "Close Price",
-        "Profit/Loss (Point)",
-        "",
-    };
-
     // There is no feed, and the trader is told where a price comes from
     // and why a row has none, where the columns are.
     private const string EmptyColumnsReason = "No live feed: prices are from history.";
-
-    // Nothing in the app writes a signal yet, and the two panels say so
-    // rather than show bare headers.
-    private const string NoSignalsNote = "Nothing yet: this version places no orders.";
 
     private readonly FxpaChart _chart = new();
     private readonly Menu _menu = new();
@@ -88,9 +56,6 @@ public sealed partial class WorkspaceControl : ContentControl
     private readonly TextBlock _noIndicators = new();
     private readonly TextBlock _subject = new();
     private readonly StackPanel _properties = new();
-    private readonly SignalBoard _board;
-    private readonly SignalsPanelModel _signals;
-    private readonly StatisticsPanelModel _statistics;
     private readonly ReadingPanel _orders = new("Orders");
     private readonly ReadingPanel _statisticsPanel = new("Statistics");
     private readonly WatchlistPanel _watchlist = new();
@@ -103,21 +68,13 @@ public sealed partial class WorkspaceControl : ContentControl
     private bool _writing;
 
     public WorkspaceControl()
-        : this(new SignalBoard(), null)
+        : this(null)
     {
     }
 
-    public WorkspaceControl(SignalBoard board)
-        : this(board, null)
+    public WorkspaceControl(string? dataRoot)
     {
-    }
-
-    public WorkspaceControl(SignalBoard board, string? dataRoot)
-    {
-        _board = board;
         _dataRoot = dataRoot ?? AppContext.BaseDirectory;
-        _signals = new SignalsPanelModel(board);
-        _statistics = new StatisticsPanelModel(board);
         _editor = new WorkspaceEditor(SessionCatalogue.Default());
         _editor.Changed += OnEditorChanged;
         _statusBar = new StatusRow(_failure, _hint, _replayStatus, _summary);
@@ -125,10 +82,6 @@ public sealed partial class WorkspaceControl : ContentControl
         _chart.ViewChanged += _ => SyncView();
         _chart.PaneCloseRequested += pane => _editor.ClosePane(pane);
 
-        _orders.SetHeaders(OrdersHeaders);
-        _orders.SetEmptyNote(NoSignalsNote);
-        _statisticsPanel.SetHeaders(StatisticsHeaders);
-        _statisticsPanel.SetEmptyNote(NoSignalsNote);
         _watchlist.SetHeaders(WatchlistModel.Headers);
         _watchlist.SymbolChosen += OnWatchlistSymbolChosen;
 
@@ -143,10 +96,6 @@ public sealed partial class WorkspaceControl : ContentControl
             },
         });
 
-        var tabs = new TabControl { Padding = new Thickness(0) };
-        tabs.Items.Add(Tab(_orders));
-        tabs.Items.Add(Tab(_statisticsPanel));
-
         var main = new Grid();
         main.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(Chrome.Em(17))));
         main.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
@@ -155,13 +104,16 @@ public sealed partial class WorkspaceControl : ContentControl
         main.Children.Add(side);
         main.Children.Add(_chart);
 
+        // The chart takes what the other bands leave. The tabs are one
+        // height whatever they hold, so the chart does not jump when an
+        // order is placed or a tab is chosen.
         var root = new Grid();
         root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         root.RowDefinitions.Add(new RowDefinition(GridLength.Star));
         root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-        Control[] bands = { BuildMenu(), BuildToolRow(), main, tabs, BuildStatusBar() };
+        Control[] bands = { BuildMenu(), BuildToolRow(), main, BuildTradingTabs(), BuildStatusBar() };
         for (int band = 0; band < bands.Length; band++)
         {
             Grid.SetRow(bands[band], band);
@@ -177,10 +129,10 @@ public sealed partial class WorkspaceControl : ContentControl
     /// </summary>
     public WorkspaceEditor Editor => _editor;
 
-    /// <summary>The signals panel, the source's "Orders" tab.</summary>
+    /// <summary>The open orders, under the source's "Orders" tab.</summary>
     public ReadingPanel OrdersPanel => _orders;
 
-    /// <summary>The statistics panel, the source's "Statistics" tab.</summary>
+    /// <summary>The closed orders, under the source's "Statistics" tab.</summary>
     public ReadingPanel StatisticsPanel => _statisticsPanel;
 
     /// <summary>The watchlist, the left panel beside the chart.</summary>
@@ -348,15 +300,6 @@ public sealed partial class WorkspaceControl : ContentControl
         return DiagnosticsBox;
     }
 
-    private static TabItem Tab(ReadingPanel panel) => new()
-    {
-        Header = panel.Caption,
-        Content = panel,
-        FontSize = Chrome.FontSize,
-        Padding = new Thickness(Chrome.Em(0.8), Chrome.Em(0.2)),
-        MinHeight = 0,
-    };
-
     private void ShowOverTheWindow(Window dialog)
     {
         if (TopLevel.GetTopLevel(this) is Window { IsVisible: true } owner)
@@ -517,10 +460,9 @@ public sealed partial class WorkspaceControl : ContentControl
     }
 
     /// <summary>
-    /// Re-projects all three panels for the bound session: both signal
-    /// panels from the one filtered set, the watchlist over the catalogue
-    /// with the price each session has. The store has no writer in
-    /// production, so the two signal panels show zero rows.
+    /// Re-projects the panels for the bound session: its orders under
+    /// the two tabs, and the watchlist over the catalogue with the price
+    /// each session has.
     /// </summary>
     private void UpdateReadingPanels()
     {
@@ -530,8 +472,7 @@ public sealed partial class WorkspaceControl : ContentControl
             return;
         }
 
-        _orders.SetRows(_signals.RowsFor(session.Symbol));
-        _statisticsPanel.SetRows(_statistics.RowsFor(session.Symbol));
+        SyncTrading();
         _watchlist.SetRows(_editor.Watchlist);
         _watchlist.SetEmptyReason(EmptyColumnsReason);
         _watchlist.Mark(session.Symbol.ToString());

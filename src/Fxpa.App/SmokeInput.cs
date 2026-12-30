@@ -329,6 +329,30 @@ internal static class SmokeInput
         }
 
         string status = workspace.ReplayStatusText;
+
+        // The ticket: a click on Buy opens an order at the replay's
+        // price, and a click on its row's Close closes it into the
+        // second tab.
+        Click(window, Centre(workspace.BuyButton, window));
+        Paint(window);
+        string bought = workspace.TradeNoteText;
+        int open = workspace.OrdersPanel.RowCount;
+        if (workspace.OrdersPanel.CloseButton(0) is { } close)
+        {
+            Click(window, Centre(close, window));
+            Paint(window);
+        }
+
+        Console.WriteLine(
+            $"avalonia-smoke trade bought=\"{bought}\" open-rows={open} closed=\"{workspace.TradeNoteText}\" "
+            + $"tabs=\"{workspace.OrdersTabCaption} | {workspace.StatisticsTabCaption}\"");
+        if (open != 1 || session.Orders.OpenCount != 0 || session.Orders.ClosedCount != 1
+            || workspace.StatisticsPanel.RowCount != 1 || workspace.StatisticsTabCaption != "Statistics (1)")
+        {
+            Console.WriteLine("avalonia-smoke trade=NOT-PLACED-AND-CLOSED-BY-CLICKS-ON-THE-TICKET");
+            return 31;
+        }
+
         Click(window, Centre(workspace.ReplayStopButton, window));
         Paint(window);
         bool stopped = !session.Replay.IsActive && !workspace.ReplayTimerRunning && session.Bars.Count == whole;

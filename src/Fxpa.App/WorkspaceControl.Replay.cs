@@ -147,8 +147,9 @@ public sealed partial class WorkspaceControl
 
     /// <summary>
     /// What follows a replay four times a second: the bar count, the
-    /// replay's own controls and the watchlist's prices. The chart
-    /// follows the session's own announcement.
+    /// replay's own controls, the watchlist's prices and the orders,
+    /// whose results move with the price. The chart follows the
+    /// session's own announcement.
     /// </summary>
     private void OnReplayChanged()
     {
@@ -158,6 +159,7 @@ public sealed partial class WorkspaceControl
         }
 
         SyncReplay();
+        SyncTrading();
         _watchlist.SetRows(_editor.Watchlist);
     }
 

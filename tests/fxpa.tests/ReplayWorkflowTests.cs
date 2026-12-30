@@ -900,7 +900,7 @@ public class ReplayWorkflowTests
                 Assert.True(stage.Centre(control).X + control.Bounds.Width / 2 <= TraderWindow.RestoredWidth);
             }
 
-            Assert.True(stage.Workspace.Chart.Bounds.Width >= 760 && stage.Workspace.Chart.Bounds.Height >= 460,
+            Assert.True(stage.Workspace.Chart.Bounds.Width >= 760 && stage.Workspace.Chart.Bounds.Height >= 403,
                 $"the chart is {stage.Workspace.Chart.Bounds.Width} by {stage.Workspace.Chart.Bounds.Height}");
             stage.Click(stage.Workspace.ReplayPlayButton);
             stage.Pulse(4);

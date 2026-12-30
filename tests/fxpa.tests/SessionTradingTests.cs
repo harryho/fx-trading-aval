@@ -228,6 +228,8 @@ public class SessionTradingTests
         Assert.Contains(new KeyValuePair<string, string>("orders", "1 open, 0 closed, net 0.00 USD"), session.Snapshot().Describe());
 
         session.CloseOrder(order.Ticket);
-        Assert.EndsWith(" · orders: 0 open, 1 closed, net -2.00 USD", session.Snapshot().DescribeOnOneLine());
+        Assert.EndsWith(
+            " · orders: 0 open, 1 closed, net -2.00 USD · last order act: Order #1 closed at 1.5435: -2.00 USD, -2.0 pips.",
+            session.Snapshot().DescribeOnOneLine());
     }
 }

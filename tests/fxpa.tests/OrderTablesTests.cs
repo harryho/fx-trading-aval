@@ -96,6 +96,11 @@ public class OrderTablesTests
         Assert.Equal(2, rows[0].Key);
         Assert.Equal(0, rows[0].Glyph);
         Assert.True(rows[0].Loss);
+
+        // A result that may yet turn colours itself and not the order.
+        Assert.Equal(
+            new[] { false, false, false, false, false, false, false, true, true }, rows[0].ColouredCells);
+        Assert.Equal("Profit", OrderTables.OpenColumns[OrderTables.OpenProfitColumn].Header);
         Assert.Equal("Opened 30/12/2010 23:59", rows[0].Tip);
 
         Assert.Equal(new[] { "#1", "Buy", "0.10", "1.5437", "", "", "1.5495", "+58.00", "+58.0" }, rows[1].Cells);
@@ -103,7 +108,7 @@ public class OrderTablesTests
         Assert.Equal(1, rows[1].Glyph);
         Assert.False(rows[1].Loss);
 
-        Assert.Equal("2 open · floating -66.00 USD", OrderTables.OpenTotal(session));
+        Assert.Equal("Floating -66.00 USD", OrderTables.OpenTotal(session));
         Assert.Equal("Orders (2)", OrderTables.OpenCaption(session));
         Assert.Equal("Statistics", OrderTables.ClosedCaption(session));
     }
@@ -119,7 +124,7 @@ public class OrderTablesTests
         PanelRow row = OrderTables.Open(session).Single();
         Assert.Equal(new[] { "#1", "Buy", "0.06", "1.5437", "", "", "1.5495", "+34.80", "+58.0" }, row.Cells);
         Assert.Equal("Opened 30/12/2010 23:59 with 0.10 lots; 0.04 closed for +23.20 USD", row.Tip);
-        Assert.Equal("1 open · floating +34.80 USD", OrderTables.OpenTotal(session));
+        Assert.Equal("Floating +34.80 USD", OrderTables.OpenTotal(session));
         Assert.Empty(OrderTables.Closed(session));
         Assert.Equal(
             "Net +23.20 USD · Trades 0 · Wins 0 · Losses 0 · Gross profit +23.20 · Gross loss 0.00",
@@ -165,6 +170,7 @@ public class OrderTablesTests
             },
             rows[1].Cells);
         Assert.True(rows[1].Loss);
+        Assert.All(rows[1].ColouredCells, Assert.True);
         Assert.Equal(0, rows[1].Glyph);
         Assert.Equal(string.Empty, rows[1].Tip);
 

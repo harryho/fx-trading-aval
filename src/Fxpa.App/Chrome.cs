@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Fxpa.Core.Charting;
 
 namespace Fxpa.App;
 
@@ -24,6 +25,12 @@ internal static class Chrome
     public static readonly IBrush Muted = new SolidColorBrush(Color.Parse("#666666"));
     public static readonly IBrush Accent = new SolidColorBrush(Color.Parse("#1565C0"));
     public static readonly IBrush Warning = new SolidColorBrush(Color.Parse("#B3261E"));
+
+    /// <summary>A rise, and a buy, as a word or a glyph on the chrome.</summary>
+    public static readonly IBrush Up = new SolidColorBrush(Color.Parse(DirectionColours.Up.Solid));
+
+    /// <summary>A fall, and a sell.</summary>
+    public static readonly IBrush Down = new SolidColorBrush(Color.Parse(DirectionColours.Down.Solid));
 
     public static double Em(double multiple) => FontSize * multiple;
 

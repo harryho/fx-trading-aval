@@ -53,6 +53,9 @@ public sealed record WorkspaceSnapshot(
     /// <summary>The simulated orders: how many are open and closed and their net result, or the explicit "none".</summary>
     public string Orders { get; init; } = "none";
 
+    /// <summary>What the last act on an order did, or why it was refused, or the explicit "none".</summary>
+    public string LastOrderAct { get; init; } = "none";
+
     /// <summary>
     /// The armed tool, or the explicit "none" - with the reason, when the
     /// last attempt to arm one was refused.
@@ -76,6 +79,7 @@ public sealed record WorkspaceSnapshot(
         new KeyValuePair<string, string>("drawings", Drawings + " (" + SelectedDrawings + " selected)"),
         new KeyValuePair<string, string>("replay", Replay),
         new KeyValuePair<string, string>("orders", Orders),
+        new KeyValuePair<string, string>("last order act", LastOrderAct),
     };
 
     /// <summary>The same lines as one, each "label: value".</summary>

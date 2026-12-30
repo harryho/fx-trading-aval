@@ -75,11 +75,12 @@ public sealed partial class WorkspaceControl
         indicators.Children.Insert(2, _add);
 
         // The watchlist gives way first, then the properties, then the
-        // indicators: four symbols, two indicators and two properties
-        // stay in sight in the shortest window.
+        // indicators: two symbols under the headers, two indicators and
+        // two properties stay in sight in the shortest window, where
+        // the three leasts fill the column to the pixel.
         var column = new SideColumn
         {
-            Least = new[] { Chrome.Em(10.5), Chrome.Em(7.5), Chrome.Em(8.5) },
+            Least = new[] { Chrome.Em(8.15), Chrome.Em(7.5), Chrome.Em(8.5) },
             GivingWay = new[] { 0, 2, 1 },
         };
         column.Children.Add(Headed("WATCHLIST", _watchlist));

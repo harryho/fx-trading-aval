@@ -36,8 +36,16 @@ public sealed class PanelRow
     public string Tip { get; init; } = string.Empty;
 
     /// <summary>
-    /// Which cells carry the loss colour: all of them, the source setting
-    /// the row item's own colour before its sub-item loop runs.
+    /// The first cell a loss colours. A row that is a loss for good is
+    /// coloured from its first cell; one whose result may yet turn is
+    /// coloured from the result on.
+    /// </summary>
+    public int LossFrom { get; init; }
+
+    /// <summary>
+    /// Which cells carry the loss colour: all of them from the first a
+    /// loss colours, the source setting the row item's own colour
+    /// before its sub-item loop runs.
     /// </summary>
     public IReadOnlyList<bool> ColouredCells
     {
@@ -46,7 +54,7 @@ public sealed class PanelRow
             var coloured = new List<bool>(Cells.Count);
             for (int i = 0; i < Cells.Count; i++)
             {
-                coloured.Add(Loss);
+                coloured.Add(Loss && i >= LossFrom);
             }
 
             return coloured;

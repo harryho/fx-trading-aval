@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using Fxpa.Core;
 using Fxpa.Core.Session;
@@ -47,6 +48,7 @@ public class OrderTicketTests
 
         session.Replay.Play();
         Assert.Equal(new TradeNote(ReplayHint, TradeNoteKind.Hint), session.TradeNote);
+        Assert.Contains(new KeyValuePair<string, string>("last order act", "none"), session.Snapshot().Describe());
     }
 
     [Fact]
@@ -104,6 +106,10 @@ public class OrderTicketTests
         Assert.Equal(new TradeNote("Not placed: " + reason + ".", TradeNoteKind.Refused), session.TradeNote);
         Assert.Equal(reason, session.Orders.Refusal);
         Assert.Empty(session.Orders.Orders);
+
+        // A trader who reports that an order did not go through has the reason in the diagnostics.
+        Assert.Contains(
+            new KeyValuePair<string, string>("last order act", "Not placed: " + reason + "."), session.Snapshot().Describe());
     }
 
     [Fact]

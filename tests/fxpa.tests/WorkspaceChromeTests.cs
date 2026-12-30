@@ -225,7 +225,7 @@ public class WorkspaceChromeTests
         HeadlessPlatform.Run(() =>
         {
             AppConst.InitAppSettings();
-            var workspace = dataRoot is null ? new WorkspaceControl() : new WorkspaceControl(new SignalBoard(), dataRoot);
+            var workspace = new WorkspaceControl(dataRoot);
             AnalysisSession session = workspace.Open(Symbol.GBPUSD);
 
             var window = new Window { Width = width, Height = height, Content = workspace };

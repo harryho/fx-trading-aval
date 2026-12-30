@@ -21,7 +21,7 @@ internal static class Program
 {
     // What the workspace's own bands leave the chart of the gate's window.
     private const int ChartFloorWidth = 760;
-    private const int ChartFloorHeight = 460;
+    private const int ChartFloorHeight = 403;
 
     public static int Main(string[] args)
     {
@@ -104,10 +104,9 @@ internal static class Program
             return 12;
         }
 
-        // The reading panels: the source's captions and headers, and the
-        // honest empty - the shipped app's store has no writer, so both
-        // signal panels show zero rows and the watchlist's price columns
-        // carry their reason.
+        // The two tabs and the watchlist: the source's captions, no row
+        // under either tab before an order is placed, and the reason
+        // the watchlist's price columns are empty.
         int ordersRows = workspace.OrdersPanel.RowCount;
         int statisticsRows = workspace.StatisticsPanel.RowCount;
         int watchlistRows = workspace.Watchlist.RowCount;

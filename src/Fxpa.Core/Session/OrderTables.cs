@@ -17,7 +17,9 @@ public sealed record PanelColumn(string Header, double Ems, bool Figures = false
 /// The session's orders as the two tabs under the chart read them: the
 /// open ones under "Orders", each with its result at the price now, and
 /// the closed ones under "Statistics", each with how it ended, under a
-/// line of the run's figures. The headers are the source's words where
+/// line of the run's figures. A closed loss colours its whole row, as
+/// the source's statistics list does; an open order's colours only its
+/// result, which may yet turn. The headers are the source's words where
 /// the source has the column, but for the result in points, whose
 /// header is cut to a word so that the closed orders fit the restored
 /// window; the rows are orders, where the source's were signals a store
@@ -31,6 +33,9 @@ public static class OrderTables
 
     /// <summary>The column of the open orders that holds the volume still open.</summary>
     public const int OpenLotsColumn = 2;
+
+    /// <summary>The column of the open orders that holds the result in money; the pips stand after it.</summary>
+    public const int OpenProfitColumn = 7;
 
     /// <summary>The source's header over an order's result in points.</summary>
     public const string PointsInTheSourcesWords = "Profit/Loss (Point)";
@@ -111,7 +116,12 @@ public static class OrderTables
                 TradeText.Money(floating),
                 TradeText.Pips(pips),
             };
-            rows.Add(new PanelRow(cells, buy ? 1 : 0, floating < 0d) { Key = order.Ticket, Tip = tip });
+            rows.Add(new PanelRow(cells, buy ? 1 : 0, floating < 0d)
+            {
+                Key = order.Ticket,
+                Tip = tip,
+                LossFrom = OpenProfitColumn,
+            });
         }
 
         return rows;
@@ -185,17 +195,15 @@ public static class OrderTables
                + " · Gross loss " + TradeText.Money(summary.GrossLoss);
     }
 
-    /// <summary>The open orders in a few words: how many, and what closing them now would add. Nothing while none is open.</summary>
+    /// <summary>What closing every open order now would add to the run. Nothing while none is open.</summary>
     public static string OpenTotal(AnalysisSession session)
     {
-        int open = session.Orders.OpenCount;
-        if (open == 0 || session.Quote is not { } quote)
+        if (session.Orders.OpenCount == 0 || session.Quote is not { } quote)
         {
             return string.Empty;
         }
 
-        return open.ToString(CultureInfo.InvariantCulture) + " open · floating "
-               + TradeText.Money(session.Orders.Floating(quote)) + " " + Instruments.QuoteCurrency(session.Symbol);
+        return "Floating " + TradeText.Money(session.Orders.Floating(quote)) + " " + Instruments.QuoteCurrency(session.Symbol);
     }
 
     /// <summary>The first tab's caption: the source's word, with how many orders are open.</summary>

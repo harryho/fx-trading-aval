@@ -87,9 +87,10 @@ public class WorkspaceLayoutTests
             FxpaChart chart = control.Chart;
 
             // What the menu bar, the tool row, the side column, the tabs
-            // and the status bar leave it of the gate's window.
+            // and the status bar leave it of the gate's window. The tabs
+            // hold the ticket and three orders there, whatever they show.
             Assert.True(chart.Bounds.Width >= 760, $"the chart is {chart.Bounds.Width} wide");
-            Assert.True(chart.Bounds.Height >= 460, $"the chart is {chart.Bounds.Height} high");
+            Assert.True(chart.Bounds.Height >= 403, $"the chart is {chart.Bounds.Height} high");
 
             Point? origin = chart.TranslatePoint(new Point(0, 0), window);
             Assert.NotNull(origin);

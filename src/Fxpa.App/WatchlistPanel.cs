@@ -30,8 +30,8 @@ public sealed class WatchlistPanel : ContentControl
     private const string NoPriceTip = "No history loaded, so no price. ";
 
     private static readonly IBrush Marked = new SolidColorBrush(Color.Parse("#E3EEFB"));
-    private static readonly IBrush Rise = Brushes.Red;
-    private static readonly IBrush Fall = Brushes.Green;
+    private static readonly IBrush Rise = Chrome.Up;
+    private static readonly IBrush Fall = Chrome.Down;
     private static readonly Geometry UpArrow = Geometry.Parse("M0,6 L4,0 L8,6 Z");
     private static readonly Geometry DownArrow = Geometry.Parse("M0,0 L8,0 L4,6 Z");
 

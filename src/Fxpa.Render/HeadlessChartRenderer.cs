@@ -16,10 +16,11 @@ namespace Fxpa.Render;
 public static class HeadlessChartRenderer
 {
     // The candle's own colours: the source's series draw their bars with
-    // their own pens, so no scheme role reaches them.
-    private static readonly SKColor RisingOutline = SKColors.Red;
-    private static readonly SKColor FallingOutline = new(0x32, 0xCD, 0x32);
-    private static readonly SKColor BarFill = new(0x00, 0x80, 0x00);
+    // their own pens, so no scheme role reaches them. A body is filled
+    // in the fall's colour, as the source's one fill brush does.
+    private static readonly SKColor RisingOutline = Colour(DirectionColours.Up.Line);
+    private static readonly SKColor FallingOutline = Colour(DirectionColours.Down.Line);
+    private static readonly SKColor BarFill = Colour(DirectionColours.Down.Solid);
     private static readonly SKColor Volume = new(0xDC, 0xDC, 0xDC);
 
     // The selected look is the source's own: a light grey square on a

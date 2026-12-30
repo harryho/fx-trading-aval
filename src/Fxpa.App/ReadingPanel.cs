@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Fxpa.Core.Session;
@@ -9,23 +12,44 @@ using Fxpa.Core.Session;
 namespace Fxpa.App;
 
 /// <summary>
-/// One of the two reading panels: the header row and the signal rows, in
-/// the source's column set. It is an adapter - the cells, the glyph and
-/// the loss colour arrive decided from the core's projection, and this
-/// control only draws them. A cell lands under the header at its own
-/// index, which is the source's way and keeps the source's mismatch
-/// between header names and cell meanings. While it has no rows it says
-/// why, in a muted line, rather than show bare headers.
+/// One of the two tables under the chart: a header row and the rows
+/// under it. It is an adapter - the cells, the glyph and the loss colour
+/// arrive decided from the core's projection, and this control only
+/// draws them. A cell lands under the header at its own index. While it
+/// has no rows it says why, in a muted line, rather than show bare
+/// headers. A row that carries a key is kept while its key stays: its
+/// cells are rewritten where they stand, so a button on it is the same
+/// button from one tick of a replay to the next. Every row is one
+/// height, the headers stay while the rows scroll under them, and a
+/// turn of the wheel moves the rows by one: a panel as high as so many
+/// rows shows that many whole.
 /// </summary>
 public sealed class ReadingPanel : ContentControl
 {
     // The glyph's own column: the rows start with it, and the headers
     // stand clear of it.
-    private static readonly double GlyphWidth = Chrome.Em(1.6);
+    private static readonly double GlyphWidth = Math.Round(Chrome.Em(1.2));
+    private static readonly double CloseBoxWidth = Chrome.Em(3.8);
+    private static readonly double RowHeight = Math.Floor(Chrome.Em(1.75));
+    private static readonly double HeaderHeight = Math.Ceiling(Chrome.Em(1.2));
+    private static readonly double Edge = Math.Round(Chrome.Em(0.15));
 
-    private readonly StackPanel _root = new() { Margin = new Thickness(Chrome.Em(0.5), Chrome.Em(0.2)) };
-    private readonly StackPanel _header = new() { Orientation = Orientation.Horizontal };
+    // What parts one column's text from the next column's, and how far
+    // a loss's fill reaches into that gap: two fills side by side read
+    // as two cells, and neither as a selected row. Whole pixels, as a
+    // column's width is, so that a table is as wide as its columns add
+    // up to.
+    private static readonly double ColumnGap = Math.Round(Chrome.Em(0.53));
+    private static readonly double FillInset = Math.Round(Chrome.Em(0.13));
+
+    private readonly DockPanel _root = new() { Margin = new Thickness(Math.Round(Chrome.Em(0.5)), Edge) };
+    private readonly StackPanel _header = new() { Orientation = Orientation.Horizontal, Height = HeaderHeight };
     private readonly StackPanel _rows = new();
+    private readonly ScrollViewer _rowsScroll = new()
+    {
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+    };
     private readonly TextBlock _emptyNote = new()
     {
         Foreground = Chrome.Muted,
@@ -33,20 +57,38 @@ public sealed class ReadingPanel : ContentControl
     };
 
     private readonly List<string> _headers = new();
+    private readonly List<double> _widths = new();
+    private readonly List<PanelColumn> _columns = new();
+    private Action<int, string>? _close;
+    private int _lotsColumn;
 
     public ReadingPanel(string caption)
     {
+        DockPanel.SetDock(_header, Dock.Top);
+        DockPanel.SetDock(_emptyNote, Dock.Top);
+        _rowsScroll.Content = _rows;
+        _rowsScroll.AddHandler(PointerWheelChangedEvent, OnRowsWheel, RoutingStrategies.Tunnel);
         _root.Children.Add(_header);
-        _root.Children.Add(_rows);
         _root.Children.Add(_emptyNote);
+        _root.Children.Add(new WholeRows { Child = _rowsScroll });
+
+        // A table wider than the window scrolls sideways with its
+        // headers; down, the rows alone scroll.
         Content = new ScrollViewer
         {
             Content = _root,
-            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
-            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
-            MaxHeight = Chrome.Em(9),
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
         Caption = caption;
+    }
+
+    private void OnRowsWheel(object? sender, PointerWheelEventArgs e)
+    {
+        double row = Math.Round(_rowsScroll.Offset.Y / RowHeight) - Math.Sign(e.Delta.Y);
+        double last = Math.Max(0, _rowsScroll.Extent.Height - _rowsScroll.Viewport.Height);
+        _rowsScroll.Offset = new Vector(0, Math.Clamp(row * RowHeight, 0, last));
+        e.Handled = true;
     }
 
     /// <summary>The tab's caption, the source's own.</summary>
@@ -55,22 +97,42 @@ public sealed class ReadingPanel : ContentControl
     /// <summary>The headers, in the source's order.</summary>
     public IReadOnlyList<string> Headers => new List<string>(_headers);
 
+    /// <summary>The height of a panel that shows so many rows whole under its headers.</summary>
+    public static double HeightFor(int rows) => 2 * Edge + HeaderHeight + rows * RowHeight;
+
     public void SetHeaders(IReadOnlyList<string> headers)
     {
-        _headers.Clear();
-        _headers.AddRange(headers);
-        _header.Children.Clear();
-        _header.Margin = new Thickness(GlyphWidth, 0, 0, 0);
-        for (int i = 0; i < headers.Count; i++)
+        _widths.Clear();
+        _columns.Clear();
+        WriteHeaders(headers);
+    }
+
+    /// <summary>Sets the headers with the width each column is given, and which of them hold figures.</summary>
+    public void SetColumns(IReadOnlyList<PanelColumn> columns)
+    {
+        var headers = new List<string>(columns.Count);
+        _widths.Clear();
+        _columns.Clear();
+        foreach (PanelColumn column in columns)
         {
-            _header.Children.Add(new TextBlock
-            {
-                Text = headers[i],
-                Width = ColumnWidth(i),
-                FontWeight = FontWeight.SemiBold,
-                Foreground = Chrome.Muted,
-            });
+            headers.Add(column.Header);
+            _widths.Add(Math.Round(Chrome.Em(column.Ems)));
+            _columns.Add(column);
         }
+
+        WriteHeaders(headers);
+    }
+
+    /// <summary>
+    /// Gives every row a box and a button at its end that close the
+    /// row's order: the box starts with all the lots the row has open,
+    /// and the trader types fewer to close a part.
+    /// </summary>
+    public void EnableClosing(int lotsColumn, Action<int, string> close)
+    {
+        _lotsColumn = lotsColumn;
+        _close = close;
+        WriteHeaders(new List<string>(_headers));
     }
 
     /// <summary>
@@ -86,48 +148,46 @@ public sealed class ReadingPanel : ContentControl
     public string EmptyNote => _emptyNote.IsVisible ? _emptyNote.Text ?? "" : "";
 
     /// <summary>
-    /// A column is as wide as its header needs, and no narrower than a
-    /// price or a time.
-    /// </summary>
-    private double ColumnWidth(int column)
-    {
-        int letters = column < _headers.Count ? _headers[column].Length : 0;
-        return Chrome.Em(Math.Max(6.6, letters * 0.6 + 1));
-    }
-
-    /// <summary>
     /// Writes the rows. A cell the loss colour covers is painted
-    /// MediumPurple.
+    /// MediumPurple. A keyed row that is still listed stays the control
+    /// it was, its cells rewritten, whatever rows come and go around
+    /// it; any other is made anew.
     /// </summary>
     public void SetRows(IReadOnlyList<PanelRow> rows)
     {
-        _rows.Children.Clear();
+        // A row leaves before the others are written, so that the rows
+        // under it move up as they are: a press or a figure half typed
+        // on one of them outlives the tick that closed the order above.
+        var listed = new HashSet<int>();
         foreach (PanelRow row in rows)
         {
-            var line = new StackPanel { Orientation = Orientation.Horizontal };
-            line.Children.Add(new TextBlock
-            {
-                Width = GlyphWidth,
-                Text = GlyphText(row.Glyph),
-            });
+            listed.Add(row.Key);
+        }
 
-            IReadOnlyList<bool> coloured = row.ColouredCells;
-            for (int i = 0; i < row.Cells.Count; i++)
+        for (int i = _rows.Children.Count - 1; i >= 0; i--)
+        {
+            if (_rows.Children[i] is not Line { Key: >= 0 } line || !listed.Contains(line.Key))
             {
-                var cell = new TextBlock
-                {
-                    Text = row.Cells[i],
-                    Width = ColumnWidth(i),
-                };
-                if (i < coloured.Count && coloured[i])
-                {
-                    cell.Background = Brushes.MediumPurple;
-                }
+                _rows.Children.RemoveAt(i);
+            }
+        }
 
-                line.Children.Add(cell);
+        for (int i = 0; i < rows.Count; i++)
+        {
+            PanelRow row = rows[i];
+            if (i < _rows.Children.Count && _rows.Children[i] is Line kept
+                && row.Key >= 0 && kept.Key == row.Key && kept.Cells.Count == row.Cells.Count)
+            {
+                Write(kept, row);
+                continue;
             }
 
-            _rows.Children.Add(line);
+            _rows.Children.Insert(i, Build(row));
+        }
+
+        while (_rows.Children.Count > rows.Count)
+        {
+            _rows.Children.RemoveAt(_rows.Children.Count - 1);
         }
 
         _emptyNote.IsVisible = _rows.Children.Count == 0 && !string.IsNullOrEmpty(_emptyNote.Text);
@@ -137,29 +197,15 @@ public sealed class ReadingPanel : ContentControl
     public int RowCount => _rows.Children.Count;
 
     /// <summary>One row's glyph mark.</summary>
-    public string RowGlyph(int row)
-    {
-        if (row < 0 || row >= _rows.Children.Count)
-        {
-            return "";
-        }
-
-        return ((TextBlock)((StackPanel)_rows.Children[row]).Children[0]).Text ?? "";
-    }
+    public string RowGlyph(int row) => LineAt(row)?.Glyph.Text ?? "";
 
     /// <summary>One row's cells, in order, without the glyph.</summary>
     public IReadOnlyList<string> RowCells(int row)
     {
         var texts = new List<string>();
-        if (row < 0 || row >= _rows.Children.Count)
+        if (LineAt(row) is { } line)
         {
-            return texts;
-        }
-
-        Avalonia.Controls.Controls children = ((StackPanel)_rows.Children[row]).Children;
-        for (int i = 1; i < children.Count; i++)
-        {
-            if (children[i] is TextBlock cell)
+            foreach (TextBlock cell in line.Cells)
             {
                 texts.Add(cell.Text ?? "");
             }
@@ -169,18 +215,163 @@ public sealed class ReadingPanel : ContentControl
     }
 
     /// <summary>Whether one row's cell at an index carries the loss colour.</summary>
-    public bool CellIsColoured(int row, int index)
+    public bool CellIsColoured(int row, int index) => CellFill(row, index)?.Background is not null;
+
+    /// <summary>What a loss paints behind one row's cell at an index: the cell's text, with a margin round it.</summary>
+    public Border? CellFill(int row, int index)
+        => LineAt(row) is { } line && index >= 0 && index < line.Cells.Count ? line.Cells[index].Parent as Border : null;
+
+    /// <summary>The header drawn over a column.</summary>
+    public TextBlock? HeaderText(int column)
+        => column >= 0 && column < _headers.Count ? ((Border)_header.Children[column]).Child as TextBlock : null;
+
+    /// <summary>What a row says when pointed at, or nothing.</summary>
+    public string RowTip(int row) => LineAt(row) is { } line ? ToolTip.GetTip(line) as string ?? "" : "";
+
+    /// <summary>The box of a row that holds the lots its button closes, or none.</summary>
+    public TextBox? CloseBox(int row) => LineAt(row)?.CloseBox;
+
+    /// <summary>The button of a row that closes its order, or none.</summary>
+    public Button? CloseButton(int row) => LineAt(row)?.CloseButton;
+
+    private Line? LineAt(int row) => row >= 0 && row < _rows.Children.Count ? _rows.Children[row] as Line : null;
+
+    private void WriteHeaders(IReadOnlyList<string> headers)
     {
-        if (row < 0 || row >= _rows.Children.Count)
+        var written = new List<string>(headers);
+        _headers.Clear();
+        _headers.AddRange(written);
+        _header.Children.Clear();
+        _header.Margin = new Thickness(GlyphWidth, 0, 0, 0);
+        for (int i = 0; i < written.Count; i++)
         {
-            return false;
+            Border header = Seat(HeaderCell(written[i], Alignment(i)), ColumnWidth(i), 0);
+            ToolTip.SetTip(header, i < _columns.Count && _columns[i].Tip.Length > 0 ? _columns[i].Tip : null);
+            _header.Children.Add(header);
         }
 
-        Avalonia.Controls.Controls children = ((StackPanel)_rows.Children[row]).Children;
-        return index >= 0
-               && index + 1 < children.Count
-               && children[index + 1] is TextBlock cell
-               && cell.Background is not null;
+        if (_close is not null)
+        {
+            _header.Children.Add(Seat(HeaderCell("Close (lots)", TextAlignment.Left), double.NaN, 0));
+        }
+    }
+
+    private static TextBlock HeaderCell(string text, TextAlignment alignment) => new()
+    {
+        Text = text,
+        TextAlignment = alignment,
+        TextTrimming = TextTrimming.CharacterEllipsis,
+        FontSize = Chrome.Em(0.87),
+        FontWeight = FontWeight.SemiBold,
+        Foreground = Chrome.Muted,
+        VerticalAlignment = VerticalAlignment.Bottom,
+    };
+
+    /// <summary>
+    /// A column's share of a line: the text, inset in the fill a loss
+    /// paints, and the gap before the next column. A figure that is too
+    /// long for it ends in an ellipsis, so its sign is never the part
+    /// that is cut.
+    /// </summary>
+    private static Border Seat(TextBlock text, double width, double clear) => new()
+    {
+        Width = double.IsNaN(width) ? width : width - (ColumnGap - 2 * FillInset),
+        Margin = new Thickness(ColumnGap / 2 - FillInset, clear),
+        Padding = new Thickness(FillInset, 0),
+        CornerRadius = new CornerRadius(2),
+        Child = text,
+    };
+
+    /// <summary>Figures stand against their column's right edge, so that they line up; words against its left.</summary>
+    private TextAlignment Alignment(int column)
+        => column < _columns.Count && _columns[column].Figures ? TextAlignment.Right : TextAlignment.Left;
+
+    /// <summary>
+    /// A column is as wide as it was given, and where it was given no
+    /// width as wide as its header needs and no narrower than a price
+    /// or a time.
+    /// </summary>
+    private double ColumnWidth(int column)
+    {
+        if (column < _widths.Count)
+        {
+            return _widths[column];
+        }
+
+        int letters = column < _headers.Count ? _headers[column].Length : 0;
+        return Chrome.Em(Math.Max(6.6, letters * 0.6 + 1));
+    }
+
+    private Line Build(PanelRow row)
+    {
+        var line = new Line(row.Key) { Height = RowHeight };
+        line.Children.Add(line.Glyph);
+        for (int i = 0; i < row.Cells.Count; i++)
+        {
+            var cell = new TextBlock
+            {
+                TextAlignment = Alignment(i),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            line.Cells.Add(cell);
+            line.Children.Add(Seat(cell, ColumnWidth(i), 2));
+        }
+
+        if (_close is { } close && row.Key >= 0)
+        {
+            var box = new TextBox
+            {
+                Width = CloseBoxWidth,
+                MinWidth = 0,
+                MinHeight = 0,
+                Height = RowHeight - 2,
+                Margin = new Thickness(ColumnGap / 2, 0, 0, 0),
+                Padding = new Thickness(Chrome.Em(0.3), 0),
+                VerticalContentAlignment = VerticalAlignment.Center,
+            };
+            ToolTip.SetTip(box, "Lots to close: all that is open. Type fewer to close a part of the order.");
+            var button = new Button
+            {
+                Content = "Close",
+                MinHeight = 0,
+                Height = RowHeight - 2,
+                Padding = new Thickness(Chrome.Em(0.5), 0),
+                Margin = new Thickness(ColumnGap / 2, 0, 0, 0),
+                VerticalContentAlignment = VerticalAlignment.Center,
+            };
+            ToolTip.SetTip(button, "Close the lots in the box at the price now: a buy at the bid, a sell at the ask.");
+            int key = row.Key;
+            button.Click += (_, _) => close(key, box.Text ?? string.Empty);
+            line.CloseBox = box;
+            line.CloseButton = button;
+            line.Children.Add(box);
+            line.Children.Add(button);
+        }
+
+        Write(line, row);
+        return line;
+    }
+
+    private void Write(Line line, PanelRow row)
+    {
+        line.Glyph.Text = GlyphText(row.Glyph);
+        IReadOnlyList<bool> coloured = row.ColouredCells;
+        for (int i = 0; i < row.Cells.Count; i++)
+        {
+            line.Cells[i].Text = row.Cells[i];
+            ((Border)line.Cells[i].Parent!).Background = i < coloured.Count && coloured[i] ? Brushes.MediumPurple : null;
+        }
+
+        ToolTip.SetTip(line, row.Tip.Length == 0 ? null : row.Tip);
+
+        // The box follows the lots the order has open, and not each
+        // tick: what the trader is typing in it is theirs.
+        if (line.CloseBox is { } box && _lotsColumn < row.Cells.Count && line.OpenLots != row.Cells[_lotsColumn])
+        {
+            line.OpenLots = row.Cells[_lotsColumn];
+            box.Text = line.OpenLots;
+        }
     }
 
     private static string GlyphText(int glyph)
@@ -191,5 +382,43 @@ public sealed class ReadingPanel : ContentControl
             1 => "\u25B2",
             _ => "",
         };
+    }
+
+    // Gives the rows' viewer whole rows only: where a sideways scroll
+    // bar takes part of a row's height, that row waits below.
+    private sealed class WholeRows : Decorator
+    {
+        protected override Size MeasureOverride(Size availableSize)
+            => base.MeasureOverride(availableSize.WithHeight(Whole(availableSize.Height)));
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            Child?.Arrange(new Rect(0, 0, finalSize.Width, Whole(finalSize.Height)));
+            return finalSize;
+        }
+
+        private static double Whole(double height) => Math.Floor(height / RowHeight) * RowHeight;
+    }
+
+    private sealed class Line : StackPanel
+    {
+        public Line(int key)
+        {
+            Key = key;
+            Orientation = Orientation.Horizontal;
+            Background = Brushes.Transparent;
+        }
+
+        public int Key { get; }
+
+        public TextBlock Glyph { get; } = new() { Width = GlyphWidth, VerticalAlignment = VerticalAlignment.Center };
+
+        public List<TextBlock> Cells { get; } = new();
+
+        public TextBox? CloseBox { get; set; }
+
+        public Button? CloseButton { get; set; }
+
+        public string? OpenLots { get; set; }
     }
 }

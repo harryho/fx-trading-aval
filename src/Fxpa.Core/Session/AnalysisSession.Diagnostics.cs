@@ -32,6 +32,7 @@ public sealed partial class AnalysisSession
             Bars = _bars.Count,
             Replay = Replay.Place,
             Orders = Orders.Describe(),
+            LastOrderAct = _note?.Text ?? "none",
         };
     }
 

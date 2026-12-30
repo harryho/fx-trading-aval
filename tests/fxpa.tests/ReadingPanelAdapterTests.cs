@@ -1,10 +1,8 @@
-using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia.Controls;
-using Avalonia.Threading;
 using Fxpa.App;
 using Fxpa.Core;
-using Fxpa.Core.Data;
 using Fxpa.Core.Session;
 using Xunit;
 
@@ -12,39 +10,12 @@ namespace fxpa.tests;
 
 /// <summary>
 /// The reading panels' own wiring: the headers they declare, the rows
-/// they draw, the loss colour they paint, and the workspace's re-filter
-/// when the bound session changes. Every fact runs on the headless
+/// they draw, the loss colour they paint, and the rows that are kept
+/// from one writing to the next. Every fact runs on the headless
 /// platform's own thread, on bare controls.
 /// </summary>
 public class ReadingPanelAdapterTests
 {
-    private static SignalRecord Record(
-        Symbol symbol,
-        DateTime actTime,
-        double profitPrice = 0d,
-        int arrow = 1)
-    {
-        return new SignalRecord(
-            symbol,
-            1.2345,
-            actTime,
-            arrow,
-            1.2,
-            0.9876,
-            actTime.AddMinutes(30),
-            profitPrice,
-            profitPrice > 0 ? 25 : 0);
-    }
-
-    private static SignalBoard Board()
-    {
-        SignalBoard board = new();
-        board.Record(Record(Symbol.GBPUSD, new DateTime(2026, 1, 2, 10, 0, 0)));
-        board.Record(Record(Symbol.GBPUSD, new DateTime(2026, 1, 2, 11, 0, 0), profitPrice: -3d));
-        board.Record(Record(Symbol.EURUSD, new DateTime(2026, 1, 2, 12, 0, 0)));
-        return board;
-    }
-
     [Fact]
     public void The_headers_hold_the_cells_positionally()
     {
@@ -189,82 +160,158 @@ public class ReadingPanelAdapterTests
         });
     }
 
-    private static List<Bar> MinuteBars(int count)
-    {
-        var start = new DateTime(2010, 12, 27, 14, 40, 0);
-        var bars = new List<Bar>(count);
-        for (int i = 0; i < count; i++)
-        {
-            double open = 1.1000d + i * 0.0010d;
-            bars.Add(new Bar(start.AddMinutes(i), open, open + 0.0005d, open - 0.0005d, open + 0.0002d, 0d));
-        }
-
-        return bars;
-    }
-
-    private static WorkspaceControl Workspace(SignalBoard board)
-    {
-        AppConst.InitAppSettings();
-        var control = new WorkspaceControl(board);
-        AnalysisSession session = control.Open(Symbol.GBPUSD);
-        session.LoadBars(MinuteBars(120));
-        return control;
-    }
-
     [Fact]
-    public void A_populated_store_reaches_both_bound_panels()
+    public void A_keyed_row_is_rewritten_where_it_stands_and_keeps_what_is_typed_in_its_box()
     {
         HeadlessPlatform.Ensure();
 
         HeadlessPlatform.Run(() =>
         {
-            WorkspaceControl control = Workspace(Board());
+            var closed = new List<(int Ticket, string Volume)>();
+            var panel = new ReadingPanel("Orders");
+            panel.SetColumns(new[] { new PanelColumn("Order", 3), new PanelColumn("Lots", 3), new PanelColumn("Profit", 5) });
+            panel.EnableClosing(1, (ticket, volume) => closed.Add((ticket, volume)));
+            panel.SetRows(new List<PanelRow>
+            {
+                new(new List<string> { "#2", "0.20", "+1.00" }, 0, false) { Key = 2, Tip = "Opened then" },
+                new(new List<string> { "#1", "0.10", "-1.00" }, 1, true) { Key = 1 },
+            });
 
-            Assert.Equal(2, control.OrdersPanel.RowCount);
-            Assert.Equal(2, control.StatisticsPanel.RowCount);
-            Assert.Equal("GBPUSD", control.OrdersPanel.RowCells(0)[0]);
-            Assert.Equal("11:00:00", Tail(control.OrdersPanel.RowCells(0)[3]));
-            Assert.Equal("Up", control.OrdersPanel.RowCells(0)[2]);
+            Assert.Equal(new[] { "Order", "Lots", "Profit" }, panel.Headers);
+            Button button = panel.CloseButton(0)!;
+            TextBox box = panel.CloseBox(0)!;
+            Assert.Equal("0.20", box.Text);
+            Assert.Equal("0.10", panel.CloseBox(1)!.Text);
+            Assert.Equal("Opened then", panel.RowTip(0));
+            Assert.Equal(string.Empty, panel.RowTip(1));
+
+            // A tick moves the result: the row is the same row, and the
+            // lots the trader is typing are left alone.
+            box.Text = "0.05";
+            panel.SetRows(new List<PanelRow>
+            {
+                new(new List<string> { "#2", "0.20", "-3.00" }, 0, true) { Key = 2 },
+                new(new List<string> { "#1", "0.10", "+2.00" }, 1, false) { Key = 1 },
+            });
+            Assert.Same(button, panel.CloseButton(0));
+            Assert.Equal("0.05", panel.CloseBox(0)!.Text);
+            Assert.Equal("-3.00", panel.RowCells(0)[2]);
+            Assert.True(panel.CellIsColoured(0, 2));
+            Assert.False(panel.CellIsColoured(1, 2));
+            Assert.Equal(string.Empty, panel.RowTip(0));
+
+            button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(new[] { (2, "0.05") }, closed);
+
+            // A part closed changes the lots open, and the box follows it.
+            panel.SetRows(new List<PanelRow>
+            {
+                new(new List<string> { "#2", "0.15", "-2.25" }, 0, true) { Key = 2 },
+                new(new List<string> { "#1", "0.10", "+2.00" }, 1, false) { Key = 1 },
+            });
+            Assert.Same(button, panel.CloseButton(0));
+            Assert.Equal("0.15", panel.CloseBox(0)!.Text);
+
+            // A tick closes the order above: the row under it moves up
+            // as the row it was, with the lots being typed into it.
+            Button lower = panel.CloseButton(1)!;
+            panel.CloseBox(1)!.Text = "0.07";
+            panel.SetRows(new List<PanelRow> { new(new List<string> { "#1", "0.10", "+2.00" }, 1, false) { Key = 1 } });
+            Assert.Equal(1, panel.RowCount);
+            Assert.Same(lower, panel.CloseButton(0));
+            Assert.Equal("0.07", panel.CloseBox(0)!.Text);
+
+            // A new order goes in above it, and it is still that row.
+            panel.SetRows(new List<PanelRow>
+            {
+                new(new List<string> { "#3", "0.30", "-6.00" }, 0, true) { Key = 3 },
+                new(new List<string> { "#1", "0.10", "+2.50" }, 1, false) { Key = 1 },
+            });
+            Assert.Equal(new[] { "#3", "0.30", "-6.00" }, panel.RowCells(0));
+            Assert.Equal("0.30", panel.CloseBox(0)!.Text);
+            Assert.Same(lower, panel.CloseButton(1));
+            Assert.Equal("0.07", panel.CloseBox(1)!.Text);
+            Assert.Equal("+2.50", panel.RowCells(1)[2]);
+            lower.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal((1, "0.07"), closed[1]);
+
+            // A row that is only read has no box and no button.
+            var read = new ReadingPanel("Statistics");
+            read.SetHeaders(new[] { "Order" });
+            read.SetRows(new List<PanelRow> { new(new List<string> { "#1" }, 1, false) { Key = 1 } });
+            Assert.Null(read.CloseButton(0));
+            Assert.Null(read.CloseBox(0));
         });
     }
 
     [Fact]
-    public void Changing_the_bound_session_re_filters_both_panels()
+    public void The_workspace_shows_the_tabs_under_the_sources_captions_and_empty_until_an_order_is_placed()
     {
         HeadlessPlatform.Ensure();
 
         HeadlessPlatform.Run(() =>
         {
-            WorkspaceControl control = Workspace(Board());
-
-            Assert.Equal(2, control.OrdersPanel.RowCount);
-            control.Open(Symbol.EURUSD);
-            Dispatcher.UIThread.RunJobs();
-
-            Assert.Equal(1, control.OrdersPanel.RowCount);
-            Assert.Equal("EURUSD", control.OrdersPanel.RowCells(0)[0]);
-            Assert.Equal(1, control.StatisticsPanel.RowCount);
-            Assert.Equal("EURUSD", control.StatisticsPanel.RowCells(0)[0]);
-        });
-    }
-
-    [Fact]
-    public void The_workspace_shows_the_panels_in_the_sources_arrangement()
-    {
-        HeadlessPlatform.Ensure();
-
-        HeadlessPlatform.Run(() =>
-        {
-            WorkspaceControl control = Workspace(new SignalBoard());
+            AppConst.InitAppSettings();
+            var control = new WorkspaceControl();
+            control.Open(Symbol.GBPUSD);
 
             Assert.Equal("Orders", control.OrdersPanel.Caption);
             Assert.Equal("Statistics", control.StatisticsPanel.Caption);
+            Assert.Equal("Orders", control.OrdersTabCaption);
+            Assert.Equal("Statistics", control.StatisticsTabCaption);
             Assert.Equal(0, control.OrdersPanel.RowCount);
             Assert.Equal(0, control.StatisticsPanel.RowCount);
+            Assert.Equal(OrderTables.NoOpenOrders, control.OrdersPanel.EmptyNote);
+            Assert.Equal(OrderTables.NoClosedOrders, control.StatisticsPanel.EmptyNote);
+            Assert.Equal(OrderTables.OpenColumns.Select(column => column.Header), control.OrdersPanel.Headers);
+            Assert.Equal(OrderTables.ClosedColumns.Select(column => column.Header), control.StatisticsPanel.Headers);
             Assert.Equal(12, control.Watchlist.RowCount);
             Assert.Contains("No live feed", control.Watchlist.EmptyReason);
         });
     }
 
-    private static string Tail(string text) => text.Length <= 8 ? text : text[^8..];
+    [Fact]
+    public void Figures_stand_against_their_columns_right_edge_and_a_header_says_what_it_was_given_to_say()
+    {
+        HeadlessPlatform.Ensure();
+
+        HeadlessPlatform.Run(() =>
+        {
+            var panel = new ReadingPanel("Statistics");
+            panel.SetColumns(new[]
+            {
+                new PanelColumn("Order", 3),
+                new PanelColumn("Profit", 5, Figures: true),
+                new PanelColumn("Points", 4, Figures: true, Tip: "Profit/Loss (Point)"),
+            });
+            panel.SetRows(new List<PanelRow> { new(new List<string> { "#1", "-1.00", "-10" }, 1, true) { Key = 1 } });
+
+            var right = Avalonia.Media.TextAlignment.Right;
+            var left = Avalonia.Media.TextAlignment.Left;
+            Assert.Equal(new[] { left, right, right }, Enumerable.Range(0, 3).Select(i => panel.HeaderText(i)!.TextAlignment));
+            Assert.Equal(
+                new[] { left, right, right },
+                Enumerable.Range(0, 3).Select(i => ((TextBlock)panel.CellFill(0, i)!.Child!).TextAlignment));
+
+            Assert.Equal("Profit/Loss (Point)", ToolTip.GetTip((Control)panel.HeaderText(2)!.Parent!));
+            Assert.Null(ToolTip.GetTip((Control)panel.HeaderText(1)!.Parent!));
+
+            // A figure too long for its column ends in an ellipsis: it is
+            // never cut at its sign.
+            Assert.All(
+                Enumerable.Range(0, 3),
+                i => Assert.Equal(Avalonia.Media.TextTrimming.CharacterEllipsis, ((TextBlock)panel.CellFill(0, i)!.Child!).TextTrimming));
+
+            // A loss's fill stops short of its column's edges, so two
+            // side by side are two cells.
+            Border fill = panel.CellFill(0, 1)!;
+            Assert.True(fill.Margin.Left > 0 && fill.Margin.Right > 0 && fill.Margin.Top > 0, $"the fill's margin is {fill.Margin}");
+            Assert.True(fill.Padding.Left > 0, "the figure stands on the fill's edge");
+            Assert.Null(panel.CellFill(0, 3));
+
+            // A panel as high as three rows is its headers and three rows.
+            Assert.Equal(ReadingPanel.HeightFor(3) - ReadingPanel.HeightFor(2), ReadingPanel.HeightFor(2) - ReadingPanel.HeightFor(1));
+            Assert.Equal(26, ReadingPanel.HeightFor(3) - ReadingPanel.HeightFor(2));
+        });
+    }
 }
