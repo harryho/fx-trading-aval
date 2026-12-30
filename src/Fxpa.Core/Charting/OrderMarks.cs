@@ -47,6 +47,10 @@ public static class OrderMarkGeometry
 
     public static string DownColour => DirectionColours.Down.Mark;
 
+    /// <summary>The colour of a mark on a plot of a background: those two on a dark plot, and darker ones on a light.</summary>
+    public static string ColourOn(bool up, string plotBackground)
+        => DirectionColours.MarkOnPlot(up ? DirectionColours.Up : DirectionColours.Down, plotBackground);
+
     public static IReadOnlyList<OrderMarkShape> Build(
         IReadOnlyList<OrderMark> marks,
         IReadOnlyList<Bar> slice,

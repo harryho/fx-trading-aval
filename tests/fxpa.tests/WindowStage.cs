@@ -69,6 +69,81 @@ internal sealed class WindowStage
         }
     }
 
+    public FxpaChart Chart => Workspace.Chart;
+
+    /// <summary>A control's place in the window.</summary>
+    public Rect Placed(Control control)
+        => new(control.TranslatePoint(new Point(0, 0), Window)!.Value, control.Bounds.Size);
+
+    /// <summary>The price plot's place in the window.</summary>
+    public Rect Plot
+    {
+        get
+        {
+            Fxpa.Core.Charting.PixelRect plot = Session.View.PlotArea;
+            Point origin = Chart.TranslatePoint(new Point(0, 0), Window)!.Value;
+            return new Rect(origin.X + plot.X, origin.Y + plot.Y, plot.Width, plot.Height);
+        }
+    }
+
+    /// <summary>The plot of a pane of the chart as it was last painted, in the window: the prices' is the first.</summary>
+    public Rect PanePlot(int pane)
+    {
+        Settle();
+        Fxpa.Core.Charting.PixelRect plot = Chart.Surface!.Panes[pane].PlotArea;
+        Point origin = Chart.TranslatePoint(new Point(0, 0), Window)!.Value;
+        return new Rect(origin.X + plot.X, origin.Y + plot.Y, plot.Width, plot.Height);
+    }
+
+    /// <summary>A window point inside the price plot, by fractions of its size.</summary>
+    public Point InPlot(double across, double down)
+    {
+        Rect plot = Plot;
+        return new Point(Math.Round(plot.X + plot.Width * across), Math.Round(plot.Y + plot.Height * down));
+    }
+
+    public void Key(PhysicalKey key, RawInputModifiers modifiers = RawInputModifiers.None)
+    {
+        Window.KeyPressQwerty(key, modifiers);
+        Window.KeyReleaseQwerty(key, modifiers);
+        Settle();
+    }
+
+    /// <summary>Turns the wheel with the pointer at a point: away from the trader for a turn above nought.</summary>
+    public void Wheel(Point at, double turns)
+    {
+        Move(at);
+        Window.MouseWheel(at, new Vector(0, turns));
+        Settle();
+    }
+
+    /// <summary>How many pixels of an area of the window's frame are exactly a colour.</summary>
+    public int Pixels(Rect area, string colour)
+    {
+        Dispatcher.UIThread.RunJobs();
+        using WriteableBitmap frame = Window.CaptureRenderedFrame()!;
+        using ILockedFramebuffer pixels = frame.Lock();
+        Color wanted = Color.Parse(colour);
+        bool blueFirst = pixels.Format == PixelFormat.Bgra8888;
+        int found = 0;
+        for (int y = (int)Math.Ceiling(area.Y); y < (int)Math.Floor(area.Bottom); y++)
+        {
+            for (int x = (int)Math.Ceiling(area.X); x < (int)Math.Floor(area.Right); x++)
+            {
+                int at = (y * pixels.RowBytes) + (x * 4);
+                byte first = Marshal.ReadByte(pixels.Address, at);
+                byte green = Marshal.ReadByte(pixels.Address, at + 1);
+                byte third = Marshal.ReadByte(pixels.Address, at + 2);
+                found += (blueFirst ? third : first) == wanted.R && green == wanted.G
+                         && (blueFirst ? first : third) == wanted.B
+                    ? 1
+                    : 0;
+            }
+        }
+
+        return found;
+    }
+
     /// <summary>Charts a symbol by a click on its row of the tool row's drop-down.</summary>
     public void ChooseSymbol(Symbol symbol)
     {

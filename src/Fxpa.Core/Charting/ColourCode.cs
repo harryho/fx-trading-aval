@@ -57,6 +57,12 @@ public static class ColourCode
     }
 
     /// <summary>
+    /// Whether a background is a light one: dark ink reads better on it
+    /// than light ink does.
+    /// </summary>
+    public static bool IsLight(string background) => Luminance(background) > 0.18d;
+
+    /// <summary>
     /// How well two colours are told apart, from 1 for two as light as
     /// each other to 21 for black on white.
     /// </summary>

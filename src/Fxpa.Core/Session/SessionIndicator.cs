@@ -39,9 +39,17 @@ public sealed class SessionIndicator
     private readonly List<IndicatorOutput> _outputs = new();
     private readonly List<IndicatorProperty> _properties = new();
 
-    public SessionIndicator(AnalysisSession session, Indicator indicator)
+    private readonly int _place;
+
+    /// <summary>
+    /// An indicator on a session. Its place counts the indicators of
+    /// its name the session already has, so a second one of a kind
+    /// takes first colours of its own and not the first one's.
+    /// </summary>
+    public SessionIndicator(AnalysisSession session, Indicator indicator, int place = 0)
     {
         _session = session;
+        _place = place;
         Indicator = indicator;
         Name = indicator.Name;
 
@@ -52,6 +60,9 @@ public sealed class SessionIndicator
     public Indicator Indicator { get; }
 
     public string Name { get; }
+
+    /// <summary>Which of the session's indicators of this name it was added as, from nought.</summary>
+    public int Place => _place;
 
     /// <summary>
     /// The indicator as its pane and its row name it: the short name
@@ -123,7 +134,7 @@ public sealed class SessionIndicator
             }
 
             string identity = Name + "/" + sets[i].Name;
-            _outputs.Add(new IndicatorOutput(sets[i].Name, identity, values, OverlayColours.For(Name, i)));
+            _outputs.Add(new IndicatorOutput(sets[i].Name, identity, values, OverlayColours.For(Name, (_place * sets.Length) + i)));
         }
     }
 

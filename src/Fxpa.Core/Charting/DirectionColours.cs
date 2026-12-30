@@ -1,9 +1,9 @@
 namespace Fxpa.Core.Charting;
 
 /// <summary>
-/// One direction's colour in its three uses: a line on the chart's dark
-/// plot, a fill or a word on the light chrome, and the source's arrow
-/// picture.
+/// One direction's colour in its three uses: a line on a dark plot, a
+/// fill or a word on the light chrome and anything on a light plot, and
+/// the source's arrow picture.
 /// </summary>
 public sealed record DirectionColour(string Line, string Solid, string Mark);
 
@@ -26,4 +26,16 @@ public static class DirectionColours
     public static DirectionColour Up { get; } = Green;
 
     public static DirectionColour Down { get; } = Red;
+
+    /// <summary>
+    /// The shade a candle of a direction is drawn in on a plot of a
+    /// background. The bright green is two to one on a light plot,
+    /// where a hollow candle's outline is all there is to see of it, so
+    /// a light plot takes the shade the chrome writes in.
+    /// </summary>
+    public static string OnPlot(DirectionColour direction, string plotBackground)
+        => ColourCode.IsLight(plotBackground) ? direction.Solid : direction.Line;
+
+    public static string MarkOnPlot(DirectionColour direction, string plotBackground)
+        => ColourCode.IsLight(plotBackground) ? direction.Solid : direction.Mark;
 }

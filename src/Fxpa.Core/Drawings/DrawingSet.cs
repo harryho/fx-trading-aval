@@ -50,6 +50,16 @@ public sealed class DrawingSet
     /// <summary>The colour a new drawing takes: the source swatch's dark salmon.</summary>
     public const string DefaultColour = "#E9967A";
 
+    /// <summary>
+    /// The colour a new drawing takes on a light plot, where the salmon
+    /// is two to one: its own hue, as light as an indicator's first
+    /// colour, which reads on every scheme's plot.
+    /// </summary>
+    public const string DefaultColourOnLight = "#DC572B";
+
+    public static string FirstColourOn(string plotBackground)
+        => ColourCode.IsLight(plotBackground) ? DefaultColourOnLight : DefaultColour;
+
     public const string NoBarsRefusal = "the session holds no bars";
 
     /// <summary>
@@ -222,7 +232,7 @@ public sealed class DrawingSet
         }
 
         ArmRefusal = null;
-        _building = new Drawing(kind, DefaultColour);
+        _building = new Drawing(kind, FirstColour());
         _keepTool = false;
         _pointer = null;
         _move = null;
@@ -598,6 +608,12 @@ public sealed class DrawingSet
         EndBuild(keepTool);
     }
 
+    // The scheme's when the tool is taken up. The drawing keeps the
+    // colour through a later change of scheme, as one the trader chose
+    // would be kept.
+    private string FirstColour()
+        => FirstColourOn(AppearanceSchemes.AppearanceFor(_session.View.Scheme).Palette.BackgroundFill);
+
     private bool OnTheStart(Pt pixel)
         => _building is { AnchorList.Count: 1 } building
            && DrawingKinds.PointsNeeded(building.Kind) == 2
@@ -609,7 +625,7 @@ public sealed class DrawingSet
     /// </summary>
     private void EndBuild(bool keepTool)
     {
-        _building = keepTool && _building is not null ? new Drawing(_building.Kind, DefaultColour) : null;
+        _building = keepTool && _building is not null ? new Drawing(_building.Kind, FirstColour()) : null;
         _keepTool = false;
         if (_building is null)
         {

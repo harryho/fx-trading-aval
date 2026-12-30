@@ -74,6 +74,19 @@ public sealed partial class AnalysisSession
         }
     }
 
+    // The first place no indicator of the name holds: a place given
+    // up by one that was removed is taken again, and never one in use.
+    private int FreePlace(string name)
+    {
+        int place = 0;
+        while (_indicators.Exists(held => held.Name == name && held.Place == place))
+        {
+            place++;
+        }
+
+        return place;
+    }
+
     /// <summary>
     /// Adds an indicator to the session. The indicator is computed first,
     /// so a failed computation never leaves a half-added indicator behind.
@@ -96,7 +109,7 @@ public sealed partial class AnalysisSession
             throw;
         }
 
-        var sessionIndicator = new SessionIndicator(this, indicator);
+        var sessionIndicator = new SessionIndicator(this, indicator, FreePlace(indicator.Name));
         _indicators.Add(sessionIndicator);
 
         SessionPane? pane = FindPane(paneName);

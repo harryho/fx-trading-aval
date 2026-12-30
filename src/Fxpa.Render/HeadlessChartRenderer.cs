@@ -15,13 +15,6 @@ namespace Fxpa.Render;
 /// </summary>
 public static class HeadlessChartRenderer
 {
-    // The candle's own colours: the source's series draw their bars with
-    // their own pens, so no scheme role reaches them. A candle is one
-    // colour, its body's fill the same as its outline and its shadows.
-    // The source fills every body with one green brush, which gives a
-    // rising candle too narrow for an outline the fall's body.
-    private static readonly SKColor Rising = Colour(DirectionColours.Up.Line);
-    private static readonly SKColor Falling = Colour(DirectionColours.Down.Line);
     private static readonly SKColor Volume = new(0xDC, 0xDC, 0xDC);
 
     // The selected look is the source's own: a light grey square on a
@@ -156,10 +149,19 @@ public static class HeadlessChartRenderer
             Style = SKPaintStyle.Stroke,
             PathEffect = SKPathEffect.CreateDash(new float[] { 3f, 3f }, 0f),
         };
-        using var risingPaint = new SKPaint { Color = Rising, StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
-        using var fallingPaint = new SKPaint { Color = Falling, StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
-        using var risingFill = new SKPaint { Color = Rising, IsAntialias = false, Style = SKPaintStyle.Fill };
-        using var fallingFill = new SKPaint { Color = Falling, IsAntialias = false, Style = SKPaintStyle.Fill };
+
+        // The source's series draw their bars with their own pens, so
+        // no scheme role reaches a candle: only whether the plot is a
+        // dark one or a light one does. A candle is one colour, its
+        // body's fill the same as its outline and its shadows. The
+        // source fills every body with one green brush, which gives a
+        // rising candle too narrow for an outline the fall's body.
+        SKColor rising = Colour(DirectionColours.OnPlot(DirectionColours.Up, palette.BackgroundFill));
+        SKColor falling = Colour(DirectionColours.OnPlot(DirectionColours.Down, palette.BackgroundFill));
+        using var risingPaint = new SKPaint { Color = rising, StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
+        using var fallingPaint = new SKPaint { Color = falling, StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
+        using var risingFill = new SKPaint { Color = rising, IsAntialias = false, Style = SKPaintStyle.Fill };
+        using var fallingFill = new SKPaint { Color = falling, IsAntialias = false, Style = SKPaintStyle.Fill };
         using var volumePaint = new SKPaint { Color = Volume, StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
         using var labelPaint = new SKPaint { Color = Colour(palette.AxisLabelColour), IsAntialias = true };
 
@@ -173,7 +175,7 @@ public static class HeadlessChartRenderer
             DrawSeries(canvas, pane, risingPaint, fallingPaint, risingFill, fallingFill, volumePaint);
             DrawOverlay(canvas, pane, overlayIndex, labelPaint);
             DrawDrawings(canvas, pane, underSeries: false);
-            DrawOrderMarks(canvas, pane);
+            DrawOrderMarks(canvas, pane, palette.BackgroundFill);
             DrawTitle(canvas, pane, palette);
         }
 
@@ -391,7 +393,7 @@ public static class HeadlessChartRenderer
     /// An act that opened an order is a solid arrow, and one that
     /// closed it the arrow's outline alone.
     /// </summary>
-    private static void DrawOrderMarks(SKCanvas canvas, PaneSurface pane)
+    private static void DrawOrderMarks(SKCanvas canvas, PaneSurface pane, string plotBackground)
     {
         if (pane.OrderMarks.Count == 0)
         {
@@ -416,7 +418,7 @@ public static class HeadlessChartRenderer
             path.Close();
             using var paint = new SKPaint
             {
-                Color = Colour(mark.Up ? OrderMarkGeometry.UpColour : OrderMarkGeometry.DownColour),
+                Color = Colour(OrderMarkGeometry.ColourOn(mark.Up, plotBackground)),
                 StrokeWidth = 1f,
                 IsAntialias = false,
                 Style = mark.Opening ? SKPaintStyle.StrokeAndFill : SKPaintStyle.Stroke,
