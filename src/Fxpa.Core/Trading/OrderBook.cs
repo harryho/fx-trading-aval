@@ -262,6 +262,9 @@ public sealed class OrderBook
         }
 
         // A level that is not named compares as false with any price.
+        // A stop is held against the price the order would close at,
+        // and a target against the price it opens at: one inside the
+        // spread would close the order at a loss and call it a profit.
         if (side == OrderSide.Buy)
         {
             if (stopLoss >= quote.Bid)
@@ -269,7 +272,7 @@ public sealed class OrderBook
                 return "a buy's stop loss must be below the bid";
             }
 
-            return takeProfit <= quote.Bid ? "a buy's take profit must be above the bid" : null;
+            return takeProfit <= quote.Ask ? "a buy's take profit must be above the ask" : null;
         }
 
         if (stopLoss <= quote.Ask)
@@ -277,7 +280,7 @@ public sealed class OrderBook
             return "a sell's stop loss must be above the ask";
         }
 
-        return takeProfit >= quote.Ask ? "a sell's take profit must be below the ask" : null;
+        return takeProfit >= quote.Bid ? "a sell's take profit must be below the bid" : null;
     }
 
     private SimulatedOrder? Find(int ticket)

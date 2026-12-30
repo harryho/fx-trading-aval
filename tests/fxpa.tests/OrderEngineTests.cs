@@ -179,20 +179,64 @@ public class OrderEngineTests
 
         Assert.Null(book.Open(OrderSide.Buy, 0.10, now, stopLoss: 1.5000));
         Assert.Equal("a buy's stop loss must be below the bid", book.Refusal);
-        Assert.Null(book.Open(OrderSide.Buy, 0.10, now, takeProfit: 1.5000));
-        Assert.Equal("a buy's take profit must be above the bid", book.Refusal);
         Assert.Null(book.Open(OrderSide.Sell, 0.10, now, stopLoss: 1.5002));
         Assert.Equal("a sell's stop loss must be above the ask", book.Refusal);
-        Assert.Null(book.Open(OrderSide.Sell, 0.10, now, takeProfit: 1.5002));
-        Assert.Equal("a sell's take profit must be below the ask", book.Refusal);
+
+        // A target stands beyond the price the order opens at: a buy
+        // opens at the ask and a sell at the bid, and a target at that
+        // price or inside the spread is refused.
+        foreach (double inside in new[] { 1.5000, 1.5001, 1.5002 })
+        {
+            Assert.Null(book.Open(OrderSide.Buy, 0.10, now, takeProfit: inside));
+            Assert.Equal("a buy's take profit must be above the ask", book.Refusal);
+            Assert.Null(book.Open(OrderSide.Sell, 0.10, now, takeProfit: inside));
+            Assert.Equal("a sell's take profit must be below the bid", book.Refusal);
+        }
+
         Assert.Empty(book.Orders);
 
-        SimulatedOrder buy = book.Open(OrderSide.Buy, 0.10, now, stopLoss: 1.4999, takeProfit: 1.5001)!;
-        SimulatedOrder sell = book.Open(OrderSide.Sell, 0.10, now, stopLoss: 1.5003, takeProfit: 1.5001)!;
+        SimulatedOrder buy = book.Open(OrderSide.Buy, 0.10, now, stopLoss: 1.4999, takeProfit: 1.5003)!;
+        SimulatedOrder sell = book.Open(OrderSide.Sell, 0.10, now, stopLoss: 1.5003, takeProfit: 1.4999)!;
         Assert.Equal(1.4999, buy.StopLoss);
-        Assert.Equal(1.5001, buy.TakeProfit);
+        Assert.Equal(1.5003, buy.TakeProfit);
         Assert.Equal(1.5003, sell.StopLoss);
-        Assert.Equal(1.5001, sell.TakeProfit);
+        Assert.Equal(1.4999, sell.TakeProfit);
+    }
+
+    [Fact]
+    public void A_take_profit_closes_an_order_at_a_gain_however_near_it_stands()
+    {
+        OrderBook book = Book();
+        SimulatedOrder buy = book.Open(OrderSide.Buy, 0.10, Q(1.5000), takeProfit: 1.5003)!;
+        SimulatedOrder sell = book.Open(OrderSide.Sell, 0.10, Q(1.5000), takeProfit: 1.4999)!;
+
+        // The nearest targets the book takes, each met exactly.
+        Assert.Equal(1, book.Sweep(Q(1.5003)));
+        Assert.Equal(FillReason.TakeProfit, buy.Fills.Single().Reason);
+        Assert.Equal(1.0, buy.Result(ResultMode.Pips));
+        Assert.Equal(1, book.Sweep(Q(1.4997)));
+        Assert.Equal(FillReason.TakeProfit, sell.Fills.Single().Reason);
+        Assert.Equal(1.0, sell.Result(ResultMode.Pips));
+
+        TradeSummary summary = book.Summary();
+        Assert.Equal(2, summary.Wins);
+        Assert.Equal(0, summary.Losses);
+    }
+
+    [Fact]
+    public void The_smallest_order_at_a_five_decimal_price_realises_what_it_floated()
+    {
+        OrderBook book = Book();
+        SimulatedOrder buy = book.Open(OrderSide.Buy, 0.01, Q(1.50000))!;
+        Quote fourTenthsOfAPipUp = Q(1.50024);
+
+        Assert.Equal(0.04, buy.Result(ResultMode.Currency, fourTenthsOfAPipUp));
+        Assert.Equal(0.04, book.Floating(fourTenthsOfAPipUp));
+
+        Assert.True(book.Close(buy.Ticket, fourTenthsOfAPipUp));
+        Assert.Equal(0.04, buy.Result(ResultMode.Currency));
+        Assert.Equal(0.4, buy.Result(ResultMode.Pips));
+        Assert.Equal(0.04, book.Summary().Net);
     }
 
     [Fact]

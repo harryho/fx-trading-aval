@@ -120,7 +120,9 @@ public sealed class SimulatedOrder
     {
         volume = Hundredths(volume);
         double price = ClosingPrice(quote);
-        _realised += Math.Round(volume * Move(price), 6);
+        // Eight places hold the smallest order's gain on the smallest
+        // move of a five-decimal price; six would round it away.
+        _realised += Math.Round(volume * Move(price), 8);
         CurrentVolume = Hundredths(CurrentVolume - volume);
         _fills.Add(new OrderFill(quote.Time, volume, price, reason));
         if (CurrentVolume <= 0d)
