@@ -38,6 +38,8 @@ public record RenderOptions(
 
     public IReadOnlyList<DrawingPlacement> Drawings { get; init; } = Array.Empty<DrawingPlacement>();
 
+    public IReadOnlyList<OrderMark> OrderMarks { get; init; } = Array.Empty<OrderMark>();
+
     public IReadOnlyList<PaneTitle> Titles { get; init; } = Array.Empty<PaneTitle>();
 
     /// <summary>

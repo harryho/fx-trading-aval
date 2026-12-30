@@ -189,7 +189,14 @@ public sealed partial class WorkspaceControl
         var band = new Panel();
         band.Children.Add(tabs);
         band.Children.Add(_tradeNote);
-        _editor.OrdersChanged += _ => SyncTrading();
+        _editor.OrdersChanged += _ =>
+        {
+            SyncTrading();
+
+            // An order placed or closed between two ticks is marked on
+            // the chart at once, and not at the next tick.
+            _chart.Refresh();
+        };
         return band;
     }
 

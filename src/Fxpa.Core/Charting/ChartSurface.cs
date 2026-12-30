@@ -52,6 +52,9 @@ public sealed record PaneSurface(
     /// </summary>
     public IReadOnlyList<DrawingShape> Drawings { get; init; } = Array.Empty<DrawingShape>();
 
+    /// <summary>The marks of the acts on the session's orders, in pixels. Only the price pane takes any.</summary>
+    public IReadOnlyList<OrderMarkShape> OrderMarks { get; init; } = Array.Empty<OrderMarkShape>();
+
     /// <summary>
     /// Whether the pane prints the labels of its bottom axis. An
     /// indicator's pane does not, as the source's does not: its ticks are
@@ -137,6 +140,9 @@ public sealed record ChartSurfaceRequest
 
     /// <summary>The price pane's drawings, in its drawing space.</summary>
     public IReadOnlyList<DrawingPlacement> Drawings { get; init; } = Array.Empty<DrawingPlacement>();
+
+    /// <summary>The acts on the session's orders, each at the bar it happened in.</summary>
+    public IReadOnlyList<OrderMark> OrderMarks { get; init; } = Array.Empty<OrderMark>();
 
     /// <summary>
     /// The measured size of a string in the drawings' font. The
@@ -309,6 +315,8 @@ public sealed class ChartSurfaceBuilder
                 limit, labelSpacing, leftMargin, request.MeasuredSampleWidth, transform, plotArea))
         {
             Drawings = drawings,
+            OrderMarks = OrderMarkGeometry.Build(
+                request.OrderMarks, slice, request.OriginIndex, pane.ItemWidth, pane.ItemMargin, transform, plotArea),
             Title = TitleFor(request, null),
         };
     }

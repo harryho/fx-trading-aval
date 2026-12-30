@@ -142,6 +142,7 @@ internal static class DrawingFixture
             ViewZoomY = view.ViewZoomY,
             ViewPanY = view.ViewPanY,
             Drawings = session.Drawings.Placements(),
+            OrderMarks = session.OrderMarks(),
         };
 
         var bitmap = new SKBitmap(width, height);

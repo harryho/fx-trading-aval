@@ -11,6 +11,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Fxpa.App;
 using Fxpa.Core;
+using Fxpa.Core.Charting;
 using Fxpa.Core.Session;
 using Xunit;
 
@@ -55,6 +56,9 @@ public class TradingWorkflowTests
         public ReadingPanel Closed => Workspace.StatisticsPanel;
 
         public string Note => Workspace.TradeNoteText;
+
+        /// <summary>The order marks the chart last painted.</summary>
+        public IReadOnlyList<OrderMarkShape> Marks => Workspace.Chart.Surface!.Panes[0].OrderMarks;
 
         public void Click(Point at)
         {
@@ -240,6 +244,15 @@ public class TradingWorkflowTests
             Assert.False(stage.Open.CellIsColoured(0, 0), "an open order is coloured as if it had closed at a loss");
             Assert.Equal("Floating -2.00 USD", workspace.OpenTotalText);
             Assert.Equal("0.10", stage.Open.CloseBox(0)!.Text);
+
+            // The chart marks the buy: an arrow up, whole inside the plot, at the newest bar.
+            OrderMarkShape bought = Assert.Single(stage.Marks);
+            Assert.True(bought.Up && bought.Opening);
+            Fxpa.Core.Charting.PixelRect plot = stage.Session.View.PlotArea;
+            Assert.All(bought.Outline, point => Assert.True(
+                point.X >= plot.X && point.X <= plot.Right && point.Y >= plot.Y && point.Y <= plot.Bottom,
+                "the mark is not whole inside the plot"));
+            Assert.True(bought.Outline[0].X > plot.Right - 2 * stage.Session.View.ViewZoom * stage.Session.View.Pitch);
             stage.Shot("bought");
 
             // The next key is the chart's: it does not press Buy again.
@@ -285,6 +298,9 @@ public class TradingWorkflowTests
             Assert.Equal("0.06", stage.Open.CloseBox(1)!.Text);
             Assert.Equal("Orders (2)", workspace.OrdersTabCaption);
             Assert.Equal("Statistics", workspace.StatisticsTabCaption);
+
+            // Two orders opened and a part closed: an arrow for each, the close an outline pointing down.
+            Assert.Equal(new[] { (true, true), (false, false), (false, true) }, stage.Marks.Select(mark => (mark.Up, mark.Opening)));
             stage.Shot("part-closed");
 
             // The rest of it, by the button alone.
@@ -327,8 +343,10 @@ public class TradingWorkflowTests
             Assert.Equal(string.Empty, workspace.BuyPriceText);
             stage.Shot("stopped");
 
-            // The next replay is a new run.
+            // The run's marks stay on the whole history; the next replay is a new run.
+            Assert.Equal(5, stage.Session.OrderMarks().Count);
             stage.Click(workspace.ReplayPlayButton);
+            Assert.Empty(stage.Marks);
             Assert.Equal(ReplayHint, stage.Note);
             Assert.Equal("Statistics", workspace.StatisticsTabCaption);
             Assert.Equal(0, stage.Closed.RowCount);

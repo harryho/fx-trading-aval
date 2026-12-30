@@ -541,6 +541,7 @@ public sealed class FxpaChart : Control
                 CrosshairVisible = view.CrosshairVisible,
                 CrosshairPosition = view.CrosshairPosition,
                 Drawings = session.Drawings.Placements(),
+                OrderMarks = session.OrderMarks(),
                 Titles = session.PaneTitles(),
                 SplitterHeight = PaneSplitters.Height,
             };

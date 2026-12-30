@@ -106,6 +106,7 @@ public static class HeadlessChartRenderer
             ViewZoomY = options.ViewZoomY,
             ViewPanY = options.ViewPanY,
             Drawings = options.Drawings,
+            OrderMarks = options.OrderMarks,
             MeasureDrawingText = MeasureDrawingText,
             Titles = options.Titles,
             SplitterHeight = options.SplitterHeight,
@@ -170,6 +171,7 @@ public static class HeadlessChartRenderer
             DrawSeries(canvas, pane, risingPaint, fallingPaint, fillPaint, volumePaint);
             DrawOverlay(canvas, pane, overlayIndex, labelPaint);
             DrawDrawings(canvas, pane, underSeries: false);
+            DrawOrderMarks(canvas, pane);
             DrawTitle(canvas, pane, palette);
         }
 
@@ -382,11 +384,45 @@ public static class HeadlessChartRenderer
     }
 
     /// <summary>
-    /// The pane's title at its plot's top-left corner, where the source
-    /// draws its own, and the close mark at the top-right of a pane that
-    /// can be closed. Each run is drawn in its own colour, or the
-    /// scheme's title colour, over a plate of the plot's colour.
+    /// An act that opened an order is a solid arrow, and one that
+    /// closed it the arrow's outline alone.
     /// </summary>
+    private static void DrawOrderMarks(SKCanvas canvas, PaneSurface pane)
+    {
+        if (pane.OrderMarks.Count == 0)
+        {
+            return;
+        }
+
+        canvas.Save();
+        canvas.ClipRect(
+            new SKRect(pane.PlotArea.X, pane.PlotArea.Y, pane.PlotArea.Right, pane.PlotArea.Bottom),
+            SKClipOperation.Intersect,
+            false);
+
+        foreach (OrderMarkShape mark in pane.OrderMarks)
+        {
+            using var path = new SKPath();
+            path.MoveTo(mark.Outline[0].X, mark.Outline[0].Y);
+            for (int i = 1; i < mark.Outline.Count; i++)
+            {
+                path.LineTo(mark.Outline[i].X, mark.Outline[i].Y);
+            }
+
+            path.Close();
+            using var paint = new SKPaint
+            {
+                Color = Colour(mark.Up ? OrderMarkGeometry.UpColour : OrderMarkGeometry.DownColour),
+                StrokeWidth = 1f,
+                IsAntialias = false,
+                Style = mark.Opening ? SKPaintStyle.StrokeAndFill : SKPaintStyle.Stroke,
+            };
+            canvas.DrawPath(path, paint);
+        }
+
+        canvas.Restore();
+    }
+
     private static void DrawSplitter(SKCanvas canvas, PaneSurface pane)
     {
         if (pane.Splitter is not { } bar)
@@ -401,6 +437,12 @@ public static class HeadlessChartRenderer
         canvas.DrawRect(new SKRect(bar.X, bar.Bottom - 1f, bar.Right, bar.Bottom), edge);
     }
 
+    /// <summary>
+    /// The pane's title at its plot's top-left corner, where the source
+    /// draws its own, and the close mark at the top-right of a pane that
+    /// can be closed. Each run is drawn in its own colour, or the
+    /// scheme's title colour, over a plate of the plot's colour.
+    /// </summary>
     private static void DrawTitle(SKCanvas canvas, PaneSurface pane, SchemePalette palette)
     {
         if (pane.Title is not { } title)

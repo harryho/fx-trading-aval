@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using Fxpa.Core.Charting;
+using Fxpa.Core.Drawings;
 using Fxpa.Core.Trading;
 
 namespace Fxpa.Core.Session;
@@ -56,6 +59,32 @@ public sealed partial class AnalysisSession
                     : "Start a replay to trade (Play, F5): an order fills at the replay's price.",
                 TradeNoteKind.Hint);
         }
+    }
+
+    /// <summary>
+    /// Every act on the session's orders as the chart marks it, in the
+    /// order of the book: an order's opening, then each of its fills,
+    /// each at the bar of the session's period it happened in.
+    /// </summary>
+    public IReadOnlyList<OrderMark> OrderMarks()
+    {
+        if (_orders is null || _orders.Orders.Count == 0 || _bars.Count == 0)
+        {
+            return Array.Empty<OrderMark>();
+        }
+
+        var marks = new List<OrderMark>();
+        foreach (SimulatedOrder order in _orders.Orders)
+        {
+            bool buy = order.Side == OrderSide.Buy;
+            marks.Add(new OrderMark(BarAt(order.OpenTime), buy, Opening: true));
+            foreach (OrderFill fill in order.Fills)
+            {
+                marks.Add(new OrderMark(BarAt(fill.Time), !buy, Opening: false));
+            }
+        }
+
+        return marks;
     }
 
     /// <summary>
@@ -210,6 +239,13 @@ public sealed partial class AnalysisSession
         }
 
         return null;
+    }
+
+    /// <summary>The session's bar a moment falls in: the last that starts at or before it.</summary>
+    private int BarAt(DateTime time)
+    {
+        double slot = TimeAxis.SlotAt(_bars, AppConst.AppTimeSpans[Period], time);
+        return (int)Math.Clamp(Math.Floor(slot), 0d, _bars.Count - 1);
     }
 
     private void Done(string text) => _note = new TradeNote(text, TradeNoteKind.Done);
