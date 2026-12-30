@@ -1,0 +1,258 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using Fxpa.Core.Charting;
+using Fxpa.Core.Session;
+
+namespace Fxpa.Core.Settings;
+
+/// <summary>
+/// The settings as they are written: one JSON object, a name for each
+/// value. Each value is read by itself. One that is missing, of the
+/// wrong kind or out of its range takes its first-run value and is
+/// named in a note, and the rest are kept: a file from an older or a
+/// newer version, or one edited by hand, still opens the workspace.
+/// </summary>
+public static class SettingsFile
+{
+    public const string Name = "settings.json";
+
+    public const int Version = 1;
+
+    public static string Write(WorkspaceSettings settings)
+    {
+        using var stream = new MemoryStream();
+        using (var json = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))
+        {
+            json.WriteStartObject();
+            json.WriteNumber("version", Version);
+            json.WriteStartObject("window");
+            json.WriteBoolean("maximised", settings.Window.Maximised);
+            json.WriteNumber("width", settings.Window.Width);
+            json.WriteNumber("height", settings.Window.Height);
+            if (settings.Window.X is { } x && settings.Window.Y is { } y)
+            {
+                json.WriteNumber("x", x);
+                json.WriteNumber("y", y);
+            }
+
+            json.WriteEndObject();
+            json.WriteString("symbol", settings.Symbol.ToString());
+            json.WriteString("period", settings.Period.ToString());
+            json.WriteString("scheme", settings.Scheme.ToString());
+            json.WriteBoolean("crosshair", settings.Crosshair);
+            json.WriteBoolean("chartShift", settings.ChartShift);
+            json.WriteBoolean("limitView", settings.LimitView);
+            json.WriteNumber("orderRows", settings.OrderRows);
+            json.WriteNumber("replaySpeed", settings.ReplaySpeed);
+            json.WriteString("lots", settings.Lots);
+            json.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(stream.ToArray()) + "\n";
+    }
+
+    /// <summary>
+    /// Reads the settings a text holds. The notes say, in the trader's
+    /// words, each value that could not be read and what was taken in
+    /// its place; a text that is not a settings file at all leaves every
+    /// value at its first-run one.
+    /// </summary>
+    public static WorkspaceSettings Read(string text, out IReadOnlyList<string> notes)
+    {
+        var found = new List<string>();
+        notes = found;
+        WorkspaceSettings first = new();
+
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(text, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
+        }
+        catch (JsonException)
+        {
+            found.Add("The settings file could not be read, so the workspace opened as on a first run.");
+            return first;
+        }
+
+        using (document)
+        {
+            JsonElement root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                found.Add("The settings file could not be read, so the workspace opened as on a first run.");
+                return first;
+            }
+
+            return new WorkspaceSettings
+            {
+                Window = Window(root, found),
+                Symbol = Named(root, "symbol", first.Symbol, found),
+                Period = Named(root, "period", first.Period, found),
+                Scheme = Named(root, "scheme", first.Scheme, found, scheme => scheme != AppearanceScheme.Custom),
+                Crosshair = Switch(root, "crosshair", first.Crosshair, found),
+                ChartShift = Switch(root, "chartShift", first.ChartShift, found),
+                LimitView = Switch(root, "limitView", first.LimitView, found),
+                OrderRows = Whole(root, "orderRows", first.OrderRows, OrderRowsSplit.LeastRows, MostOrderRows, found),
+                ReplaySpeed = Speed(root, first.ReplaySpeed, found),
+                Lots = Lots(root, first.Lots, found),
+            };
+        }
+    }
+
+    /// <summary>More rows than any screen has room for are a mistake in the file.</summary>
+    public const int MostOrderRows = 200;
+
+    private static WindowPlacement Window(JsonElement root, List<string> notes)
+    {
+        WindowPlacement first = WindowPlacement.FirstRun;
+        if (!Has(root, "window", out JsonElement window))
+        {
+            return first;
+        }
+
+        if (window.ValueKind != JsonValueKind.Object)
+        {
+            notes.Add(Taken("window", "the first run's"));
+            return first;
+        }
+
+        int? x = null;
+        int? y = null;
+        if (Has(window, "x", out JsonElement left) && Has(window, "y", out JsonElement top))
+        {
+            if (left.ValueKind == JsonValueKind.Number && left.TryGetInt32(out int atX)
+                && top.ValueKind == JsonValueKind.Number && top.TryGetInt32(out int atY))
+            {
+                x = atX;
+                y = atY;
+            }
+            else
+            {
+                notes.Add(Taken("window.x and window.y", "the middle of the screen"));
+            }
+        }
+
+        return new WindowPlacement(
+            Switch(window, "maximised", first.Maximised, notes, "window."),
+            Whole(window, "width", first.Width, WindowPlacement.SmallestWidth, MostWindowPixels, notes, "window."),
+            Whole(window, "height", first.Height, WindowPlacement.SmallestHeight, MostWindowPixels, notes, "window."),
+            x,
+            y);
+    }
+
+    public const int MostWindowPixels = 32767;
+
+    private static bool Switch(JsonElement owner, string name, bool first, List<string> notes, string prefix = "")
+    {
+        if (!Has(owner, name, out JsonElement value))
+        {
+            return first;
+        }
+
+        if (value.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        {
+            return value.GetBoolean();
+        }
+
+        notes.Add(Taken(prefix + name, first ? "on" : "off"));
+        return first;
+    }
+
+    private static int Whole(JsonElement owner, string name, int first, int least, int most, List<string> notes, string prefix = "")
+    {
+        if (!Has(owner, name, out JsonElement value))
+        {
+            return first;
+        }
+
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int read) && read >= least && read <= most)
+        {
+            return read;
+        }
+
+        notes.Add(Taken(prefix + name, first.ToString(CultureInfo.InvariantCulture)));
+        return first;
+    }
+
+    private static T Named<T>(JsonElement owner, string name, T first, List<string> notes, Func<T, bool>? offered = null)
+        where T : struct, Enum
+    {
+        if (!Has(owner, name, out JsonElement value))
+        {
+            return first;
+        }
+
+        if (value.ValueKind == JsonValueKind.String
+            && Enum.TryParse(value.GetString(), ignoreCase: false, out T read)
+            && Enum.IsDefined(read)
+            && (offered is null || offered(read)))
+        {
+            return read;
+        }
+
+        notes.Add(Taken(name, first.ToString()));
+        return first;
+    }
+
+    private static int Speed(JsonElement root, int first, List<string> notes)
+    {
+        if (!Has(root, "replaySpeed", out JsonElement value))
+        {
+            return first;
+        }
+
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int read))
+        {
+            foreach (int speed in SessionReplay.Speeds)
+            {
+                if (speed == read)
+                {
+                    return read;
+                }
+            }
+        }
+
+        notes.Add(Taken("replaySpeed", SessionReplay.SpeedLabel(first)));
+        return first;
+    }
+
+    private static string Lots(JsonElement root, string first, List<string> notes)
+    {
+        if (!Has(root, "lots", out JsonElement value))
+        {
+            return first;
+        }
+
+        if (value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 and <= 16 } read)
+        {
+            return read;
+        }
+
+        notes.Add(Taken("lots", first));
+        return first;
+    }
+
+    /// <summary>The value an object holds under a name; the last, where a name is written twice.</summary>
+    private static bool Has(JsonElement owner, string name, out JsonElement value)
+    {
+        value = default;
+        bool found = false;
+        foreach (JsonProperty entry in owner.EnumerateObject())
+        {
+            if (entry.NameEquals(name))
+            {
+                value = entry.Value;
+                found = true;
+            }
+        }
+
+        return found;
+    }
+
+    private static string Taken(string name, string instead)
+        => $"The settings file's \"{name}\" could not be read, so {instead} was taken.";
+}

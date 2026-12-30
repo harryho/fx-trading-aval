@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Fxpa.Core.Drawings;
 using Fxpa.Core.Indicators;
+using Fxpa.Core.Settings;
 using Fxpa.Core.Trading;
 
 namespace Fxpa.Core.Session;
@@ -317,6 +318,7 @@ public sealed class WorkspaceEditor
     /// </summary>
     public AnalysisSession Bind(Symbol symbol)
     {
+        AnalysisSession? left = _session;
         if (_session is not null)
         {
             // A tool left armed would still be armed when the trader came
@@ -334,6 +336,16 @@ public sealed class WorkspaceEditor
         _session.Replay.Changed += OnReplayChanged;
         _session.SetChartShift(ChartShift);
         _session.SetLimitedView(LimitView);
+        if (left is not null)
+        {
+            // The scheme, the crosshair and the replay's speed are the
+            // workspace's: the chart the trader turns to has them as
+            // the chart they left did.
+            _session.View.SetAppearanceScheme(left.View.Scheme);
+            _session.View.CrosshairVisible = left.View.CrosshairVisible;
+            _session.Replay.SetSpeed(left.Replay.Speed);
+        }
+
         _selected = -1;
         RaiseChanged();
         return _session;
@@ -351,6 +363,47 @@ public sealed class WorkspaceEditor
     /// drag with Control held goes past them whatever it says.
     /// </summary>
     public bool LimitView { get; private set; } = true;
+
+    /// <summary>
+    /// Gives the workspace the choices a settings file holds, on the
+    /// session it shows, and announces the change. The symbol is not
+    /// taken here: the session is opened before.
+    /// </summary>
+    public void Take(WorkspaceSettings settings)
+    {
+        ChartShift = settings.ChartShift;
+        LimitView = settings.LimitView;
+        if (_session is { } session)
+        {
+            if (session.Period != settings.Period)
+            {
+                session.SetPeriod(settings.Period);
+            }
+
+            session.SetChartShift(ChartShift);
+            session.SetLimitedView(LimitView);
+            session.View.SetAppearanceScheme(settings.Scheme);
+            session.View.CrosshairVisible = settings.Crosshair;
+            session.Replay.SetSpeed(settings.ReplaySpeed);
+        }
+
+        RaiseChanged();
+    }
+
+    /// <summary>The settings with the workspace's choices as they stand now.</summary>
+    public WorkspaceSettings Remembered(WorkspaceSettings settings)
+        => _session is not { } session
+            ? settings with { ChartShift = ChartShift, LimitView = LimitView }
+            : settings with
+            {
+                Symbol = session.Symbol,
+                Period = session.Period,
+                Scheme = session.View.Scheme,
+                Crosshair = session.View.CrosshairVisible,
+                ChartShift = ChartShift,
+                LimitView = LimitView,
+                ReplaySpeed = session.Replay.Speed,
+            };
 
     public void ToggleLimitView()
     {

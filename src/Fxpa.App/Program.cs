@@ -13,6 +13,7 @@ using Fxpa.Core.Charting;
 using Fxpa.Core.Data;
 using Fxpa.Core.Indicators;
 using Fxpa.Core.Session;
+using Fxpa.Core.Settings;
 using SkiaSharp;
 
 namespace Fxpa.App;
@@ -274,9 +275,11 @@ internal static class Program
         // interval table the bucketer reads lives there.
         AppConst.InitAppSettings();
 
+        var store = new SettingsStore(AppFolders.Settings());
+        WorkspaceSettings settings = store.Load();
         var workspace = new WorkspaceControl();
-        AnalysisSession session = workspace.Open(Symbol.GBPUSD);
-        lifetime.MainWindow = new TraderWindow(workspace);
+        workspace.Open(settings);
+        lifetime.MainWindow = new TraderWindow(workspace, store, settings);
 
         Console.WriteLine("fxpa interactive: close the window to exit");
         lifetime.Start(Array.Empty<string>());

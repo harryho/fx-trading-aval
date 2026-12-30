@@ -44,6 +44,12 @@ public sealed class OrderRowsSplit
         return Wished;
     }
 
+    /// <summary>
+    /// Takes the rows the trader had when the workspace was last closed.
+    /// They are shown as far as the window has room, as dragged ones are.
+    /// </summary>
+    public void Wish(int rows) => Wished = Math.Max(LeastRows, rows);
+
     /// <summary>Shows the least rows again, as before any drag.</summary>
     public void Reset() => Wished = LeastRows;
 }

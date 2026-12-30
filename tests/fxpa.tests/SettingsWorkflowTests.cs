@@ -1,0 +1,207 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Fxpa.App;
+using Fxpa.Core;
+using Fxpa.Core.Charting;
+using Fxpa.Core.Session;
+using Fxpa.Core.Settings;
+using Xunit;
+
+namespace fxpa.tests;
+
+/// <summary>
+/// The trader's window closed and opened again: what they chose with
+/// the mouse and the keys is there the next time, from the file the
+/// window wrote as it closed.
+/// </summary>
+public class SettingsWorkflowTests : IDisposable
+{
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "fxpa-settings-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_folder))
+        {
+            Directory.Delete(_folder, recursive: true);
+        }
+    }
+
+    private void Given(WorkspaceSettings settings) => Assert.Null(new SettingsStore(_folder).Save(settings));
+
+    private static readonly WorkspaceSettings Restored = new() { Window = new WindowPlacement(false, 1100, 700, null, null) };
+
+    [Fact]
+    public void A_first_run_opens_maximised_on_the_pound_and_writes_its_file_when_it_closes()
+    {
+        WindowStage.RunTrader("settings-first-run", _folder, stage =>
+        {
+            Assert.Equal(WindowState.Maximized, stage.Window.WindowState);
+            Assert.Equal(Symbol.GBPUSD, stage.Workspace.Editor.Session!.Symbol);
+            Assert.Equal(Interval.MIN1, stage.Workspace.Editor.Period);
+            Assert.False(File.Exists(Path.Combine(_folder, "settings.json")), "the file was written before the window closed");
+        });
+
+        Assert.True(File.Exists(Path.Combine(_folder, "settings.json")));
+        var store = new SettingsStore(_folder);
+        Assert.Equal(new WorkspaceSettings(), store.Load());
+        Assert.Empty(store.Notes);
+    }
+
+    [Fact]
+    public void What_the_trader_chose_is_there_when_the_window_opens_again()
+    {
+        Given(Restored);
+        WindowStage.RunTrader("settings-chosen", _folder, stage =>
+        {
+            WorkspaceControl workspace = stage.Workspace;
+            Assert.Equal(WindowState.Normal, stage.Window.WindowState);
+            Assert.Equal(1100, stage.Window.Width);
+            Assert.Equal(700, stage.Window.Height);
+
+            // By the hour, on the light scheme with the crosshair.
+            stage.ChooseFromMenu("Chart", "Period", Intervals.Label(Interval.MIN60));
+            stage.ChooseFromMenu("View", "Scheme", "Light");
+            stage.ChooseFromMenu("View", "Crosshair");
+
+            // No room right of the newest bar, and a drag free of the bars.
+            stage.ChooseFromMenu("Chart", "Chart shift");
+            stage.ChooseFromMenu("Chart", "Limit view");
+
+            // Five bars a second, a quarter of a lot, and two more orders in the tabs.
+            stage.ChooseFromMenu("Chart", "Replay", SessionReplay.SpeedLabel(5));
+            stage.Type(workspace.TicketLots, "0.25");
+            Point handle = stage.Centre(workspace.TabsHandle);
+            stage.Drag(handle, new Point(handle.X, handle.Y - (2 * ReadingPanel.RowStep)));
+            Assert.Equal(5, workspace.OrderRowsShown);
+            stage.Shot("chosen");
+        });
+
+        WorkspaceSettings written = new SettingsStore(_folder).Load();
+
+        // The window was centred, and where that put it is its place now.
+        Assert.NotNull(written.Window.X);
+        Assert.NotNull(written.Window.Y);
+        Assert.Equal(
+            new WorkspaceSettings
+            {
+                Window = Restored.Window with { X = written.Window.X, Y = written.Window.Y },
+                Symbol = Symbol.GBPUSD,
+                Period = Interval.MIN60,
+                Scheme = AppearanceScheme.Light,
+                Crosshair = true,
+                ChartShift = false,
+                LimitView = false,
+                OrderRows = 5,
+                ReplaySpeed = 5,
+                Lots = "0.25",
+            },
+            written);
+
+        WindowStage.RunTrader("settings-opened-again", _folder, stage =>
+        {
+            WorkspaceControl workspace = stage.Workspace;
+            AnalysisSession session = workspace.Editor.Session!;
+
+            Assert.Equal(Symbol.GBPUSD, session.Symbol);
+            Assert.Equal(Interval.MIN60, session.Period);
+            Assert.Equal(Interval.MIN60, workspace.PeriodChooser.SelectedItem);
+            Assert.Equal(67, session.Bars.Count);
+            Assert.Equal(AppearanceScheme.Light, session.View.Scheme);
+            Assert.True(session.View.CrosshairVisible);
+            Assert.False(workspace.Editor.ChartShift);
+            Assert.False(workspace.Editor.LimitView);
+            Assert.Equal(5, session.Replay.Speed);
+            Assert.Equal(5, workspace.ReplaySpeedChooser.SelectedItem);
+            Assert.Equal("0.25", workspace.TicketLots.Text);
+            Assert.Equal(5, workspace.OrderRowsShown);
+            Assert.Equal(1100, stage.Window.Width);
+            Assert.Equal(700, stage.Window.Height);
+            Assert.Equal(new PixelPoint(written.Window.X!.Value, written.Window.Y!.Value), stage.Window.Position);
+
+            // The window shows them: a light plot whose newest bar is at
+            // its edge, and the menus ticked as the trader left them.
+            Assert.True(ColourCode.IsLight(session.View.Appearance.Palette.BackgroundFill));
+            Rect plot = stage.Plot;
+            Assert.True(
+                stage.Pixels(new Rect(plot.X + 10, plot.Y + 10, 40, 40), session.View.Appearance.Palette.BackgroundFill) > 1000,
+                "the plot is not painted in the light scheme's colour");
+            Assert.Equal(0f, session.View.EndRoom);
+            Assert.True(stage.ChooseFromMenu("View", "Scheme").Items.OfType<MenuItem>().Single(item => item.IsChecked).Header is "Light");
+            stage.Key(PhysicalKey.Escape);
+            stage.Key(PhysicalKey.Escape);
+            stage.Shot("as-left");
+        });
+    }
+
+    [Fact]
+    public void The_scheme_the_crosshair_and_the_speed_go_with_the_trader_to_another_symbol()
+    {
+        Given(Restored);
+        WindowStage.RunTrader("settings-carried", _folder, stage =>
+        {
+            stage.ChooseFromMenu("View", "Scheme", "Trade white");
+            stage.ChooseFromMenu("View", "Crosshair");
+            stage.ChooseFromMenu("Chart", "Replay", SessionReplay.SpeedLabel(10));
+
+            stage.ChooseSymbol(Symbol.EURUSD);
+            AnalysisSession euro = stage.Workspace.Editor.Session!;
+            Assert.Equal(Symbol.EURUSD, euro.Symbol);
+            Assert.Equal(AppearanceScheme.TradeWhite, euro.View.Scheme);
+            Assert.True(euro.View.CrosshairVisible);
+            Assert.Equal(10, euro.Replay.Speed);
+            stage.Shot("the-euro");
+        });
+
+        // The symbol is remembered as the rest is, with what its chart
+        // had to say: the bundle holds no history for the euro.
+        WindowStage.RunTrader("settings-carried-again", _folder, stage =>
+        {
+            AnalysisSession euro = stage.Workspace.Editor.Session!;
+            Assert.Equal(Symbol.EURUSD, euro.Symbol);
+            Assert.Equal(Symbol.EURUSD, stage.Workspace.SessionChooser.SelectedItem);
+            Assert.Equal(AppearanceScheme.TradeWhite, euro.View.Scheme);
+            Assert.Empty(euro.Bars);
+            Assert.StartsWith("Failed data load: the history file for EURUSD is missing", stage.Workspace.FailureText);
+        });
+    }
+
+    [Fact]
+    public void A_spoiled_file_opens_a_first_run_and_the_diagnostics_say_which_value_was_not_read()
+    {
+        Directory.CreateDirectory(_folder);
+        File.WriteAllText(
+            Path.Combine(_folder, "settings.json"),
+            """{ "window": { "maximised": false, "width": 1100, "height": 700 }, "scheme": "Purple", "period": "MIN15" }""");
+
+        WindowStage.RunTrader("settings-spoiled", _folder, stage =>
+        {
+            AnalysisSession session = stage.Workspace.Editor.Session!;
+            Assert.Equal(AppearanceScheme.DarkNatural, session.View.Scheme);
+            Assert.Equal(Interval.MIN15, session.Period);
+
+            stage.ChooseFromMenu("View", "Diagnostics…");
+            DiagnosticsDialog dialog = stage.Workspace.DiagnosticsBox!;
+            Assert.Contains("settings file: " + Path.Combine(_folder, "settings.json"), dialog.Lines);
+            Assert.Contains("settings: The settings file's \"scheme\" could not be read, so DarkNatural was taken.", dialog.Lines);
+            dialog.Close();
+        });
+    }
+
+    [Fact]
+    public void A_window_closed_maximised_keeps_the_size_it_goes_back_to()
+    {
+        Given(Restored);
+        WindowStage.RunTrader("settings-maximised", _folder, stage =>
+        {
+            stage.Window.WindowState = WindowState.Maximized;
+            stage.Settle();
+        });
+
+        WindowPlacement written = new SettingsStore(_folder).Load().Window;
+        Assert.True(written.Maximised);
+        Assert.Equal(1100, written.Width);
+        Assert.Equal(700, written.Height);
+    }
+}

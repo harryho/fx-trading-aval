@@ -438,6 +438,37 @@ internal sealed class WindowStage
     }
 
     /// <summary>
+    /// Opens the trader's own window over a settings folder, as the
+    /// program does when it starts, hands the stage to the work and
+    /// closes the window, which saves. The replay clock is held off.
+    /// </summary>
+    public static void RunTrader(string shots, string settingsFolder, Action<WindowStage> work)
+    {
+        HeadlessPlatform.Ensure();
+        HeadlessPlatform.Run(() =>
+        {
+            AppConst.InitAppSettings();
+            var store = new Fxpa.Core.Settings.SettingsStore(settingsFolder);
+            Fxpa.Core.Settings.WorkspaceSettings settings = store.Load();
+            var workspace = new WorkspaceControl { ReplayPulsePeriod = TimeSpan.FromDays(1) };
+            AnalysisSession session = workspace.Open(settings);
+            var window = new TraderWindow(workspace, store, settings);
+            window.Show();
+            try
+            {
+                var stage = new WindowStage(window, workspace, session, shots);
+                stage.Settle();
+                stage.Shot("opened");
+                work(stage);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    /// <summary>
     /// Shows the workspace in a window of a size on the headless
     /// platform, with the pound's bundled history charted, and hands
     /// the stage to the work. The window's replay clock is held off: a

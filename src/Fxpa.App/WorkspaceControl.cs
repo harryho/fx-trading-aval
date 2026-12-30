@@ -11,6 +11,7 @@ using Fxpa.Core.Data;
 using Fxpa.Core.Drawings;
 using Fxpa.Core.Indicators;
 using Fxpa.Core.Session;
+using Fxpa.Core.Settings;
 
 namespace Fxpa.App;
 
@@ -283,6 +284,30 @@ public sealed partial class WorkspaceControl : ContentControl
     }
 
     /// <summary>
+    /// Opens the workspace as a settings file left it: the symbol it
+    /// charted, and the choices the trader had made for the chart, the
+    /// tabs and the ticket.
+    /// </summary>
+    public AnalysisSession Open(WorkspaceSettings settings)
+    {
+        AnalysisSession session = Open(settings.Symbol);
+        _editor.Take(settings);
+        _orderRows.Wish(settings.OrderRows);
+        ShowOrderRows();
+        _lots.Text = settings.Lots;
+        _chart.Refresh();
+        return session;
+    }
+
+    /// <summary>The settings with the workspace's choices as they stand now.</summary>
+    public WorkspaceSettings Remembered(WorkspaceSettings settings)
+        => _editor.Remembered(settings) with
+        {
+            OrderRows = _orderRows.Wished,
+            Lots = string.IsNullOrWhiteSpace(_lots.Text) ? WorkspaceSettings.DefaultLots : _lots.Text.Trim(),
+        };
+
+    /// <summary>
     /// Opens the indicator picker over the workspace's window; the answer
     /// is the open picker, or none where there is no session with bars to
     /// add to.
@@ -326,11 +351,18 @@ public sealed partial class WorkspaceControl : ContentControl
         return AboutBox;
     }
 
+    /// <summary>
+    /// What the program that shows the workspace has to say for a fault
+    /// report: where its settings and its log are, and what it could not
+    /// read. The diagnostics show these lines under the workspace's own.
+    /// </summary>
+    public List<KeyValuePair<string, string>> HostFacts { get; } = new();
+
     public DiagnosticsDialog? ShowDiagnostics()
     {
         if (DiagnosticsBox is null && _editor.Session is { } session)
         {
-            DiagnosticsBox = new DiagnosticsDialog(new WorkspaceDiagnostics(session).Publish());
+            DiagnosticsBox = new DiagnosticsDialog(new WorkspaceDiagnostics(session).Publish(), HostFacts);
             DiagnosticsBox.Closed += (_, _) => DiagnosticsBox = null;
             ShowOverTheWindow(DiagnosticsBox);
         }

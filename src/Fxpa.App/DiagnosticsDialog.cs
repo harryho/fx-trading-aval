@@ -26,6 +26,11 @@ public sealed class DiagnosticsDialog : Window
     private readonly Button _close = new() { Content = "Close", IsDefault = true, IsCancel = true, MinWidth = Chrome.Em(5) };
 
     public DiagnosticsDialog(WorkspaceSnapshot snapshot)
+        : this(snapshot, new List<KeyValuePair<string, string>>())
+    {
+    }
+
+    public DiagnosticsDialog(WorkspaceSnapshot snapshot, IReadOnlyList<KeyValuePair<string, string>> hostFacts)
     {
         Title = "Diagnostics";
         Width = Chrome.Em(36);
@@ -35,6 +40,11 @@ public sealed class DiagnosticsDialog : Window
 
         var lines = new StringBuilder();
         foreach (KeyValuePair<string, string> line in snapshot.Describe())
+        {
+            lines.Append(line.Key).Append(": ").Append(line.Value).Append('\n');
+        }
+
+        foreach (KeyValuePair<string, string> line in hostFacts)
         {
             lines.Append(line.Key).Append(": ").Append(line.Value).Append('\n');
         }
