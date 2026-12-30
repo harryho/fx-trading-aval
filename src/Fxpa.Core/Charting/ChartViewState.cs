@@ -45,6 +45,13 @@ public sealed class ChartViewState
     public float Pitch => ItemWidth + ItemMargin;
 
     /// <summary>
+    /// The plot area's pixels a view that ends at the display limit
+    /// leaves empty right of it: the room a bar being formed is watched
+    /// in. None, unless a host of the view asks for some.
+    /// </summary>
+    public float EndRoom { get; set; }
+
+    /// <summary>
     /// The vertical scale the builder's automatic price fit uses: the plot
     /// area's height over the display limit's height.
     /// </summary>
@@ -108,15 +115,19 @@ public sealed class ChartViewState
         float pixelPerDrawingX = ViewZoom;
         float pixelPerDrawingY = ViewZoomY * PriceScale;
 
+        // The room kept at the end is the limit's to this clamp: it
+        // holds the view no nearer the newest bar than that.
+        float limitWidth = limit.Width + EndRoom / pixelPerDrawingX;
+
         if (screen.X < limit.X)
         {
             ViewPan += (-limit.X + screen.X) * pixelPerDrawingX;
         }
-        else if (screen.X + screen.Width > limit.X + limit.Width)
+        else if (screen.X + screen.Width > limit.X + limitWidth)
         {
-            if (screen.Width < limit.Width)
+            if (screen.Width < limitWidth)
             {
-                ViewPan += (screen.X + screen.Width - limit.X - limit.Width) * pixelPerDrawingX;
+                ViewPan += (screen.X + screen.Width - limit.X - limitWidth) * pixelPerDrawingX;
             }
             else if (dragVector.X < 0)
             {
@@ -244,12 +255,12 @@ public sealed class ChartViewState
     /// <summary>
     /// Brings the display limit's right edge to the plot area's right edge
     /// when the limit is drawn wider than the plot area, so the newest bars
-    /// are the ones in view. A limit the plot area holds whole stays where
-    /// it is.
+    /// are the ones in view. A limit the plot area holds whole, with the
+    /// room kept at its end, stays where it is.
     /// </summary>
     public void ScrollToEnd()
     {
-        if (ViewZoom * DisplayLimit.Width > PlotArea.Width)
+        if (ViewZoom * DisplayLimit.Width > PlotArea.Width - EndRoom)
         {
             EndAtTheLimit();
         }
@@ -257,9 +268,10 @@ public sealed class ChartViewState
 
     /// <summary>
     /// Whether the display limit's right edge is drawn at the plot area's
-    /// right edge, to half a pixel: the view ends at the newest bar.
+    /// right edge less the room kept there, to half a pixel: the view
+    /// ends at the newest bar.
     /// </summary>
-    public bool EndsAtTheLimit => Math.Abs(RoomRightOfTheLimit) <= 0.5f;
+    public bool EndsAtTheLimit => Math.Abs(RoomToSpare) <= 0.5f;
 
     /// <summary>
     /// A zoom across that leaves no plot area empty right of the display
@@ -273,7 +285,7 @@ public sealed class ChartViewState
     {
         bool atTheEnd = endKept && EndsAtTheLimit;
         Zoom(centre, factor);
-        if (atTheEnd || RoomRightOfTheLimit > 0f)
+        if (atTheEnd || RoomToSpare > 0f)
         {
             EndAtTheLimit();
         }
@@ -288,7 +300,7 @@ public sealed class ChartViewState
     public void PanAcross(Pt dragVector, bool applySpaceLimit)
     {
         Pan(dragVector, applySpaceLimit);
-        if (applySpaceLimit && RoomRightOfTheLimit > 0f)
+        if (applySpaceLimit && RoomToSpare > 0f)
         {
             EndAtTheLimit();
         }
@@ -304,6 +316,10 @@ public sealed class ChartViewState
     public bool SyncGeometry(PixelRect plotArea, RectF displayLimit)
     {
         PixelRect before = PlotArea;
+
+        // The room at the end is so many pixels whatever the plot's
+        // width, so a view that kept it is brought back to it below.
+        bool keptRoom = EndRoom > 0f && before.Width > 0f && EndsAtTheLimit;
         PlotArea = plotArea;
         DisplayLimit = displayLimit;
 
@@ -323,6 +339,11 @@ public sealed class ChartViewState
                 ViewZoom = 1f / Pitch;
                 ViewPan = plotArea.Width - ViewZoom * rightEdge;
             }
+
+            if (keptRoom)
+            {
+                EndAtTheLimit();
+            }
         }
 
         bool heightChanged = before.Height > 0f && plotArea.Height > 0f && plotArea.Height != before.Height;
@@ -335,16 +356,18 @@ public sealed class ChartViewState
     }
 
     /// <summary>
-    /// The plot area's pixels right of the display limit's right edge;
-    /// negative while the limit runs on past the plot area.
+    /// The plot area's pixels right of the display limit's right edge
+    /// beyond the room kept there; negative while the limit runs on
+    /// into that room or past the plot area.
     /// </summary>
-    private float RoomRightOfTheLimit => PlotArea.Width - ViewPan - ViewZoom * DisplayLimit.Right;
+    private float RoomToSpare => PlotArea.Width - EndRoom - ViewPan - ViewZoom * DisplayLimit.Right;
 
     /// <summary>
     /// Brings the display limit's right edge to the plot area's right
-    /// edge at the scale the view has, whichever is the wider.
+    /// edge, less the room kept there, at the scale the view has,
+    /// whichever is the wider.
     /// </summary>
-    public void EndAtTheLimit() => ViewPan = PlotArea.Width - ViewZoom * DisplayLimit.Right;
+    public void EndAtTheLimit() => ViewPan = PlotArea.Width - EndRoom - ViewZoom * DisplayLimit.Right;
 
     /// <summary>
     /// Holds the horizontal scale at the floor of one pixel per bar. The

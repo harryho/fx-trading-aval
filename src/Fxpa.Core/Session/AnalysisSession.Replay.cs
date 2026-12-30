@@ -12,9 +12,29 @@ namespace Fxpa.Core.Session;
 /// </summary>
 public sealed partial class AnalysisSession
 {
+    /// <summary>
+    /// The room, in pixels, a replay's chart keeps right of its newest
+    /// bar while the chart shift is on: six bars at their natural width.
+    /// </summary>
+    public const float ReplayEndRoom = 48f;
+
     private SessionReplay? _replay;
     private bool _followOwed;
     private bool _readableOwed;
+
+    /// <summary>
+    /// Whether a replay's chart keeps room right of its newest bar, so
+    /// the bar being formed and the marks at it are not at the plot's
+    /// very edge. The chart of the whole history is never shifted: it
+    /// ends at the plot's edge, as the source's does.
+    /// </summary>
+    public bool ChartShift { get; private set; } = true;
+
+    public void SetChartShift(bool on)
+    {
+        ChartShift = on;
+        KeepEndRoom();
+    }
 
     /// <summary>The replay of this session's history: the one home of its state.</summary>
     public SessionReplay Replay => _replay ??= new SessionReplay(this);
@@ -89,6 +109,23 @@ public sealed partial class AnalysisSession
     }
 
     /// <summary>
+    /// Gives the view the room the chart shift keeps while a replay is
+    /// under way, and takes it back when there is none. A view that
+    /// ended at the newest bar is owed its new end.
+    /// </summary>
+    private void KeepEndRoom()
+    {
+        float room = ChartShift && _replay is { IsActive: true } ? ReplayEndRoom : 0f;
+        if (View.EndRoom == room)
+        {
+            return;
+        }
+
+        _followOwed = _followOwed || View.EndsAtTheLimit;
+        View.EndRoom = room;
+    }
+
+    /// <summary>
     /// Draws the bars the replay now shows, or the whole history once it
     /// has stopped. A view that ended at the newest bar is owed the new
     /// newest bar, and so is the view of a replay that has just started,
@@ -100,6 +137,7 @@ public sealed partial class AnalysisSession
     {
         _followOwed = _followOwed || follow || View.EndsAtTheLimit;
         _readableOwed = _readableOwed || readable;
+        KeepEndRoom();
         _bars = IntervalBucketer.Bucket(Feedstock, Period);
         RecomputeIndicators();
         RaiseDataUpdated(DataUpdateKind.Tick);

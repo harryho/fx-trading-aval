@@ -326,9 +326,24 @@ public sealed class WorkspaceEditor
         _session = _catalogue.For(symbol);
         _session.Drawings.Changed += OnDrawingsChanged;
         _session.Replay.Changed += OnReplayChanged;
+        _session.SetChartShift(ChartShift);
         _selected = -1;
         RaiseChanged();
         return _session;
+    }
+
+    /// <summary>
+    /// Whether a replay's chart keeps room right of its newest bar. It
+    /// is the workspace's choice, and every session it shows takes it.
+    /// </summary>
+    public bool ChartShift { get; private set; } = true;
+
+    /// <summary>Turns the chart shift over, and announces the change.</summary>
+    public void ToggleChartShift()
+    {
+        ChartShift = !ChartShift;
+        _session?.SetChartShift(ChartShift);
+        RaiseChanged();
     }
 
     /// <summary>

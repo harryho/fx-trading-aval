@@ -60,6 +60,33 @@ public class TradingWorkflowTests
         /// <summary>The order marks the chart last painted.</summary>
         public IReadOnlyList<OrderMarkShape> Marks => Workspace.Chart.Surface!.Panes[0].OrderMarks;
 
+        /// <summary>How many pixels of the plot lie right of the newest bar's right edge.</summary>
+        public float Room
+        {
+            get
+            {
+                ChartViewState view = Session.View;
+                return view.PlotArea.Right - view.PixelAt(new Pt(Session.Bars.Count * view.Pitch, 0f)).X;
+            }
+        }
+
+        /// <summary>Walks the menu bar by clicks, down to the last item named.</summary>
+        public MenuItem ChooseFromMenu(params string[] path)
+        {
+            ItemsControl parent = Workspace.MenuBar;
+            MenuItem? item = null;
+            foreach (string header in path)
+            {
+                item = parent.Items.OfType<MenuItem>()
+                    .FirstOrDefault(entry => (entry.Header as string)?.Replace("_", string.Empty) == header);
+                Assert.True(item is not null, $"the menu has no item '{header}'");
+                Click(item!);
+                parent = item!;
+            }
+
+            return item!;
+        }
+
         public void Click(Point at)
         {
             Window.MouseMove(at);
@@ -252,7 +279,8 @@ public class TradingWorkflowTests
             Assert.All(bought.Outline, point => Assert.True(
                 point.X >= plot.X && point.X <= plot.Right && point.Y >= plot.Y && point.Y <= plot.Bottom,
                 "the mark is not whole inside the plot"));
-            Assert.True(bought.Outline[0].X > plot.Right - 2 * stage.Session.View.ViewZoom * stage.Session.View.Pitch);
+            float barWidth = stage.Session.View.ViewZoom * stage.Session.View.Pitch;
+            Assert.InRange(bought.Outline[0].X, plot.Right - 48f - barWidth, plot.Right - 48f);
             stage.Shot("bought");
 
             // The next key is the chart's: it does not press Buy again.
@@ -351,6 +379,45 @@ public class TradingWorkflowTests
             Assert.Equal("Statistics", workspace.StatisticsTabCaption);
             Assert.Equal(0, stage.Closed.RowCount);
             Assert.Equal(string.Empty, workspace.RunSummaryText);
+        });
+    }
+
+    [Fact]
+    public void The_bar_being_formed_and_its_marks_stand_clear_of_the_charts_edge_and_the_chart_menu_switches_that()
+    {
+        OnThePlatform("shift", stage =>
+        {
+            WorkspaceControl workspace = stage.Workspace;
+            Assert.Equal(0f, stage.Room, 1);
+
+            stage.Click(workspace.ReplayPlayButton);
+            stage.Pulse();
+            Assert.Equal(48f, stage.Room, 1);
+
+            // A sell and a close at the bar being formed: both marks are whole, left of the room.
+            stage.Click(workspace.SellButton);
+            stage.Click(stage.Open.CloseButton(0)!);
+            Fxpa.Core.Charting.PixelRect plot = stage.Session.View.PlotArea;
+            Assert.Equal(2, stage.Marks.Count);
+            Assert.All(stage.Marks, mark => Assert.All(mark.Outline, point => Assert.InRange(point.X, plot.X, plot.Right - 40f)));
+            stage.Shot("shifted");
+
+            MenuItem item = stage.ChooseFromMenu("Chart", "Chart shift");
+            Assert.False(item.IsChecked);
+            Assert.False(workspace.Editor.ChartShift);
+            Assert.Equal(0f, stage.Room, 1);
+            stage.Pulse(4);
+            Assert.Equal(0f, stage.Room, 1);
+            stage.Shot("at-the-edge");
+
+            item = stage.ChooseFromMenu("Chart", "Chart shift");
+            Assert.True(item.IsChecked);
+            Assert.Equal(48f, stage.Room, 1);
+
+            // The whole history is never shifted.
+            stage.Click(workspace.ReplayStopButton);
+            Assert.Equal(0f, stage.Room, 1);
+            Assert.True(workspace.Editor.ChartShift);
         });
     }
 

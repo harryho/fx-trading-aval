@@ -116,6 +116,9 @@ public sealed partial class WorkspaceControl
         chart.Items.Add(_indicatorsItem);
         chart.Items.Add(new Separator());
         chart.Items.Add(BuildReplayMenu());
+        _chartShiftItem.Click += (_, _) => _editor.ToggleChartShift();
+        ToolTip.SetTip(_chartShiftItem, "Keeps room right of the newest bar while a replay is under way, so the bar being formed is not at the chart's edge.");
+        chart.Items.Add(_chartShiftItem);
 
         _cursorItem.InputGesture = new KeyGesture(Key.Escape);
         _cursorItem.Click += (_, _) => ChooseCursor();
@@ -451,6 +454,7 @@ public sealed partial class WorkspaceControl
         bool crosshair = view?.CrosshairVisible == true;
         Press(_crosshair, crosshair);
         _crosshairItem.IsChecked = crosshair;
+        _chartShiftItem.IsChecked = _editor.ChartShift;
         foreach (KeyValuePair<string, MenuItem> scheme in _schemeItems)
         {
             scheme.Value.IsChecked = view is not null && scheme.Key == view.Scheme.ToString();
