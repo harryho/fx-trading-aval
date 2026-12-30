@@ -136,7 +136,7 @@ public class ChartMenuSchemeTests
             Assert.Equal(2f, appearance.ItemMargin);
             Assert.Equal(10, appearance.LabelsMargin);
             Assert.Equal(5, appearance.LabelsTopMargin);
-            Assert.Equal(8, appearance.AxisLabelFontSize);
+            Assert.Equal(11, appearance.AxisLabelFontSize);
             Assert.Equal(8, appearance.LabelFontSize);
             Assert.Equal(10, appearance.TitleFontSize);
             Assert.False(appearance.ShowActualSpaceGrid);

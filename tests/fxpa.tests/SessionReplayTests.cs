@@ -93,14 +93,15 @@ public class SessionReplayTests
     {
         AnalysisSession session = Fitted(out ChartHostBinding host);
 
-        // A thousand columns back at a pixel a bar: the plot's right edge
-        // stands a thousand bars before the newest.
+        // A thousand columns back at a pixel a bar, from a view that
+        // ended the chart shift's 48 short of the plot's right edge:
+        // that edge stands 952 bars before the newest.
         session.DragView(new Pt(1000f, 0f), free: false);
         Painted(session, host);
         Assert.False(session.View.EndsAtTheLimit);
         RectF window = session.View.DrawingSpaceWindow();
         int atTheEdge = (int)(window.Right / session.View.Pitch);
-        Assert.InRange(atTheEdge, 2298, 2302);
+        Assert.InRange(atTheEdge, 2346, 2350);
 
         Assert.True(session.Replay.Play());
 
@@ -336,7 +337,7 @@ public class SessionReplayTests
         float pan = view.ViewPan;
         float zoom = view.ViewZoom;
         float PixelOfTheBarReached() => view.PixelAt(new Pt(reached * view.Pitch, 0f)).X;
-        Assert.Equal(view.PlotArea.Right - AnalysisSession.ReplayEndRoom, PixelOfTheBarReached(), 1);
+        Assert.Equal(view.PlotArea.Right - AnalysisSession.ChartShiftRoom, PixelOfTheBarReached(), 1);
 
         session.Replay.Stop();
         Assert.True(Painted(session, host));
@@ -347,9 +348,9 @@ public class SessionReplayTests
         Assert.Equal(3300, session.Bars.Count);
         Assert.Equal(pan, view.ViewPan);
         Assert.Equal(zoom, view.ViewZoom);
-        Assert.Equal(view.PlotArea.Right - AnalysisSession.ReplayEndRoom, PixelOfTheBarReached(), 1);
+        Assert.Equal(view.PlotArea.Right - AnalysisSession.ChartShiftRoom, PixelOfTheBarReached(), 1);
         Assert.False(view.EndsAtTheLimit);
-        Assert.Equal(0f, view.EndRoom);
+        Assert.Equal(AnalysisSession.ChartShiftRoom, view.EndRoom);
 
         // The view is the replay's leaving and no start the trader
         // chose: a replay started now is the last day's again.
@@ -384,6 +385,11 @@ public class SessionReplayTests
         session.Replay.Play();
         Painted(session, host);
         session.Replay.SetSpeed(10);
+
+        // Two pulses: after one, a zoom across leaves the plot's right
+        // edge on the last day's first bar, where a replay starts by
+        // its other rule too, and the fact would prove nothing.
+        session.Replay.Pulse();
         session.Replay.Pulse();
         Painted(session, host);
         session.Replay.Stop();

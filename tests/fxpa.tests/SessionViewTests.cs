@@ -32,6 +32,10 @@ public class SessionViewTests
     {
         AppConst.InitAppSettings();
         var session = new AnalysisSession(Symbol.GBPUSD);
+        // These facts are of the view's own arithmetic, from the plot's
+        // one edge to the other: the room the chart shift keeps at the
+        // end has facts of its own.
+        session.SetChartShift(false);
         session.LoadBars(DrawingFixture.BundledBars());
         var host = new ChartHostBinding();
         host.Bind(session, height);
@@ -87,14 +91,14 @@ public class SessionViewTests
         AnalysisSession session = Fitted();
         ChartViewState view = session.View;
         RectF fitted = view.DrawingSpaceWindow();
-        Assert.Equal((2623, 3300), BarsInView(session));
+        Assert.Equal((2638, 3300), BarsInView(session));
 
         session.DragView(new Pt(360f, 40f), free: false);
 
         // 360 pixels at a pixel a bar. The drag's vertical part does not
         // last: the prices are those of the bars now in view, which reach
         // lower than the newest bars did.
-        Assert.Equal((2263, 2940), BarsInView(session));
+        Assert.Equal((2278, 2940), BarsInView(session));
         AssertPricesAreTheBarsInView(session);
         Assert.True(view.DrawingSpaceWindow().Y < fitted.Y - 0.005f, "the prices in view are still the newest bars'");
     }
@@ -128,7 +132,7 @@ public class SessionViewTests
         Assert.True(session.WheelView(-3f, Plain, InPlot(session, 0.5f, 0.5f)));
 
         // Three notches toward the older bars, 120 pixels each.
-        Assert.Equal((2263, 2940), BarsInView(session));
+        Assert.Equal((2278, 2940), BarsInView(session));
         AssertPricesAreTheBarsInView(session);
     }
 
@@ -245,20 +249,20 @@ public class SessionViewTests
 
         session.ZoomView(new Pt(fitted.X, fitted.Top), 2f);
 
-        // Two pixels a bar: the newer half of the 677 bars, ending at the
+        // Two pixels a bar: the newer half of the 662 bars, ending at the
         // newest, under a narrower range of prices.
         RectF closer = view.DrawingSpaceWindow();
         Assert.Equal(0.25f, view.ViewZoom, 5);
         Assert.True(view.EndsAtTheLimit);
         Assert.Equal(3300, BarsInView(session).End);
-        Assert.InRange(BarsInView(session).First, 2961, 2962);
+        Assert.InRange(BarsInView(session).First, 2969, 2970);
         AssertPricesAreTheBarsInView(session);
         Assert.True(closer.Height < fitted.Height - 0.01f, "the prices in view are still the wider stretch's");
 
         // Out again it is the fitted view.
         session.ZoomView(new Pt(closer.X, closer.Top), 0.5f);
 
-        Assert.Equal((2623, 3300), BarsInView(session));
+        Assert.Equal((2638, 3300), BarsInView(session));
         Assert.InRange(view.DrawingSpaceWindow().Y, fitted.Y - 0.00002f, fitted.Y + 0.00002f);
         Assert.InRange(view.DrawingSpaceWindow().Top, fitted.Top - 0.00002f, fitted.Top + 0.00002f);
     }
@@ -266,17 +270,17 @@ public class SessionViewTests
     [Fact]
     public void A_plot_made_too_narrow_for_its_bars_keeps_the_prices_on_the_bars_it_still_shows()
     {
-        // The chart of the 1920 by 1040 window: 1573 bars at a pixel each.
+        // The chart of the 1920 by 1040 window: 1558 bars at a pixel each.
         AnalysisSession session = Fitted(1616, 939);
         ChartViewState view = session.View;
-        Assert.Equal(1573f, view.PlotArea.Width);
-        Assert.Equal((1727, 3300), BarsInView(session));
+        Assert.Equal(1558f, view.PlotArea.Width);
+        Assert.Equal((1742, 3300), BarsInView(session));
 
         // The charts of the 1024 by 640 and the 800 by 600 windows. The
         // scale is at its floor, so each narrower plot keeps the newest
         // of its bars and lets the oldest go - and the prices are those
         // of the bars it keeps.
-        foreach ((int width, int height, int first) in new[] { (720, 539, 2623), (496, 499, 2847) })
+        foreach ((int width, int height, int first) in new[] { (720, 539, 2638), (496, 499, 2862) })
         {
             DrawingFixture.Paint(session, out _, width, height).Dispose();
 
@@ -284,14 +288,14 @@ public class SessionViewTests
             AssertPricesAreTheBarsInView(session);
         }
 
-        // Wide again, the plot shows those 453 bars spread wider, under
+        // Wide again, the plot shows those 438 bars spread wider, under
         // the prices they had.
         RectF small = view.DrawingSpaceWindow();
         DrawingFixture.Paint(session, out _, 1616, 939).Dispose();
 
         RectF large = view.DrawingSpaceWindow();
-        Assert.Equal(1573f, view.PlotArea.Width);
-        Assert.Equal((2847, 3300), BarsInView(session));
+        Assert.Equal(1558f, view.PlotArea.Width);
+        Assert.Equal((2862, 3300), BarsInView(session));
         Assert.Equal(small.Y, large.Y, 4);
         Assert.Equal(small.Top, large.Top, 4);
     }
@@ -309,7 +313,7 @@ public class SessionViewTests
         DrawingFixture.Paint(session, out _, 1616, 939).Dispose();
 
         RectF larger = view.DrawingSpaceWindow();
-        Assert.Equal((2623, 3300), BarsInView(session));
+        Assert.Equal((2638, 3300), BarsInView(session));
         Assert.Equal(zoomed.Y, larger.Y, 4);
         Assert.Equal(zoomed.Top, larger.Top, 4);
 
@@ -317,7 +321,7 @@ public class SessionViewTests
         // prices are fitted to the bars it keeps.
         DrawingFixture.Paint(session, out _, 496, 499).Dispose();
 
-        Assert.Equal((2847, 3300), BarsInView(session));
+        Assert.Equal((2862, 3300), BarsInView(session));
         AssertPricesAreTheBarsInView(session);
     }
 
@@ -335,7 +339,7 @@ public class SessionViewTests
         var wider = new PixelRect(plot.X, plot.Y, plot.Width + 100f, plot.Height);
         Assert.True(session.SyncView(wider, limit));
         Assert.Equal(wider, view.PlotArea);
-        Assert.Equal((2623, 3300), BarsInView(session));
+        Assert.Equal((2638, 3300), BarsInView(session));
 
         // A view's first geometry is taken and is no follow: nothing is
         // fitted to it before the fit the session owes is applied.

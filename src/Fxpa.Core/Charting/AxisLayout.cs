@@ -64,10 +64,10 @@ public static class AxisLayout
 
     /// <summary>
     /// The least distance, in pixels, between two neighbouring price
-    /// labels or horizontal grid lines: a line of the axis's text and a
-    /// gap under it.
+    /// labels or horizontal grid lines: a line of the axis's text and
+    /// four pixels under it.
     /// </summary>
-    public const float MinimumPriceLineGap = 12f;
+    public const float MinimumPriceLineGap = 15f;
 
     private static readonly float[] LadderRungs = { 1f, 2.5f, 5f };
 
@@ -115,6 +115,14 @@ public static class AxisLayout
          + value.Year.ToString(CultureInfo.InvariantCulture) + " "
          + value.Hour.ToString("00", CultureInfo.InvariantCulture) + ":"
          + value.Minute.ToString("00", CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Whether a time label so wide, starting at its tick, ends inside
+    /// the plot. One that would run past the plot's right edge is not
+    /// drawn: half a time is read as another time.
+    /// </summary>
+    public static bool TimeLabelFits(float tickX, float labelWidth, PixelRect plotArea)
+        => tickX + labelWidth <= plotArea.Right;
 
     /// <summary>
     /// The X ticks and their labels: spaced every twenty items - wider on

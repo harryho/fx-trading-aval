@@ -307,7 +307,9 @@ public class TradingWorkflowTests
         OnThePlatform("shift", stage =>
         {
             WorkspaceControl workspace = stage.Workspace;
-            Assert.Equal(0f, stage.Room, 1);
+
+            // The room is there before a replay as it is during one.
+            Assert.Equal(48f, stage.Room, 1);
 
             stage.Click(workspace.ReplayPlayButton);
             stage.Pulse();
@@ -333,12 +335,25 @@ public class TradingWorkflowTests
             Assert.True(item.IsChecked);
             Assert.Equal(48f, stage.Room, 1);
 
-            // The whole history is never shifted: its bars run on
-            // through what was the room.
+            // Stopped, the whole history comes back where the replay
+            // stood: its bars run on through what was the room, and the
+            // history's own end keeps the same room.
             stage.Click(workspace.ReplayStopButton);
-            Assert.Equal(0f, stage.Session.View.EndRoom);
+            Assert.Equal(48f, stage.Session.View.EndRoom);
             Assert.True(stage.Room < 0f, "the plot is empty right of the history's bars");
             Assert.True(workspace.Editor.ChartShift);
+
+            // The switch works with no replay as with one.
+            stage.Key(PhysicalKey.End);
+            Assert.Equal(48f, stage.Room, 1);
+            item = stage.ChooseFromMenu("Chart", "Chart shift");
+            Assert.False(item.IsChecked);
+            Assert.Equal(0f, stage.Room, 1);
+            stage.Shot("history-at-the-edge");
+            item = stage.ChooseFromMenu("Chart", "Chart shift");
+            Assert.True(item.IsChecked);
+            Assert.Equal(48f, stage.Room, 1);
+            stage.Shot("history-shifted");
         });
     }
 

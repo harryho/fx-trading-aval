@@ -25,6 +25,10 @@ public class SessionFitTests
     {
         AppConst.InitAppSettings();
         var session = new AnalysisSession(Symbol.GBPUSD);
+        // These facts are of the view's own arithmetic, from the plot's
+        // one edge to the other: the room the chart shift keeps at the
+        // end has facts of its own.
+        session.SetChartShift(false);
         session.LoadBars(DrawingFixture.BundledBars());
         host = new ChartHostBinding();
         host.Bind(session, ChartHeight);
@@ -69,9 +73,9 @@ public class SessionFitTests
         AssertNear(high, window.Top);
         Assert.True(window.Height < limit.Height * 0.9f, "the prices in view are the whole series' range");
 
-        // The plot is 677 pixels wide, so those bars are the newest 677
+        // The plot is 662 pixels wide, so those bars are the newest 662
         // of 3,300.
-        Assert.Equal(3300 - 677, first);
+        Assert.Equal(3300 - 662, first);
         Assert.Equal(3300, end);
 
         // Every bar in view is inside it, and they fill it: the lowest low
@@ -200,7 +204,7 @@ public class SessionFitTests
         RectF panned = view.DrawingSpaceWindow();
         int first = (int)(panned.X / view.Pitch);
         int end = (int)(panned.Right / view.Pitch);
-        Assert.Equal(3300 - 677 - 677, first);
+        Assert.Equal(3300 - 662 - 662, first);
         (float low, float high) = RangeOf(session.Bars, first, end);
         Assert.True(Math.Abs(panned.Y - low) > 0.001f, "the pan alone already left the prices on the bars in view");
 

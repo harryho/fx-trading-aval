@@ -191,17 +191,22 @@ public class IndicatorPaneTests
     }
 
     [Fact]
-    public void The_room_rule_climbs_the_ladders_rungs_to_twelve_pixels()
+    public void The_room_rule_climbs_the_ladders_rungs_to_a_line_of_the_axis_text_and_four_pixels()
     {
-        Assert.Equal(12f, AxisLayout.MinimumPriceLineGap);
+        Assert.Equal(15f, AxisLayout.MinimumPriceLineGap);
+        Assert.Equal(AxisLayout.MinimumPriceLineGap - 4f, AppearanceSchemes.AppearanceFor(AppearanceScheme.Default).AxisLabelFontSize);
 
-        // A step with the room is handed back as it is.
+        // A step with the room is handed back as it is: five has fifteen
+        // pixels at three rows to a unit.
         Assert.Equal(5f, AxisLayout.PriceSpacingWithRoom(5f, 3f));
-        Assert.Equal(5f, AxisLayout.PriceSpacingWithRoom(5f, 2.4f));
+
+        // Twelve pixels held a line of the smaller text the axes had;
+        // they do not hold this one.
+        Assert.Equal(10f, AxisLayout.PriceSpacingWithRoom(5f, 2.4f), 3);
 
         // Without it the step climbs the ladder's own rungs - one, two and
         // a half, five, times a power of ten - and stops at the first with
-        // twelve pixels between neighbours: at 1.56 rows to a unit a step
+        // fifteen pixels between neighbours: at 1.56 rows to a unit a step
         // of five has 7.8 and ten has 15.6.
         Assert.Equal(10f, AxisLayout.PriceSpacingWithRoom(5f, 1.56f), 3);
 

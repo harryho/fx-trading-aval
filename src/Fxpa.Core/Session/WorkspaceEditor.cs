@@ -333,16 +333,42 @@ public sealed class WorkspaceEditor
         _session.Drawings.Changed += OnDrawingsChanged;
         _session.Replay.Changed += OnReplayChanged;
         _session.SetChartShift(ChartShift);
+        _session.SetLimitedView(LimitView);
         _selected = -1;
         RaiseChanged();
         return _session;
     }
 
     /// <summary>
-    /// Whether a replay's chart keeps room right of its newest bar. It
-    /// is the workspace's choice, and every session it shows takes it.
+    /// Whether the chart keeps room right of its newest bar. It is the
+    /// workspace's choice, and every session it shows takes it.
     /// </summary>
     public bool ChartShift { get; private set; } = true;
+
+    /// <summary>
+    /// Whether a drag and a wheel step stop at the chart's oldest and
+    /// newest bars. The workspace's choice, as the chart shift is; a
+    /// drag with Control held goes past them whatever it says.
+    /// </summary>
+    public bool LimitView { get; private set; } = true;
+
+    public void ToggleLimitView()
+    {
+        LimitView = !LimitView;
+        _session?.SetLimitedView(LimitView);
+        RaiseChanged();
+    }
+
+    public void GoToNewestBar()
+    {
+        if (_session is null)
+        {
+            return;
+        }
+
+        _session.GoToTheNewestBar();
+        RaiseChanged();
+    }
 
     /// <summary>Turns the chart shift over, and announces the change.</summary>
     public void ToggleChartShift()

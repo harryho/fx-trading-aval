@@ -49,7 +49,7 @@ public sealed partial class AnalysisSession
                 View.ZoomVertical(decision.Anchor, decision.Scale);
                 return true;
             case WheelAction.Pan:
-                View.PanAcross(decision.PanVector, applySpaceLimit: true);
+                View.PanAcross(decision.PanVector, View.LimitedView);
                 break;
             case WheelAction.ZoomHorizontal:
                 View.ZoomAcross(decision.Anchor, decision.Scale, endKept: true);
@@ -65,6 +65,32 @@ public sealed partial class AnalysisSession
         _viewIsAsStopLeftIt = false;
         FitPrices();
         return true;
+    }
+
+    /// <summary>
+    /// Brings the newest bar back to where a view at its end has it, at
+    /// the scale the view has, and the prices to the bars then in view.
+    /// A replay's chart follows its newest bar again from there.
+    /// </summary>
+    public void GoToTheNewestBar()
+    {
+        _viewIsAsStopLeftIt = false;
+        View.EndAtTheLimit();
+        FitPrices();
+    }
+
+    /// <summary>
+    /// Whether a drag and a wheel step are held to the chart's bars.
+    /// Held again after it was not, the view is brought back to them
+    /// where it stands.
+    /// </summary>
+    public void SetLimitedView(bool limited)
+    {
+        View.LimitedView = limited;
+        if (limited)
+        {
+            DragView(default, free: false);
+        }
     }
 
     /// <summary>

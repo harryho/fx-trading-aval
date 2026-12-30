@@ -256,6 +256,7 @@ public class HeadlessChartSmokeTests
             Height = 640,
             FirstBar = 0,
             BarCount = binding.Bars.Count,
+            FontSize = session.View.Appearance.AxisLabelFontSize,
             Overlays = binding.Overlays,
             Panes = binding.Panes,
             Titles = session.PaneTitles(),

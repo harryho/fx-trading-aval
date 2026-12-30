@@ -152,16 +152,19 @@ public class ChartShiftTests
     }
 
     [Fact]
-    public void A_replays_chart_keeps_room_right_of_the_bar_being_formed_and_the_whole_history_keeps_none()
+    public void The_chart_keeps_room_right_of_its_newest_bar_with_a_replay_under_way_and_with_none()
     {
         AnalysisSession session = Fitted(out ChartHostBinding host);
         Assert.True(session.ChartShift);
-        Assert.Equal(0f, session.View.EndRoom);
-        Assert.Equal(0f, Room(session), 1);
+
+        // The whole history, before any replay.
+        Assert.Equal(AnalysisSession.ChartShiftRoom, session.View.EndRoom);
+        Assert.Equal(48f, Room(session), 1);
+        Assert.True(session.View.EndsAtTheLimit);
 
         session.Replay.Play();
         Painted(session, host);
-        Assert.Equal(AnalysisSession.ReplayEndRoom, session.View.EndRoom);
+        Assert.Equal(AnalysisSession.ChartShiftRoom, session.View.EndRoom);
         Assert.Equal(48f, Room(session), 1);
         Assert.True(session.View.EndsAtTheLimit);
 
@@ -188,25 +191,32 @@ public class ChartShiftTests
         Painted(session, host);
         Assert.Equal(48f, Room(session), 1);
 
-        // The whole history keeps no room: where the view stands, its
-        // bars run on through what was the room, and a drag to its
-        // newest bar ends at the plot's edge.
+        // The whole history keeps the same room: where the view stands,
+        // its bars run on through what was the replay's room, and a
+        // drag to its newest bar stops the room short of the plot's edge.
         session.Replay.Stop();
         Painted(session, host);
-        Assert.Equal(0f, session.View.EndRoom);
+        Assert.Equal(AnalysisSession.ChartShiftRoom, session.View.EndRoom);
         Assert.Equal(3300, session.Bars.Count);
         Assert.True(Room(session) < 0f, "the plot is empty right of the history's bars");
         session.DragView(new Pt(-100000f, 0f), free: false);
-        Assert.Equal(0f, Room(session), 1);
+        Assert.Equal(48f, Room(session), 1);
+        Assert.True(session.View.EndsAtTheLimit);
 
-        // The switch is the replay's: with none under way it makes no room.
+        // One switch, with no replay as with one: off, the view that
+        // ended at the newest bar ends at the plot's edge, and on again
+        // it has its room back.
         session.SetChartShift(false);
-        session.SetChartShift(true);
+        Painted(session, host);
         Assert.Equal(0f, session.View.EndRoom);
+        Assert.Equal(0f, Room(session), 1);
+        session.SetChartShift(true);
+        Painted(session, host);
+        Assert.Equal(48f, Room(session), 1);
     }
 
     [Fact]
-    public void A_replay_stopped_at_the_historys_end_gives_its_room_up()
+    public void A_replay_stopped_at_the_historys_end_keeps_its_room()
     {
         AnalysisSession session = Fitted(out ChartHostBinding host);
         session.Replay.Play();
@@ -220,12 +230,35 @@ public class ChartShiftTests
         Assert.True(session.Replay.AtEnd);
         Assert.Equal(48f, Room(session), 1);
 
-        // There is no bar to come in where the room was, and the
-        // history's chart leaves no plot empty right of its newest bar.
+        // There is no bar to come in where the room was: the history's
+        // chart ends where the replay's did.
+        float pan = session.View.ViewPan;
         session.Replay.Stop();
         Painted(session, host);
-        Assert.Equal(0f, Room(session), 1);
+        Assert.Equal(48f, Room(session), 1);
+        Assert.Equal(pan, session.View.ViewPan);
         Assert.True(session.View.EndsAtTheLimit);
+    }
+
+    [Fact]
+    public void A_view_with_few_bars_is_fitted_with_the_room_kept_at_its_end()
+    {
+        AppConst.InitAppSettings();
+        var session = new AnalysisSession(Symbol.GBPUSD);
+        session.LoadBars(DrawingFixture.MinuteBars(40));
+        var host = new ChartHostBinding();
+        host.Bind(session, ChartHeight);
+        Painted(session, host);
+
+        // Forty bars do not fill the plot: they are spread from its left
+        // edge to the room, and not into it.
+        ChartViewState view = session.View;
+        Assert.Equal(view.PlotArea.X, view.PixelAt(new Pt(0f, 0f)).X, 1);
+        Assert.Equal(48f, Room(session), 1);
+
+        session.SetChartShift(false);
+        session.FitView();
+        Assert.Equal(0f, Room(session), 1);
     }
 
     [Fact]

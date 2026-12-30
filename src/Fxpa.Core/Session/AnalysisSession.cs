@@ -20,6 +20,7 @@ public sealed partial class AnalysisSession
     public AnalysisSession(Symbol symbol)
     {
         Symbol = symbol;
+        View.EndRoom = ChartShiftRoom;
     }
 
     public Symbol Symbol { get; }

@@ -691,7 +691,10 @@ public class ReplayWorkflowTests
             Assert.False(stage.Session.View.EndsAtTheLimit);
             Fxpa.Core.Charting.RectF window = stage.Session.View.DrawingSpaceWindow();
             int atTheEdge = (int)(window.Right / stage.Session.View.Pitch);
-            Assert.InRange(atTheEdge, 2890, 2910);
+
+            // Four hundred columns back at a pixel a bar, from a view
+            // that ended the chart shift's 48 short of the plot's edge.
+            Assert.InRange(atTheEdge, 2938, 2958);
             stage.Shot("dragged-back");
 
             stage.Click(stage.Workspace.ReplayPlayButton);

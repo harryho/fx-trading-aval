@@ -112,7 +112,7 @@ public static class AppearanceSchemes
             ItemMargin: 2f,
             LabelsMargin: 10,
             LabelsTopMargin: 5,
-            AxisLabelFontSize: 8,
+            AxisLabelFontSize: 11,
             LabelFontSize: 8,
             TitleFontSize: 10,
             ShowActualSpaceGrid: false,

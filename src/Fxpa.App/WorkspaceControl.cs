@@ -47,6 +47,8 @@ public sealed partial class WorkspaceControl : ContentControl
     private readonly MenuItem _cursorItem = new() { Header = "_Cursor", ToggleType = MenuItemToggleType.CheckBox };
     private readonly MenuItem _crosshairItem = new() { Header = "_Crosshair", ToggleType = MenuItemToggleType.CheckBox };
     private readonly MenuItem _chartShiftItem = new() { Header = "Chart _shift", ToggleType = MenuItemToggleType.CheckBox };
+    private readonly MenuItem _limitViewItem = new() { Header = "_Limit view", ToggleType = MenuItemToggleType.CheckBox };
+    private readonly MenuItem _newestBarItem = new() { Header = "Go to _newest bar" };
     private readonly MenuItem _deleteItem = new() { Header = "_Delete selected" };
     private readonly MenuItem _indicatorsItem = new() { Header = "_Indicators…" };
     private readonly MenuItem _indicatorsStandIn = new() { Header = "_Indicators…" };

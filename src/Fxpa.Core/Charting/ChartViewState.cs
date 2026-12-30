@@ -183,7 +183,11 @@ public sealed class ChartViewState
 
         if (horizontal)
         {
-            ViewZoom = PlotArea.Width / rectangle.Width;
+            // A fit of the whole series leaves the room kept at its
+            // end empty: a series too short to fill the plot is spread
+            // from the plot's left edge to that room, and not into it.
+            float width = fittingRectangle is null && PlotArea.Width > EndRoom ? PlotArea.Width - EndRoom : PlotArea.Width;
+            ViewZoom = width / rectangle.Width;
             EnforceHorizontalFloor();
 
             // The placement puts the rectangle's left edge at the plot

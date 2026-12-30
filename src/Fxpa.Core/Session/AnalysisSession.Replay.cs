@@ -13,10 +13,10 @@ namespace Fxpa.Core.Session;
 public sealed partial class AnalysisSession
 {
     /// <summary>
-    /// The room, in pixels, a replay's chart keeps right of its newest
-    /// bar while the chart shift is on: six bars at their natural width.
+    /// The room, in pixels, the chart keeps right of its newest bar
+    /// while the chart shift is on: six bars at their natural width.
     /// </summary>
-    public const float ReplayEndRoom = 48f;
+    public const float ChartShiftRoom = 48f;
 
     private SessionReplay? _replay;
     private bool _followOwed;
@@ -28,10 +28,10 @@ public sealed partial class AnalysisSession
     private bool _viewIsAsStopLeftIt;
 
     /// <summary>
-    /// Whether a replay's chart keeps room right of its newest bar, so
-    /// the bar being formed and the marks at it are not at the plot's
-    /// very edge. The chart of the whole history is never shifted: it
-    /// ends at the plot's edge, as the source's does.
+    /// Whether the chart keeps room right of its newest bar, so the
+    /// newest bar, the bar a replay is forming and the marks at it are
+    /// not at the plot's very edge. One switch, with a replay under way
+    /// and with none; the source's chart has no such room.
     /// </summary>
     public bool ChartShift { get; private set; } = true;
 
@@ -115,13 +115,13 @@ public sealed partial class AnalysisSession
     }
 
     /// <summary>
-    /// Gives the view the room the chart shift keeps while a replay is
-    /// under way, and takes it back when there is none. A view that
-    /// ended at the newest bar is owed its new end.
+    /// Gives the view the room the chart shift keeps, and takes it back
+    /// when the shift is off. A view that ended at the newest bar is
+    /// owed its new end.
     /// </summary>
     private void KeepEndRoom()
     {
-        float room = ChartShift && _replay is { IsActive: true } ? ReplayEndRoom : 0f;
+        float room = ChartShift ? ChartShiftRoom : 0f;
         if (View.EndRoom == room)
         {
             return;
@@ -153,9 +153,9 @@ public sealed partial class AnalysisSession
     /// the view left where the replay stood: the bars the trader was
     /// watching and the marks of the orders just made stay in sight,
     /// and the bars the replay had not reached come in at their right.
-    /// The room the chart shift kept is given up, and the next paint
-    /// settles the view as a drag of no length would. The view is the
-    /// replay's leaving and not a start the trader chose.
+    /// The next paint settles the view as a drag of no length would.
+    /// The view is the replay's leaving and not a start the trader
+    /// chose.
     /// </summary>
     internal void ShowTheHistoryWhereTheReplayStood()
     {
@@ -163,7 +163,6 @@ public sealed partial class AnalysisSession
         _readableOwed = false;
         _settleOwed = true;
         _viewIsAsStopLeftIt = true;
-        View.EndRoom = 0f;
         _bars = IntervalBucketer.Bucket(Feedstock, Period);
         RecomputeIndicators();
         RaiseDataUpdated(DataUpdateKind.Tick);

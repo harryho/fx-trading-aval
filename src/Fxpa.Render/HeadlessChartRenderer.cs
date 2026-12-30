@@ -214,7 +214,8 @@ public static class HeadlessChartRenderer
         foreach (XAxisTick tick in pane.XTicks)
         {
             canvas.DrawLine(tick.PixelX, pane.PlotArea.Bottom, tick.PixelX, tick.TickBottomY, labelPaint);
-            if (pane.ShowXLabels && tick.Label.Length > 0)
+            if (pane.ShowXLabels && tick.Label.Length > 0
+                && AxisLayout.TimeLabelFits(tick.PixelX, font.MeasureText(tick.Label), pane.PlotArea))
             {
                 canvas.DrawText(tick.Label, tick.PixelX, tick.LabelY - ascent, SKTextAlign.Left, font, labelPaint);
             }

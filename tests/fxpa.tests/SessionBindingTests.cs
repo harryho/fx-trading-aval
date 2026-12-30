@@ -35,6 +35,10 @@ public class SessionBindingTests
     {
         AppConst.InitAppSettings();
         var session = new AnalysisSession(Symbol.GBPUSD);
+        // These facts are of the view's own arithmetic, from the plot's
+        // one edge to the other: the room the chart shift keeps at the
+        // end has facts of its own.
+        session.SetChartShift(false);
         session.LoadBars(MinuteBars(120));
         return session;
     }
@@ -187,6 +191,7 @@ public class SessionBindingTests
     {
         AppConst.InitAppSettings();
         var session = new AnalysisSession(Symbol.GBPUSD);
+        session.SetChartShift(false);
         session.LoadBars(MinuteBars(1000));
 
         var host = new ChartHostBinding();

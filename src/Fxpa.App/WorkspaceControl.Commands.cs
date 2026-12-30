@@ -111,14 +111,23 @@ public sealed partial class WorkspaceControl
         chart.Items.Add(ChartItem("Zoom _In", ChartContextMenu.ZoomInItem, new KeyGesture(Key.OemPlus, KeyModifiers.Control)));
         chart.Items.Add(ChartItem("Zoom _Out", ChartContextMenu.ZoomOutItem, new KeyGesture(Key.OemMinus, KeyModifiers.Control)));
         chart.Items.Add(ChartItem("_Fit screen", ChartContextMenu.FitScreenItem, new KeyGesture(Key.D0, KeyModifiers.Control)));
+        _newestBarItem.InputGesture = new KeyGesture(Key.End);
+        _newestBarItem.Click += (_, _) => GoToNewestBar();
+        ToolTip.SetTip(_newestBarItem, "Brings the newest bar back into view. A replay's chart follows its newest bar again from there.");
+        chart.Items.Add(_newestBarItem);
         chart.Items.Add(new Separator());
         chart.Items.Add(period);
         chart.Items.Add(_indicatorsItem);
         chart.Items.Add(new Separator());
         chart.Items.Add(BuildReplayMenu());
         _chartShiftItem.Click += (_, _) => _editor.ToggleChartShift();
-        ToolTip.SetTip(_chartShiftItem, "Keeps room right of the newest bar while a replay is under way, so the bar being formed is not at the chart's edge.");
+        ToolTip.SetTip(_chartShiftItem, "Keeps room right of the newest bar, so it is not at the chart's very edge.");
         chart.Items.Add(_chartShiftItem);
+        _limitViewItem.Click += (_, _) => _editor.ToggleLimitView();
+        ToolTip.SetTip(
+            _limitViewItem,
+            "Stops a drag and the wheel at the oldest and the newest bar. Off, the chart moves past them; a drag with Ctrl held always does.");
+        chart.Items.Add(_limitViewItem);
 
         _cursorItem.InputGesture = new KeyGesture(Key.Escape);
         _cursorItem.Click += (_, _) => ChooseCursor();
@@ -345,10 +354,19 @@ public sealed partial class WorkspaceControl
     /// The keys that work anywhere in the window: Escape puts an armed
     /// tool down, Alt with a digit takes up a drawing tool as a click on
     /// its button does, Control with plus, minus or zero zooms and
-    /// fits, and F5 and F6 play and step the replay.
+    /// fits, F5 and F6 play and step the replay, and End goes to the
+    /// newest bar. A key the control with the keyboard has used itself,
+    /// as a box uses End for its caret, never comes here.
     /// </summary>
     private void OnKeyDownAnywhere(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.End && e.KeyModifiers == KeyModifiers.None)
+        {
+            GoToNewestBar();
+            e.Handled = true;
+            return;
+        }
+
         if (e.KeyModifiers == KeyModifiers.None && e.Key is Key.F5 or Key.F6)
         {
             if (e.Key == Key.F5)
@@ -400,6 +418,12 @@ public sealed partial class WorkspaceControl
             ChooseTool(Tools[tool].Kind);
             e.Handled = true;
         }
+    }
+
+    private void GoToNewestBar()
+    {
+        _editor.GoToNewestBar();
+        _chart.Refresh();
     }
 
     private void SyncTools()
@@ -455,6 +479,7 @@ public sealed partial class WorkspaceControl
         Press(_crosshair, crosshair);
         _crosshairItem.IsChecked = crosshair;
         _chartShiftItem.IsChecked = _editor.ChartShift;
+        _limitViewItem.IsChecked = _editor.LimitView;
         foreach (KeyValuePair<string, MenuItem> scheme in _schemeItems)
         {
             scheme.Value.IsChecked = view is not null && scheme.Key == view.Scheme.ToString();
