@@ -201,6 +201,73 @@ public class OrderTablesTests
     }
 
     [Fact]
+    public void The_closed_orders_run_by_when_they_closed_and_not_by_their_tickets()
+    {
+        AnalysisSession session = Replaying();
+        session.PlaceOrder(OrderSide.Buy, "0.10", "", "");
+        session.PlaceOrder(OrderSide.Sell, "0.10", "", "");
+
+        // The second order is closed at 10:00 and the first a bar later.
+        session.Replay.Pulse();
+        session.CloseOrder(2, "0.10");
+        session.Replay.StepBar();
+        session.Replay.StepBar();
+        session.CloseOrder(1, "0.10");
+
+        IReadOnlyList<PanelRow> rows = OrderTables.Closed(session);
+        Assert.Equal(new[] { 1, 2 }, rows.Select(row => row.Key));
+        Assert.Equal(new[] { "31/12/2010 10:01", "31/12/2010 10:00" }, rows.Select(row => row.Cells[8]));
+    }
+
+    [Fact]
+    public void An_order_closed_in_parts_says_how_the_last_of_them_closed()
+    {
+        AnalysisSession session = Replaying();
+
+        // The trader closes a part at the start, and the first tick
+        // stops the rest out.
+        session.PlaceOrder(OrderSide.Sell, "0.10", "1.5490", "");
+        session.CloseOrder(1, "0.04");
+        session.Replay.Pulse();
+
+        PanelRow row = OrderTables.Closed(session).Single();
+        Assert.Equal("stop loss", row.Cells[5]);
+        Assert.Equal("-38.00", row.Cells[3]);
+        Assert.Equal("Closed in 2 parts: 0.04 at 1.5437 (trader), 0.06 at 1.5497 (stop loss)", row.Tip);
+        Assert.Equal("Order #1 stopped out at 1.5497: -38.00 USD, -38.0 pips.", session.TradeNote.Text);
+    }
+
+    [Fact]
+    public void A_result_of_nought_is_no_loss_open_or_closed()
+    {
+        AnalysisSession session = Replaying();
+        session.Replay.Pulse();
+        session.PlaceOrder(OrderSide.Buy, "0.10", "", "");
+
+        // Bought at 1.5497; fourteen ticks on, the bid stands there.
+        for (int tick = 0; tick < 14; tick++)
+        {
+            session.Replay.Pulse();
+        }
+
+        Assert.Equal(1.5497, session.Quote!.Value.Bid);
+        PanelRow open = OrderTables.Open(session).Single();
+        Assert.Equal(new[] { "0.00", "0.0" }, open.Cells.Skip(7));
+        Assert.False(open.Loss);
+        Assert.DoesNotContain(true, open.ColouredCells);
+
+        session.CloseOrder(1, "0.10");
+        PanelRow closed = OrderTables.Closed(session).Single();
+        Assert.Equal(new[] { "0.00", "0.0" }, closed.Cells.Skip(3).Take(2));
+        Assert.Equal("0", closed.Cells[10]);
+        Assert.False(closed.Loss);
+        Assert.DoesNotContain(true, closed.ColouredCells);
+        Assert.Equal(
+            "Net 0.00 USD · Trades 1 · Wins 0 · Losses 0 · Gross profit 0.00 · Gross loss 0.00",
+            OrderTables.Summary(session));
+    }
+
+    [Fact]
     public void A_take_profit_row_says_take_profit_and_a_figure_is_written_the_same_on_every_machine()
     {
         AnalysisSession session = Replaying();

@@ -231,6 +231,10 @@ public class TradingWorkflowTests
         /// <summary>The colour of the chrome's plain words.</summary>
         public Color PlainInk => ((ISolidColorBrush)Workspace.Foreground!).Color;
 
+        /// <summary>The colour of the ticket's labels: the chrome's muted text.</summary>
+        public Color MutedInk
+            => Ink(((Panel)Workspace.TicketLots.Parent!).Children.OfType<TextBlock>().First());
+
         public double Left(Control control) => control.TranslatePoint(new Point(0, 0), Window)!.Value.X;
 
         public double Right(Control control) => Left(control) + control.Bounds.Width;
@@ -300,6 +304,12 @@ public class TradingWorkflowTests
             Assert.Equal(IdleHint, stage.Note);
             Assert.False(workspace.TradeNoteIsARefusal);
 
+            // Guidance is written quietly: in the labels' muted colour, at their weight.
+            TextBlock hint = stage.Drawn(IdleHint);
+            Assert.Equal(stage.MutedInk, stage.Ink(hint));
+            Assert.NotEqual(stage.PlainInk, stage.MutedInk);
+            Assert.Equal(FontWeight.Normal, hint.FontWeight);
+
             // A tab's caption is read as any other word of the chrome,
             // and the chosen tab's is the heavier of the two. The words
             // under a tab keep their own weight.
@@ -356,6 +366,10 @@ public class TradingWorkflowTests
             stage.Click(workspace.BuyButton);
             Assert.Equal("Order #1: bought 0.10 at 1.5437.", stage.Note);
             Assert.False(workspace.TradeNoteIsARefusal);
+
+            // A thing done is written as the chrome's plain words are, and heavier than guidance.
+            Assert.Equal(stage.PlainInk, stage.Ink(stage.Drawn(stage.Note)));
+            Assert.Equal(FontWeight.SemiBold, stage.Drawn(stage.Note).FontWeight);
             Assert.Equal("Orders (1)", workspace.OrdersTabCaption);
             Assert.Equal(new[] { "#1", "Buy", "0.10", "1.5437", "", "", "1.5435", "-2.00", "-2.0" }, stage.Open.RowCells(0));
             Assert.Equal("\u25B2", stage.Open.RowGlyph(0));
@@ -599,6 +613,7 @@ public class TradingWorkflowTests
             Assert.True(workspace.TradeNoteIsARefusal);
             Assert.Equal("0.5", stage.Open.CloseBox(0)!.Text);
             Assert.Equal(1, stage.Open.RowCount);
+            Assert.Equal(FontWeight.SemiBold, stage.Drawn(stage.Note).FontWeight);
             stage.Shot("too-many-lots");
 
             // An emptied box is told the most this order can close.

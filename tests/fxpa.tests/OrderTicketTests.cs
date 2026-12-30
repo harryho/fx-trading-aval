@@ -145,6 +145,27 @@ public class OrderTicketTests
     }
 
     [Fact]
+    public void A_second_part_closed_at_another_price_is_noted_with_its_own_money()
+    {
+        AnalysisSession session = Replaying();
+        SimulatedOrder buy = session.PlaceOrder(OrderSide.Buy, "0.10", "", "")!;
+        session.Replay.Pulse();
+        Assert.True(session.CloseOrder(buy.Ticket, "0.04"));
+        Assert.Equal("Order #1: closed 0.04 at 1.5495 for +23.20 USD, 0.06 still open.", session.TradeNote.Text);
+
+        // Two ticks on the bid is a pip higher: this part's money is
+        // its own, and not what the order has realised so far.
+        Assert.Equal(2, session.Replay.Pulse() + session.Replay.Pulse());
+        Assert.Equal(1.5496, session.Quote!.Value.Bid);
+        Assert.True(session.CloseOrder(buy.Ticket, "0.03"));
+        Assert.Equal("Order #1: closed 0.03 at 1.5496 for +17.70 USD, 0.03 still open.", session.TradeNote.Text);
+
+        // The close of the rest gives the order's whole result.
+        Assert.True(session.CloseOrder(buy.Ticket, "0.03"));
+        Assert.Equal("Order #1 closed at 1.5496: +58.60 USD, +58.6 pips.", session.TradeNote.Text);
+    }
+
+    [Fact]
     public void An_order_is_closed_in_part_or_whole_by_the_lots_typed_and_the_note_gives_the_result()
     {
         AnalysisSession session = Replaying();
@@ -245,6 +266,24 @@ public class OrderTicketTests
         Assert.Equal(
             new TradeNote("2 orders closed: #1 stop loss -62.00, #2 take profit +63.00 USD.", TradeNoteKind.Done),
             session.TradeNote);
+    }
+
+    [Fact]
+    public void A_stop_met_a_pulse_after_another_is_noted_alone()
+    {
+        AnalysisSession session = Replaying();
+        session.PlaceOrder(OrderSide.Sell, "0.10", "1.5490", "");
+        session.Replay.Pulse();
+        Assert.Equal("Order #1 stopped out at 1.5497: -62.00 USD, -62.0 pips.", session.TradeNote.Text);
+
+        // Sold at 1.5495 and stopped a pip above the ask: the tick
+        // after next reaches it, and the note is of this order alone.
+        session.PlaceOrder(OrderSide.Sell, "0.10", "1.5498", "");
+        session.Replay.Pulse();
+        Assert.Equal("Order #2: sold 0.10 at 1.5495, stop loss 1.5498.", session.TradeNote.Text);
+        session.Replay.Pulse();
+        Assert.Equal("Order #2 stopped out at 1.5498: -3.00 USD, -3.0 pips.", session.TradeNote.Text);
+        Assert.Equal(new[] { 2 }, session.Orders.Swept.Select(order => order.Ticket));
     }
 
     [Fact]
