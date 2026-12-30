@@ -7,6 +7,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Fxpa.App;
 using Fxpa.Core;
+using Fxpa.Core.Charting;
 using Fxpa.Core.Data;
 using Fxpa.Core.Indicators;
 using Fxpa.Core.Session;
@@ -190,7 +191,7 @@ public class WorkspaceChartTests
 
             // The rising candle's outline is the render layer's own colour,
             // and the overlay's colour is the one the workspace wrote.
-            Assert.True(colours.Contains("#FF0000"),
+            Assert.True(colours.Contains(DirectionColours.Up.Line),
                 $"the candle's outline is not among the chart's pixels: {string.Join(" ", colours.OrderBy(c => c))}");
             Assert.True(colours.Contains("#FF00FE"),
                 $"the edited colour is not among the chart's pixels: {string.Join(" ", colours.OrderBy(c => c))}");

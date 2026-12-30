@@ -311,7 +311,7 @@ public class WorkspaceViewTests
         /// <summary>
         /// How many pixels of the price plot, between two of its columns
         /// and within a band of its height given by fractions from the
-        /// top, are a candle's. The painter draws a candle in these three
+        /// top, are a candle's. The painter draws a candle in these two
         /// colours, unblended, and nothing else in a plot with no drawing
         /// on it.
         /// </summary>
@@ -326,7 +326,7 @@ public class WorkspaceViewTests
                 {
                     SKColor pixel = frame.GetPixel(x, y);
                     string hex = $"#{pixel.Red:X2}{pixel.Green:X2}{pixel.Blue:X2}";
-                    if (hex is "#FF0000" or "#32CD32" or "#008000")
+                    if (hex == DirectionColours.Up.Line || hex == DirectionColours.Down.Line)
                     {
                         count++;
                     }

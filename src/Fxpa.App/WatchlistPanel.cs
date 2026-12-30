@@ -16,10 +16,10 @@ namespace Fxpa.App;
 /// The watchlist: one row per session symbol under the three live
 /// headers, and a short muted note on where a price comes from and why
 /// a row has none - the source showed bare empty columns and said
-/// nothing. A row whose bid last rose shows it in red under an arrow
-/// that points up, and one whose bid last fell in green under an arrow
-/// that points down: the source's colours, and the chart's own for a
-/// rising and a falling candle. The row of the symbol on the chart is
+/// nothing. A row whose bid last rose shows it in green under an arrow
+/// that points up, and one whose bid last fell in red under an arrow
+/// that points down: the chart's own colours for a rising and a
+/// falling candle. The row of the symbol on the chart is
 /// marked, and a double-click on a row asks for that symbol's chart, as
 /// the source's list does. The rows scroll under their headers when
 /// there are more than their share of the column shows.

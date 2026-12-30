@@ -16,11 +16,12 @@ namespace Fxpa.Render;
 public static class HeadlessChartRenderer
 {
     // The candle's own colours: the source's series draw their bars with
-    // their own pens, so no scheme role reaches them. A body is filled
-    // in the fall's colour, as the source's one fill brush does.
-    private static readonly SKColor RisingOutline = Colour(DirectionColours.Up.Line);
-    private static readonly SKColor FallingOutline = Colour(DirectionColours.Down.Line);
-    private static readonly SKColor BarFill = Colour(DirectionColours.Down.Solid);
+    // their own pens, so no scheme role reaches them. A candle is one
+    // colour, its body's fill the same as its outline and its shadows.
+    // The source fills every body with one green brush, which gives a
+    // rising candle too narrow for an outline the fall's body.
+    private static readonly SKColor Rising = Colour(DirectionColours.Up.Line);
+    private static readonly SKColor Falling = Colour(DirectionColours.Down.Line);
     private static readonly SKColor Volume = new(0xDC, 0xDC, 0xDC);
 
     // The selected look is the source's own: a light grey square on a
@@ -155,9 +156,10 @@ public static class HeadlessChartRenderer
             Style = SKPaintStyle.Stroke,
             PathEffect = SKPathEffect.CreateDash(new float[] { 3f, 3f }, 0f),
         };
-        using var risingPaint = new SKPaint { Color = RisingOutline, StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
-        using var fallingPaint = new SKPaint { Color = FallingOutline, StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
-        using var fillPaint = new SKPaint { Color = BarFill, IsAntialias = false, Style = SKPaintStyle.Fill };
+        using var risingPaint = new SKPaint { Color = Rising, StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
+        using var fallingPaint = new SKPaint { Color = Falling, StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
+        using var risingFill = new SKPaint { Color = Rising, IsAntialias = false, Style = SKPaintStyle.Fill };
+        using var fallingFill = new SKPaint { Color = Falling, IsAntialias = false, Style = SKPaintStyle.Fill };
         using var volumePaint = new SKPaint { Color = Volume, StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
         using var labelPaint = new SKPaint { Color = Colour(palette.AxisLabelColour), IsAntialias = true };
 
@@ -168,7 +170,7 @@ public static class HeadlessChartRenderer
             DrawGrid(canvas, pane, gridPaint);
             DrawAxis(canvas, pane, font, labelPaint);
             DrawDrawings(canvas, pane, underSeries: true);
-            DrawSeries(canvas, pane, risingPaint, fallingPaint, fillPaint, volumePaint);
+            DrawSeries(canvas, pane, risingPaint, fallingPaint, risingFill, fallingFill, volumePaint);
             DrawOverlay(canvas, pane, overlayIndex, labelPaint);
             DrawDrawings(canvas, pane, underSeries: false);
             DrawOrderMarks(canvas, pane);
@@ -228,7 +230,8 @@ public static class HeadlessChartRenderer
         PaneSurface pane,
         SKPaint risingPaint,
         SKPaint fallingPaint,
-        SKPaint fillPaint,
+        SKPaint risingFill,
+        SKPaint fallingFill,
         SKPaint volumePaint)
     {
         canvas.Save();
@@ -246,7 +249,8 @@ public static class HeadlessChartRenderer
 
         foreach (CandleShape candle in pane.Candles)
         {
-            SKPaint outline = candle.Direction == BarDirection.Rising ? risingPaint : fallingPaint;
+            bool rising = candle.Direction == BarDirection.Rising;
+            SKPaint outline = rising ? risingPaint : fallingPaint;
 
             PixelRect body = DrawingSpace.ToPixels(
                 pane.Transform,
@@ -255,7 +259,7 @@ public static class HeadlessChartRenderer
 
             if (candle.FillsBody)
             {
-                canvas.DrawRect(rect, fillPaint);
+                canvas.DrawRect(rect, rising ? risingFill : fallingFill);
             }
 
             if (candle.DrawsBodyOutline)

@@ -18,7 +18,7 @@ namespace fxpa.tests;
 public class DrawingPaintTests
 {
     private const string Salmon = DrawingSet.DefaultColour;
-    private const string CandleFill = "#008000";
+    private static readonly string CandleFill = DirectionColours.Down.Line;
 
     /// <summary>A pixel of the price plot, as fractions of its width and height.</summary>
     private static Pt InPlot(AnalysisSession session, float across, float down)

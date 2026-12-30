@@ -39,7 +39,10 @@ public static class OrderMarkGeometry
     /// <summary>How far the next mark on the same side of a bar starts from this one, in this one's heights.</summary>
     public const float StackStep = 1.1f;
 
-    /// <summary>The colours of the source's own arrow pictures, for a mark that points up and one that points down.</summary>
+    /// <summary>
+    /// The colours of a mark that points up and of one that points down:
+    /// the two of the source's arrow pictures, each on the other's arrow.
+    /// </summary>
     public static string UpColour => DirectionColours.Up.Mark;
 
     public static string DownColour => DirectionColours.Down.Mark;
