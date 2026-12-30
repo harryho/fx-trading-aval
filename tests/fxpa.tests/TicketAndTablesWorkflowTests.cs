@@ -190,6 +190,19 @@ public class TicketAndTablesWorkflowTests
             Assert.Equal(NarrowHeaders, stage.ShownHeaders(stage.Closed));
             Assert.False(stage.ScrollsSideways(stage.Closed));
 
+            // An order closed while the narrow table is on the screen
+            // takes its row with the same columns left out.
+            stage.Click(workspace.OrdersTab);
+            stage.Click(workspace.ReplayPlayButton);
+            stage.Click(workspace.BuyButton);
+            stage.Click(workspace.StatisticsTab);
+            int closedBefore = stage.Closed.RowCount;
+            stage.Click(workspace.ReplayStopButton);
+            Assert.Equal(closedBefore + 1, stage.Closed.RowCount);
+            Assert.Equal(NarrowHeaders, stage.ShownHeaders(stage.Closed));
+            Assert.All(stage.HeadersAndCells(stage.Closed, 0), text => Assert.Equal(text.Held, text.Drawn));
+            Assert.False(stage.ScrollsSideways(stage.Closed));
+
             // The open orders have every column in every window.
             stage.Click(workspace.OrdersTab);
             Assert.Equal(stage.Open.Headers, stage.ShownHeaders(stage.Open));

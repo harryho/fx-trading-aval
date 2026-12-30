@@ -328,7 +328,8 @@ public class CorePurityTests
                 declaringType == "Fxpa.Core.Session.SessionIndicator"
                 || (declaringType == "Fxpa.Core.Session.AnalysisSession"
                     && memberName is "get_Indicators" or "AddIndicator" or "RemoveIndicator" or "SetPeriod"
-                        or "PlaceOrder" or "DecreaseOrder" or "CloseOrder" or "SetChartShift")
+                        or "PlaceOrder" or "DecreaseOrder" or "CloseOrder" or "SetChartShift"
+                        or "SetLimitedView" or "GoToTheNewestBar")
                 || (declaringType == "Fxpa.Core.Trading.OrderBook"
                     && memberName is "Open" or "Decrease" or "Close" or "CloseAll" or "Sweep" or "Clear" or "Refuse")
                 || (declaringType == "Fxpa.Core.Indicators.IndicatorProperty" && memberName == "Write")
@@ -374,7 +375,8 @@ public class CorePurityTests
             bool movesTheViewItself =
                 (declaringType == "Fxpa.Core.Charting.ChartViewState"
                     && memberName is "Pan" or "PanAcross" or "Zoom" or "ZoomAcross" or "ZoomVertical"
-                        or "FitToScreen" or "ScrollToEnd" or "EndAtTheLimit" or "SyncGeometry" or "set_EndRoom")
+                        or "FitToScreen" or "ScrollToEnd" or "EndAtTheLimit" or "SyncGeometry" or "set_EndRoom"
+                        or "set_LimitedView")
                 || declaringType is "Fxpa.Core.Charting.WheelDispatch" or "Fxpa.Core.Charting.WheelDecision"
                 || (declaringType == "Fxpa.Core.Session.AnalysisSession" && memberName == "FitPrices");
 
@@ -382,6 +384,84 @@ public class CorePurityTests
                 movesTheViewItself,
                 $"Fxpa.App.dll references {declaringType}::{memberName} - "
                 + "the app moves the view through the session's moves only");
+        }
+    }
+
+    [Fact]
+    public void The_traders_own_folders_are_named_by_the_interactive_entry_alone()
+    {
+        // A smoke run or a test's window that named them would read and
+        // overwrite the trader's settings and fill the trader's log folder.
+        const string entry = "private static int RunInteractive()";
+        foreach (string file in Directory.EnumerateFiles(
+                     Path.Combine(RepoRoot(), "src", "Fxpa.App"), "*.cs", SearchOption.AllDirectories))
+        {
+            string text = File.ReadAllText(file);
+            if (Path.GetFileName(file) != "Program.cs")
+            {
+                Assert.False(
+                    text.Contains("AppFolders.", StringComparison.Ordinal),
+                    $"{file} names the trader's own folders - only the interactive entry does");
+                continue;
+            }
+
+            int at = text.IndexOf(entry, StringComparison.Ordinal);
+            Assert.True(at > 0, "the interactive entry was not found");
+            Assert.DoesNotContain("AppFolders.", text.Substring(0, at));
+            Assert.Equal(2, Regex.Matches(text.Substring(at), @"AppFolders\.").Count);
+        }
+    }
+
+    [Fact]
+    public void The_interactive_entry_ends_the_program_with_the_code_a_failed_start_gives()
+    {
+        // The entry starts a desktop lifetime and cannot be run here,
+        // so its text is read: the code the start-up gives up with goes
+        // to the lifetime as it is, and it is one a script reads as a
+        // failure.
+        string text = File.ReadAllText(Path.Combine(RepoRoot(), "src", "Fxpa.App", "Program.cs"));
+        Assert.Contains("startup.GaveUp += code => lifetime.Shutdown(code);", text);
+        Assert.InRange(Fxpa.App.Startup.FailedStartExit, 1, 255);
+    }
+
+    [Fact]
+    public void The_watch_for_faults_nobody_caught_has_one_home()
+    {
+        foreach (string project in new[] { "Fxpa.Core", "Fxpa.Render", "Fxpa.App" })
+        {
+            foreach (string file in Directory.EnumerateFiles(
+                         Path.Combine(RepoRoot(), "src", project), "*.cs", SearchOption.AllDirectories))
+            {
+                string text = File.ReadAllText(file);
+                bool watches = text.Contains("UnhandledException +=", StringComparison.Ordinal)
+                               || text.Contains("UnobservedTaskException +=", StringComparison.Ordinal);
+                Assert.True(
+                    !watches || Path.GetFileName(file) == "Startup.cs",
+                    $"{file} watches for faults nobody caught - the start-up is the one home of that watch");
+            }
+        }
+    }
+
+    [Fact]
+    public void The_app_reads_and_writes_the_settings_through_the_cores_file_only()
+    {
+        // The file's format has one home. The check is the app's
+        // compiled type references, so a second writer cannot hide
+        // behind a wording a source scan does not know.
+        string appAssemblyPath = Path.Combine(AppContext.BaseDirectory, "Fxpa.App.dll");
+        using var stream = File.OpenRead(appAssemblyPath);
+        using var peReader = new PEReader(stream);
+        MetadataReader reader = peReader.GetMetadataReader();
+
+        foreach (TypeReferenceHandle handle in reader.TypeReferences)
+        {
+            TypeReference type = reader.GetTypeReference(handle);
+            string space = reader.GetString(type.Namespace);
+            Assert.False(
+                space.StartsWith("System.Text.Json", StringComparison.Ordinal)
+                || space.StartsWith("System.Xml", StringComparison.Ordinal),
+                $"Fxpa.App.dll references {space}.{reader.GetString(type.Name)} - "
+                + "the settings file is read and written by the core alone");
         }
     }
 

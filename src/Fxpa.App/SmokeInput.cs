@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
@@ -11,6 +12,7 @@ using Fxpa.Core.Charting;
 using Fxpa.Core.Drawings;
 using Fxpa.Core.Indicators;
 using Fxpa.Core.Session;
+using Fxpa.Core.Settings;
 
 // The framework's name for this one stays reachable under its qualified
 // name; the file's plain name is the rewrite's own.
@@ -366,6 +368,50 @@ internal static class SmokeInput
         {
             Console.WriteLine("avalonia-smoke replay=NOT-PLAYED-AND-STOPPED-BY-CLICKS-ON-ITS-BUTTONS");
             return 30;
+        }
+
+        // The crosshair: a click on its button turns it on, and with
+        // the pointer over a bar it tags the price and the time on the axes.
+        Click(window, Centre(workspace.CrosshairButton, window));
+        Paint(window);
+        PixelRect plotNow = session.View.PlotArea;
+        Point corner = chart.TranslatePoint(new Point(0, 0), window) ?? new Point(-1, -1);
+        window.MouseMove(new Point(
+            Math.Round(corner.X + plotNow.X + plotNow.Width * 0.4), Math.Round(corner.Y + plotNow.Y + plotNow.Height * 0.4)));
+        Paint(window);
+        CrosshairSurface? lines = chart.Surface?.Crosshair;
+        Console.WriteLine(
+            $"avalonia-smoke crosshair on={session.View.CrosshairVisible} "
+            + $"time=\"{lines?.TimeTag?.Text}\" price=\"{lines?.ValueTag?.Text}\"");
+        if (!session.View.CrosshairVisible || lines?.TimeTag is null || lines.ValueTag is null)
+        {
+            Console.WriteLine("avalonia-smoke crosshair=NOT-TURNED-ON-BY-A-CLICK-OR-NO-TAG-ON-AN-AXIS");
+            return 32;
+        }
+
+        // The settings: what the workspace remembers is written to a
+        // file and read back as it was, in a folder of the gate's own.
+        string folder = Path.Combine(Path.GetTempPath(), "fxpa-smoke-" + Guid.NewGuid().ToString("N"));
+        WorkspaceSettings remembered = workspace.Remembered(new WorkspaceSettings());
+        string? failure = new SettingsStore(folder).Save(remembered);
+        var again = new SettingsStore(folder);
+        bool same = failure is null && again.Load().Equals(remembered) && again.Notes.Count == 0;
+        try
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+        catch (IOException)
+        {
+            // A folder that stays is the temporary folder's to clear.
+        }
+
+        Console.WriteLine(
+            $"avalonia-smoke settings written-and-read-back={same} symbol={remembered.Symbol} "
+            + $"period={remembered.Period} crosshair={remembered.Crosshair}");
+        if (!same || !remembered.Crosshair)
+        {
+            Console.WriteLine("avalonia-smoke settings=NOT-READ-BACK-AS-WRITTEN: " + failure);
+            return 33;
         }
 
         return 0;

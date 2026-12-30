@@ -221,6 +221,7 @@ public class CrosshairLayoutTests
         // The RSI runs from nought to a hundred: the tag reads its own scale, not a price.
         float read = float.Parse(crosshair.ValueTag!.Text, CultureInfo.InvariantCulture);
         Assert.InRange(read, 0f, 100f);
+        Assert.Equal(ReadoutText.Value(CrosshairLayout.ValueAt(surface.Panes[1], pointer.Y)), crosshair.ValueTag.Text);
         Assert.Equal(CrosshairLayout.ValueAt(surface.Panes[1], pointer.Y), read, 1);
         Assert.InRange(pointer.Y, crosshair.ValueTag.Plate.Y, crosshair.ValueTag.Plate.Bottom);
 

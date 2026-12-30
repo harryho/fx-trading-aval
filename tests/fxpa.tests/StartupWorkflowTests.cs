@@ -118,6 +118,10 @@ public class StartupWorkflowTests : IDisposable
             Assert.Contains("log file: " + log.FilePath, dialog.Lines);
             dialog.Close();
 
+            // A history that is not there is an error in the log, with the file that was looked for.
+            workspace.Open(Symbol.USDJPY);
+            Assert.Contains(": ERROR, Failed data load for USDJPY: the history file for USDJPY is missing: ", LogText(log));
+
             window.Close();
             Assert.EndsWith(": INFO, The window was closed.\n", LogText(log));
             Assert.True(File.Exists(Path.Combine(_home, "settings.json")));
@@ -220,6 +224,34 @@ public class StartupWorkflowTests : IDisposable
                 Assert.Equal(1, endedWith);
             },
             () => throw new DirectoryNotFoundException("the bundle is not beside the program"));
+    }
+
+    [Fact]
+    public void The_window_that_starts_has_the_choices_its_settings_file_holds()
+    {
+        Directory.CreateDirectory(_home);
+        File.WriteAllText(
+            Path.Combine(_home, "settings.json"),
+            "{ \"version\": 1, \"window\": { \"maximised\": false, \"width\": 1100, \"height\": 700 }, "
+            + "\"period\": \"MIN60\", \"scheme\": \"Light\", \"crosshair\": true, \"orderRows\": 5, \"lots\": \"0.25\" }");
+        OnThePlatform((startup, log) =>
+        {
+            startup.Begin();
+            Dispatcher.UIThread.RunJobs();
+            TraderWindow window = startup.Window!;
+            Dispatcher.UIThread.RunJobs();
+            var workspace = (WorkspaceControl)window.Content!;
+            Fxpa.Core.Session.AnalysisSession session = workspace.Editor.Session!;
+
+            Assert.Equal(WindowState.Normal, window.WindowState);
+            Assert.Equal(new Size(1100, 700), window.ClientSize);
+            Assert.Equal(Interval.MIN60, session.Period);
+            Assert.Equal(Fxpa.Core.Charting.AppearanceScheme.Light, session.View.Scheme);
+            Assert.True(session.View.CrosshairVisible);
+            Assert.Equal(5, workspace.OrderRowsShown);
+            Assert.Equal("0.25", workspace.TicketLots.Text);
+            Assert.Equal(67, session.Bars.Count);
+        });
     }
 
     [Fact]

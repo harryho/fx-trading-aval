@@ -319,4 +319,29 @@ public class ChartShiftTests
         Assert.Same(pound, editor.Bind(Symbol.GBPUSD));
         Assert.True(pound.ChartShift);
     }
+
+    [Fact]
+    public void The_limit_on_the_view_is_the_workspaces_choice_and_every_session_it_shows_takes_it()
+    {
+        AppConst.InitAppSettings();
+        var editor = new WorkspaceEditor(SessionCatalogue.Default());
+        Assert.True(editor.LimitView);
+
+        AnalysisSession pound = editor.Bind(Symbol.GBPUSD);
+        Assert.True(pound.View.LimitedView);
+
+        editor.ToggleLimitView();
+        Assert.False(editor.LimitView);
+        Assert.False(pound.View.LimitedView);
+
+        AnalysisSession euro = editor.Bind(Symbol.EURUSD);
+        Assert.False(euro.View.LimitedView);
+        editor.ToggleLimitView();
+        Assert.True(euro.View.LimitedView);
+
+        // The session that was not shown takes the choice when it is shown again.
+        Assert.False(pound.View.LimitedView);
+        Assert.Same(pound, editor.Bind(Symbol.GBPUSD));
+        Assert.True(pound.View.LimitedView);
+    }
 }
