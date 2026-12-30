@@ -17,7 +17,8 @@ namespace Fxpa.App;
 /// <summary>
 /// The workspace, laid out as the source's main form is: a menu bar, one
 /// tool row, the watchlist beside the chart, the Orders and Statistics
-/// tabs under them and a status bar. It is an adapter - every command of
+/// tabs under them, parted from the chart by a handle that is dragged
+/// to show more orders, and a status bar. It is an adapter - every command of
 /// a menu, a button or a key calls the core's editing and reading
 /// surfaces, and the control owns no session arithmetic.
 /// </summary>
@@ -60,6 +61,8 @@ public sealed partial class WorkspaceControl : ContentControl
     private readonly ReadingPanel _orders = new("Orders");
     private readonly ReadingPanel _statisticsPanel = new("Statistics");
     private readonly WatchlistPanel _watchlist = new();
+    private readonly TabsHandle _tabsHandle = new();
+    private readonly OrderRowsSplit _orderRows = new();
     private readonly WorkspaceEditor _editor;
     private readonly string _dataRoot;
     private readonly List<IndicatorRow> _rows = new();
@@ -67,6 +70,8 @@ public sealed partial class WorkspaceControl : ContentControl
     private IReadOnlyList<IndicatorProperty>? _shownProperties;
     private TopLevel? _keys;
     private bool _writing;
+    private int _rowsAtPress;
+    private double _chartHeightAtLeastRows;
 
     public WorkspaceControl()
         : this(null)
@@ -107,14 +112,16 @@ public sealed partial class WorkspaceControl : ContentControl
 
         // The chart takes what the other bands leave. The tabs are one
         // height whatever they hold, so the chart does not jump when an
-        // order is placed or a tab is chosen.
+        // order is placed or a tab is chosen; only the handle over them
+        // changes it.
         var root = new Grid();
         root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         root.RowDefinitions.Add(new RowDefinition(GridLength.Star));
         root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-        Control[] bands = { BuildMenu(), BuildToolRow(), main, BuildTradingTabs(), BuildStatusBar() };
+        root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        Control[] bands = { BuildMenu(), BuildToolRow(), main, _tabsHandle, BuildTradingTabs(), BuildStatusBar() };
         for (int band = 0; band < bands.Length; band++)
         {
             Grid.SetRow(bands[band], band);
@@ -122,6 +129,28 @@ public sealed partial class WorkspaceControl : ContentControl
         }
 
         Content = root;
+
+        _tabsHandle.DragStarted += () => _rowsAtPress = OrderRowsShown;
+        _tabsHandle.Dragged += up =>
+        {
+            _orderRows.DragTo(_rowsAtPress, up, _chartHeightAtLeastRows, ReadingPanel.RowStep);
+            ShowOrderRows();
+        };
+        _tabsHandle.ResetRequested += () =>
+        {
+            _orderRows.Reset();
+            ShowOrderRows();
+        };
+
+        // The room is read from a settled layout and the rows it showed,
+        // so a step of a drag never pairs the chart's old height with
+        // the rows it has just asked for.
+        _chart.SizeChanged += (_, _) =>
+        {
+            _chartHeightAtLeastRows = _chart.Bounds.Height
+                                      + (OrderRowsShown - OrderRowsSplit.LeastRows) * ReadingPanel.RowStep;
+            ShowOrderRows();
+        };
     }
 
     /// <summary>
@@ -138,6 +167,12 @@ public sealed partial class WorkspaceControl : ContentControl
 
     /// <summary>The watchlist, the left panel beside the chart.</summary>
     public WatchlistPanel Watchlist => _watchlist;
+
+    /// <summary>The handle between the chart and the tabs: a drag on it shows more orders, or fewer.</summary>
+    public TabsHandle TabsHandle => _tabsHandle;
+
+    /// <summary>How many orders each tab shows whole; more are scrolled to.</summary>
+    public int OrderRowsShown { get; private set; } = OrderRowsSplit.LeastRows;
 
     /// <summary>
     /// The indicator list: the rows the trader picks an indicator from.

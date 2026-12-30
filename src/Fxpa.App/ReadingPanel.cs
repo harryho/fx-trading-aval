@@ -39,7 +39,13 @@ public sealed class ReadingPanel : ContentControl
     // columns add up to.
     private static readonly double ColumnGap = Math.Round(Chrome.Em(0.53));
 
-    private readonly DockPanel _root = new() { Margin = new Thickness(Math.Round(Chrome.Em(0.5)), Edge) };
+    // The table is as wide as its columns and no wider, so the rows'
+    // scroll bar stands beside the last of them in a window of any width.
+    private readonly DockPanel _root = new()
+    {
+        Margin = new Thickness(Math.Round(Chrome.Em(0.5)), Edge),
+        HorizontalAlignment = HorizontalAlignment.Left,
+    };
     private readonly StackPanel _header = new() { Orientation = Orientation.Horizontal, Height = HeaderHeight };
     private readonly StackPanel _rows = new();
     private readonly ScrollViewer _rowsScroll = new()
@@ -96,6 +102,9 @@ public sealed class ReadingPanel : ContentControl
 
     /// <summary>The height of a panel that shows so many rows whole under its headers.</summary>
     public static double HeightFor(int rows) => 2 * Edge + HeaderHeight + rows * RowHeight;
+
+    /// <summary>What one more row adds to that height.</summary>
+    public static double RowStep => RowHeight;
 
     public void SetHeaders(IReadOnlyList<string> headers)
     {

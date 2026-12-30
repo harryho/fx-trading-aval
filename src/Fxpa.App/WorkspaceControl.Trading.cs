@@ -20,8 +20,11 @@ namespace Fxpa.App;
 /// </summary>
 public sealed partial class WorkspaceControl
 {
-    /// <summary>How many orders each tab shows whole, in every window; more are scrolled to.</summary>
-    public const int OrderRowsShown = 3;
+    // The handle over the tabs has its seven pixels from the captions
+    // and the strip under them, so the tabs with three rows are as high
+    // as they were without it and the chart loses nothing.
+    private const double CaptionClear = 1;
+    private static readonly double StripHeight = Math.Round(Chrome.Em(2)) - 3;
 
     private const string LotsTip = "Volume in lots, from 0.01 to 100. One lot is 100,000 of the base currency.";
 
@@ -208,7 +211,7 @@ public sealed partial class WorkspaceControl
         // so it is read whichever tab is shown and costs no row.
         _tradeNote.VerticalAlignment = VerticalAlignment.Top;
         _tradeNote.TextTrimming = TextTrimming.CharacterEllipsis;
-        _tradeNote.Margin = new Thickness(Chrome.Em(17), Chrome.Em(0.3), Chrome.Em(0.6), 0);
+        _tradeNote.Margin = new Thickness(Chrome.Em(17), Chrome.Em(0.1), Chrome.Em(0.6), 0);
 
         var band = new Panel();
         band.Children.Add(tabs);
@@ -225,6 +228,25 @@ public sealed partial class WorkspaceControl
     }
 
     /// <summary>
+    /// Gives both tabs the rows the trader has dragged to, as far as the
+    /// window has room for them, and tells the handle whether it has
+    /// anywhere to go.
+    /// </summary>
+    private void ShowOrderRows()
+    {
+        _tabsHandle.CanMove = OrderRowsSplit.Most(_chartHeightAtLeastRows, ReadingPanel.RowStep) > OrderRowsSplit.LeastRows;
+        int rows = _orderRows.Shown(_chartHeightAtLeastRows, ReadingPanel.RowStep);
+        if (rows == OrderRowsShown)
+        {
+            return;
+        }
+
+        OrderRowsShown = rows;
+        _orders.Height = ReadingPanel.HeightFor(rows);
+        _statisticsPanel.Height = ReadingPanel.HeightFor(rows);
+    }
+
+    /// <summary>
     /// The strip over a tab's table: the ticket on the first, the run's
     /// figures on the second. Both are one height, so the tabs are too.
     /// </summary>
@@ -237,7 +259,7 @@ public sealed partial class WorkspaceControl
             BorderBrush = Chrome.Line,
             BorderThickness = new Thickness(0, 0, 0, 1),
             Padding = new Thickness(Chrome.Em(0.5), 0),
-            Height = Math.Round(Chrome.Em(2)),
+            Height = StripHeight,
             Child = child,
         };
     }
@@ -253,7 +275,7 @@ public sealed partial class WorkspaceControl
             Header = panel.Caption,
             Content = body,
             FontSize = Chrome.FontSize,
-            Padding = new Thickness(Chrome.Em(0.8), Chrome.Em(0.2)),
+            Padding = new Thickness(Chrome.Em(0.8), CaptionClear),
             MinHeight = 0,
         };
     }

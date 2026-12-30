@@ -253,14 +253,17 @@ public class TradingWorkflowTests
         /// A letter's edge is blended with what is behind it, and its
         /// stems are the colour itself, so the count is of the stems.
         /// </summary>
-        public int Inked(Control control, Color colour)
+        public int Inked(Control control, Color colour) => InkedPixels(control, colour).Count;
+
+        /// <summary>The window's pixels of a control that are drawn in a colour.</summary>
+        public List<PixelPoint> InkedPixels(Control control, Color colour)
         {
             Dispatcher.UIThread.RunJobs();
             using WriteableBitmap frame = Window.CaptureRenderedFrame()!;
             using ILockedFramebuffer pixels = frame.Lock();
             bool blueFirst = pixels.Format == PixelFormat.Bgra8888;
             int top = (int)Math.Ceiling(Bottom(control) - control.Bounds.Height);
-            int inked = 0;
+            var inked = new List<PixelPoint>();
             for (int y = top; y < (int)Math.Floor(Bottom(control)); y++)
             {
                 for (int x = (int)Math.Ceiling(Left(control)); x < (int)Math.Floor(Right(control)); x++)
@@ -273,7 +276,7 @@ public class TradingWorkflowTests
                         && Math.Abs(green - colour.G) <= 4
                         && Math.Abs((blueFirst ? first : third) - colour.B) <= 4)
                     {
-                        inked++;
+                        inked.Add(new PixelPoint(x, y));
                     }
                 }
             }
@@ -286,6 +289,45 @@ public class TradingWorkflowTests
             => Ink(((Panel)Workspace.TicketLots.Parent!).Children.OfType<TextBlock>().First());
 
         public double Left(Control control) => control.TranslatePoint(new Point(0, 0), Window)!.Value.X;
+
+        public double Top(Control control) => control.TranslatePoint(new Point(0, 0), Window)!.Value.Y;
+
+        public void Move(Point to)
+        {
+            Window.MouseMove(to);
+            Settle();
+        }
+
+        /// <summary>
+        /// Presses at one point, carries the pointer to another by way
+        /// of a point between, and lets go there. The window is laid out
+        /// after each step, as it is between two moves of a hand.
+        /// </summary>
+        public void Drag(Point from, Point to)
+        {
+            Move(from);
+            Window.MouseDown(from, MouseButton.Left);
+            Move(new Point((from.X + to.X) / 2, (from.Y + to.Y) / 2));
+            Move(to);
+            Window.MouseUp(to, MouseButton.Left);
+            Settle();
+        }
+
+        /// <summary>Gives the window a new size, as a drag on its frame does.</summary>
+        public void Resize(double width, double height)
+        {
+            Window.Width = width;
+            Window.Height = height;
+            Settle();
+            Settle();
+        }
+
+        /// <summary>The scroll bar of a table's rows, where it is shown.</summary>
+        public ScrollBar? RowsBar(ReadingPanel panel)
+            => Rows(panel).GetVisualDescendants().OfType<ScrollBar>()
+                .SingleOrDefault(found => found.Orientation == Orientation.Vertical && found.IsEffectivelyVisible);
+
+        public static Color Colour(IBrush brush) => ((ISolidColorBrush)brush).Color;
 
         public double Right(Control control) => Left(control) + control.Bounds.Width;
 
@@ -818,6 +860,7 @@ public class TradingWorkflowTests
     [InlineData(1024, 640, 403)]
     [InlineData(1280, 760, 523)]
     [InlineData(1920, 1040, 803)]
+    [InlineData(2540, 1000, 763)]
     public void The_ticket_and_the_newest_order_are_whole_and_reachable_in_every_window(int width, int height, int chart)
     {
         OnThePlatform($"size-{width}x{height}", stage =>
@@ -856,6 +899,11 @@ public class TradingWorkflowTests
             // The chart keeps the height it opened with, whatever the tabs hold.
             Assert.Equal(chartHeight, workspace.Chart.Bounds.Height);
             Assert.True(chartHeight >= chart, $"the chart is {chartHeight} high in a {width}x{height} window");
+
+            // Nobody has dragged the handle: three rows, and it can be
+            // dragged where the chart has a row's height to give.
+            Assert.Equal(3, workspace.OrderRowsShown);
+            Assert.Equal(chartHeight >= OrderRowsSplit.LeastChartHeight + ReadingPanel.RowStep, workspace.TabsHandle.CanMove);
 
             // No row is cut by the tabs' edge, no header and no figure is cut short, and nothing scrolls sideways.
             Assert.Equal((3, 0), stage.RowsShown(stage.Open));
@@ -1099,6 +1147,274 @@ public class TradingWorkflowTests
             Assert.Equal("Points", stage.Closed.Headers[10]);
             Assert.StartsWith("Profit/Loss (Point)", ToolTip.GetTip((Control)stage.Closed.HeaderText(10)!.Parent!) as string);
         }, 1024, 640);
+    }
+
+    [Fact]
+    public void A_drag_on_the_handle_over_the_tabs_shows_more_whole_orders_and_stops_at_three_and_at_the_charts_least()
+    {
+        OnThePlatform("handle", stage =>
+        {
+            WorkspaceControl workspace = stage.Workspace;
+            TabsHandle handle = workspace.TabsHandle;
+            double row = ReadingPanel.RowStep;
+            stage.Click(workspace.ReplayPlayButton);
+            for (int order = 0; order < 9; order++)
+            {
+                stage.Click(workspace.BuyButton);
+            }
+
+            // The handle lies between the chart and the tabs from edge
+            // to edge, and with three rows shown the chart is as high as
+            // it was before there was a handle.
+            Assert.Equal(TabsHandle.BarHeight, handle.Bounds.Height);
+            Assert.True(handle.Bounds.Height >= 6, "the handle is too thin to take hold of");
+            Assert.Equal(stage.Window.ClientSize.Width, handle.Bounds.Width);
+            Assert.Equal(stage.Bottom(workspace.Chart), stage.Top(handle));
+            Assert.Equal(stage.Bottom(handle), stage.Top(workspace.OrdersTab));
+            double chart = workspace.Chart.Bounds.Height;
+            Assert.Equal(523, chart);
+            Assert.Equal(3, workspace.OrderRowsShown);
+            Assert.Equal((3, 0), stage.RowsShown(stage.Open));
+
+            // Its grip is a short row of dots at its middle, in the
+            // chrome's muted grey on the grey of the panes' bars.
+            stage.Move(stage.Centre(workspace.Chart));
+            Assert.False(handle.IsHot);
+            Assert.Equal(Color.Parse(PaneSplitters.Fill), Stage.Colour(handle.Fill));
+            Assert.Equal(stage.MutedInk, Stage.Colour(handle.GripInk));
+            List<PixelPoint> dots = stage.InkedPixels(handle, stage.MutedInk);
+            Assert.Equal(TabsHandle.Dots * 9, dots.Count);
+            double middle = stage.Left(handle) + handle.Bounds.Width / 2;
+            Assert.Equal(middle, (dots.Min(dot => dot.X) + dots.Max(dot => dot.X) + 1) / 2d, 0);
+            Assert.InRange(dots.Max(dot => dot.X) - dots.Min(dot => dot.X), 40, 80);
+            Assert.True(stage.Inked(handle, Color.Parse(PaneSplitters.Fill)) > handle.Bounds.Width * 3, "the bar is not the panes' grey");
+            stage.Shot("handle");
+
+            // Under the pointer it lights, and the pointer says which way it goes.
+            Point grip = stage.Centre(handle);
+            stage.Move(grip);
+            Assert.True(handle.CanMove);
+            Assert.True(handle.IsHot);
+            Assert.Equal(StandardCursorType.SizeNorthSouth.ToString(), handle.Cursor?.ToString());
+            Assert.NotEqual(Color.Parse(PaneSplitters.Fill), Stage.Colour(handle.Fill));
+            Assert.NotEqual(stage.MutedInk, Stage.Colour(handle.GripInk));
+            Assert.True(stage.Inked(handle, Stage.Colour(handle.Fill)) > handle.Bounds.Width * 3, "the bar does not light under the pointer");
+            Assert.Equal(TabsHandle.Dots * 9, stage.Inked(handle, Stage.Colour(handle.GripInk)));
+            Assert.StartsWith("Drag to show more orders", ToolTip.GetTip(handle) as string);
+            stage.Shot("handle-lit");
+
+            // It is taken hold of anywhere on its height, and nowhere off it.
+            stage.Move(new Point(grip.X, stage.Top(handle) + 0.5));
+            Assert.True(handle.IsHot, "the handle's top row does not take the pointer");
+            stage.Move(new Point(grip.X, stage.Bottom(handle) - 0.5));
+            Assert.True(handle.IsHot, "the handle's bottom row does not take the pointer");
+            stage.Move(new Point(grip.X, stage.Top(handle) - 1));
+            Assert.False(handle.IsHot);
+            stage.Move(new Point(grip.X, stage.Bottom(handle) + 1));
+            Assert.False(handle.IsHot);
+            stage.Move(grip);
+
+            // A press and a pull of less than half a row moves nothing;
+            // half a row on, one more order is shown, before the button
+            // is let go, and the bar stays lit off the pointer.
+            stage.Window.MouseDown(grip, MouseButton.Left);
+            stage.Move(new Point(grip.X, grip.Y - (row / 2 - 1)));
+            Assert.Equal(3, workspace.OrderRowsShown);
+            stage.Move(new Point(grip.X + 300, grip.Y - row / 2));
+            Assert.Equal(4, workspace.OrderRowsShown);
+            Assert.Equal((4, 0), stage.RowsShown(stage.Open));
+            Assert.True(handle.IsHot);
+
+            // The bar has gone up under the pointer, and a pixel more of
+            // the pull is still the one row.
+            Assert.Equal(grip.Y - row, stage.Centre(handle).Y);
+            stage.Move(new Point(grip.X + 300, grip.Y - row / 2 - 1));
+            Assert.Equal(4, workspace.OrderRowsShown);
+            stage.Window.MouseUp(new Point(grip.X + 300, grip.Y - row / 2 - 1), MouseButton.Left);
+            stage.Settle();
+            Assert.Equal(chart - row, workspace.Chart.Bounds.Height);
+            Assert.Equal(grip.Y - row, stage.Centre(handle).Y);
+
+            // Two rows more.
+            stage.Drag(stage.Centre(handle), new Point(grip.X, stage.Centre(handle).Y - 2 * row));
+            Assert.Equal(6, workspace.OrderRowsShown);
+            Assert.Equal((6, 0), stage.RowsShown(stage.Open));
+            Assert.Equal(chart - 3 * row, workspace.Chart.Bounds.Height);
+
+            // Pulled to the top of the window it stops where the chart
+            // is at its least, with whole rows and the chart above them.
+            stage.Drag(stage.Centre(handle), new Point(grip.X, 40));
+            Assert.Equal(7, workspace.OrderRowsShown);
+            Assert.Equal((7, 0), stage.RowsShown(stage.Open));
+            Assert.Equal(chart - 4 * row, workspace.Chart.Bounds.Height);
+            Assert.True(workspace.Chart.Bounds.Height >= OrderRowsSplit.LeastChartHeight);
+            Assert.True(workspace.Chart.Bounds.Height - row < OrderRowsSplit.LeastChartHeight, "there was room for one more row");
+            Assert.True(stage.IsOnTheWindow(stage.Open.CloseButton(6)!));
+            Assert.Equal("Orders (9)", workspace.OrdersTabCaption);
+            stage.Shot("dragged-up");
+
+            // The other tab is as high.
+            double dragged = workspace.Chart.Bounds.Height;
+            stage.Click(workspace.StatisticsTab);
+            Assert.Equal(dragged, workspace.Chart.Bounds.Height);
+            stage.Click(workspace.OrdersTab);
+            Assert.Equal(dragged, workspace.Chart.Bounds.Height);
+
+            // Pulled to the bottom it stops at three rows.
+            stage.Drag(stage.Centre(handle), new Point(grip.X, stage.Window.ClientSize.Height - 2));
+            Assert.Equal(3, workspace.OrderRowsShown);
+            Assert.Equal((3, 0), stage.RowsShown(stage.Open));
+            Assert.Equal(chart, workspace.Chart.Bounds.Height);
+            Assert.Equal(grip.Y, stage.Centre(handle).Y);
+
+            // A double-click hands the three rows back from wherever it stands.
+            stage.Drag(stage.Centre(handle), new Point(grip.X, grip.Y - 2 * row));
+            Assert.Equal(5, workspace.OrderRowsShown);
+            Point there = stage.Centre(handle);
+            stage.Window.MouseMove(there);
+            stage.Window.MouseDown(there, MouseButton.Left);
+            stage.Window.MouseUp(there, MouseButton.Left);
+            stage.Window.MouseDown(there, MouseButton.Left);
+            stage.Window.MouseUp(there, MouseButton.Left);
+            stage.Settle();
+            Assert.Equal(3, workspace.OrderRowsShown);
+            Assert.Equal(chart, workspace.Chart.Bounds.Height);
+        });
+    }
+
+    [Fact]
+    public void The_rows_dragged_to_outlive_a_window_made_too_small_for_them_and_a_window_with_no_room_says_so()
+    {
+        OnThePlatform("handle-resize", stage =>
+        {
+            WorkspaceControl workspace = stage.Workspace;
+            TabsHandle handle = workspace.TabsHandle;
+            double row = ReadingPanel.RowStep;
+            stage.Click(workspace.ReplayPlayButton);
+            for (int order = 0; order < 9; order++)
+            {
+                stage.Click(workspace.BuyButton);
+            }
+
+            stage.Drag(stage.Centre(handle), new Point(600, 40));
+            Assert.Equal(7, workspace.OrderRowsShown);
+            Assert.Equal(523 - 4 * row, workspace.Chart.Bounds.Height);
+
+            // The restored window's height: the chart is at its least
+            // with three rows, so three are shown and the handle has
+            // nowhere to go, and says so.
+            stage.Resize(1280, 640);
+            Assert.Equal(3, workspace.OrderRowsShown);
+            Assert.Equal((3, 0), stage.RowsShown(stage.Open));
+            Assert.Equal(OrderRowsSplit.LeastChartHeight, workspace.Chart.Bounds.Height);
+            Assert.False(handle.CanMove);
+            stage.Move(stage.Centre(handle));
+            Assert.False(handle.IsHot);
+            Assert.Null(handle.Cursor);
+            Assert.StartsWith("No room to show more orders", ToolTip.GetTip(handle) as string);
+            stage.Drag(stage.Centre(handle), new Point(600, 40));
+            Assert.Equal(3, workspace.OrderRowsShown);
+            Assert.Equal(OrderRowsSplit.LeastChartHeight, workspace.Chart.Bounds.Height);
+            stage.Shot("no-room");
+
+            // A little taller: as many of the seven as there is room for.
+            stage.Resize(1280, 700);
+            Assert.Equal(5, workspace.OrderRowsShown);
+            Assert.Equal((5, 0), stage.RowsShown(stage.Open));
+            Assert.Equal(463 - 2 * row, workspace.Chart.Bounds.Height);
+            Assert.True(handle.CanMove);
+
+            // As tall as it was: the seven are back.
+            stage.Resize(1280, 760);
+            Assert.Equal(7, workspace.OrderRowsShown);
+            Assert.Equal((7, 0), stage.RowsShown(stage.Open));
+            Assert.Equal(523 - 4 * row, workspace.Chart.Bounds.Height);
+
+            // Taller and wider than it ever was: still the seven dragged
+            // to, and the chart takes the rest.
+            stage.Resize(1600, 1000);
+            Assert.Equal(7, workspace.OrderRowsShown);
+            Assert.Equal((7, 0), stage.RowsShown(stage.Open));
+            Assert.Equal(763 - 4 * row, workspace.Chart.Bounds.Height);
+
+            // The drag ended when the button was let go: a pointer that
+            // comes to the bar again moves nothing.
+            stage.Move(stage.Centre(handle));
+            Assert.True(handle.IsHot);
+            Assert.Equal(7, workspace.OrderRowsShown);
+            stage.Shot("taller");
+
+            // A stop, another symbol and the first one again leave the rows as dragged.
+            stage.Click(workspace.ReplayStopButton);
+            stage.ChooseSymbol(Symbol.USDJPY);
+            stage.ChooseSymbol(Symbol.GBPUSD);
+            Assert.Equal(7, workspace.OrderRowsShown);
+        });
+    }
+
+    [Theory]
+    [InlineData(800, 600, 3)]
+    [InlineData(1024, 640, 3)]
+    [InlineData(1280, 760, 7)]
+    [InlineData(1920, 1040, 18)]
+    [InlineData(2540, 1000, 16)]
+    public void The_handle_pulled_to_the_top_gives_the_rows_each_window_has_room_for(int width, int height, int most)
+    {
+        OnThePlatform($"most-{width}x{height}", stage =>
+        {
+            WorkspaceControl workspace = stage.Workspace;
+            TabsHandle handle = workspace.TabsHandle;
+            double chart = workspace.Chart.Bounds.Height;
+            stage.Click(workspace.ReplayPlayButton);
+            for (int order = 0; order < most + 1; order++)
+            {
+                stage.Click(workspace.BuyButton);
+            }
+
+            stage.Drag(stage.Centre(handle), new Point(stage.Centre(handle).X, 30));
+
+            Assert.Equal(most, workspace.OrderRowsShown);
+            Assert.Equal((most, 0), stage.RowsShown(stage.Open));
+            Assert.Equal(chart - (most - 3) * ReadingPanel.RowStep, workspace.Chart.Bounds.Height);
+            Assert.True(most == 3 || workspace.Chart.Bounds.Height >= OrderRowsSplit.LeastChartHeight);
+            Assert.True(stage.IsOnTheWindow(stage.Open.CloseButton(most - 1)!), "the last row shown is not whole on the window");
+            Assert.Equal(0, stage.Left(stage.RowsBar(stage.Open)!) - stage.Right(stage.Open.CloseButton(0)!), 0);
+            stage.Shot("dragged-up");
+        }, width, height);
+    }
+
+    [Theory]
+    [InlineData(800, 600)]
+    [InlineData(1280, 760)]
+    [InlineData(2540, 1000)]
+    public void The_rows_scroll_bar_stands_beside_the_last_column_in_a_window_of_any_width(int width, int height)
+    {
+        OnThePlatform($"scroll-bar-{width}x{height}", stage =>
+        {
+            WorkspaceControl workspace = stage.Workspace;
+            stage.Click(workspace.ReplayPlayButton);
+            Assert.Null(stage.RowsBar(stage.Open));
+            for (int order = 0; order < 5; order++)
+            {
+                stage.Click(workspace.BuyButton);
+            }
+
+            // Against the Close buttons, and not at the window's far edge.
+            ScrollBar bar = stage.RowsBar(stage.Open)!;
+            Assert.Equal(0, stage.Left(bar) - stage.Right(stage.Open.CloseButton(0)!), 0);
+            Assert.True(stage.IsOnTheWindow(bar));
+            Assert.False(stage.ScrollsSideways(stage.Open));
+            stage.Shot("five-open");
+
+            // The closed orders have no button: their bar is against the last column.
+            stage.Click(workspace.ReplayStopButton);
+            stage.Click(workspace.StatisticsTab);
+            ScrollBar closed = stage.RowsBar(stage.Closed)!;
+            Border last = stage.Closed.CellBox(0, stage.Closed.Headers.Count - 1)!;
+            Assert.InRange(stage.Left(closed) - stage.Right(last), 0, 8);
+            Assert.Equal(width >= 1024, stage.IsOnTheWindow(closed));
+            stage.Shot("five-closed");
+        }, width, height);
     }
 
     private static Color GlyphColour(Button ticketButton)
