@@ -55,10 +55,9 @@ public class SessionPropertyTests
         Assert.Single(sma.Properties, p => p.Kind == IndicatorPropertyKind.Number);
         Assert.Equal(3, bbands.Properties.Count(p => p.Kind == IndicatorPropertyKind.Number));
 
-        // The rewrite carries no signature, so a numeric parameter is
-        // labelled by its position among the entry's numeric parameters.
-        Assert.Equal("Parameter 1", Property(sma, "Parameter 1").Label);
-        Assert.Equal(14, Property(sma, "Parameter 1").Value);
+        // A parameter is labelled by the name the library gives it.
+        Assert.Equal("optInTimePeriod", Property(sma, "optInTimePeriod").Label);
+        Assert.Equal(14, Property(sma, "optInTimePeriod").Value);
     }
 
     [Fact]
@@ -72,9 +71,8 @@ public class SessionPropertyTests
         Assert.Single(movingAverage.Properties, p => p.Kind == IndicatorPropertyKind.MovingAverageType);
         Assert.DoesNotContain(sma.Properties, p => p.Kind == IndicatorPropertyKind.MovingAverageType);
 
-        // An enum parameter is labelled by its type's name.
-        Assert.Equal("MAType", Property(movingAverage, "MAType").Label);
-        Assert.Equal(Core.MAType.Sma, Property(movingAverage, "MAType").Value);
+        Assert.Equal("optInMAType", Property(movingAverage, "optInMAType").Label);
+        Assert.Equal(Core.MAType.Sma, Property(movingAverage, "optInMAType").Value);
     }
 
     [Fact]
@@ -119,7 +117,7 @@ public class SessionPropertyTests
         SessionIndicator movingAverage = session.AddIndicator(new CatalogueIndicator(IndicatorCatalog.Get("MovingAverage")));
 
         double[] before = movingAverage.Outputs[0].Values.ToArray();
-        movingAverage.Apply(Property(movingAverage, "Parameter 1"), 20);
+        movingAverage.Apply(Property(movingAverage, "optInTimePeriod"), 20);
         double[] after = movingAverage.Outputs[0].Values.ToArray();
 
         Assert.False(before.SequenceEqual(after));
@@ -131,7 +129,7 @@ public class SessionPropertyTests
     }
 
     [Fact]
-    public void The_default_colour_is_the_identity_derived_one()
+    public void The_default_colour_is_the_one_derived_from_the_indicators_name()
     {
         AnalysisSession session = Session();
 
@@ -139,10 +137,10 @@ public class SessionPropertyTests
 
         IndicatorOutput output = ema.Outputs[0];
 
-        Assert.Equal(OverlayColours.For(output.Identity), output.Colour);
+        Assert.Equal(OverlayColours.For(ema.Name), output.Colour);
 
         // The source paints a newly added indicator white smoke; the
-        // rewrite's default is the identity-derived one.
+        // rewrite's default is derived from the indicator's name.
         Assert.NotEqual("#F5F5F5", output.Colour);
     }
 }

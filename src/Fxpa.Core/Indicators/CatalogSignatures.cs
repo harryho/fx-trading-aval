@@ -4,9 +4,10 @@ using Dv = Fxpa.Core.Data.Bar.DataValueSourceEnum;
 namespace Fxpa.Core.Indicators
 {
     /// <summary>
-    /// What each catalogue function consumes and produces. The rewrite
-    /// carries no signature and reflects nothing, so the table is plain
-    /// data, transcribed from the managed library's own parameter names.
+    /// What each catalogue function consumes and produces, and what its
+    /// settings are called. The rewrite carries no signature and reflects
+    /// nothing, so the tables are plain data, transcribed from the managed
+    /// library's own parameter names.
     /// </summary>
     public static class CatalogSignatures
     {
@@ -141,6 +142,73 @@ namespace Fxpa.Core.Indicators
             ["StochRsi"] = new[] { "outFastK", "outFastD" },
         };
 
+        private static readonly Dictionary<string, string[]> ParameterNames = new(System.StringComparer.Ordinal)
+        {
+            ["AdOsc"] = new[] { "optInFastPeriod", "optInSlowPeriod" },
+            ["Adx"] = new[] { "optInTimePeriod" },
+            ["Adxr"] = new[] { "optInTimePeriod" },
+            ["Apo"] = new[] { "optInFastPeriod", "optInSlowPeriod", "optInMAType" },
+            ["Aroon"] = new[] { "optInTimePeriod" },
+            ["AroonOsc"] = new[] { "optInTimePeriod" },
+            ["Atr"] = new[] { "optInTimePeriod" },
+            ["Bbands"] = new[] { "optInTimePeriod", "optInNbDevUp", "optInNbDevDn", "optInMAType" },
+            ["Beta"] = new[] { "optInTimePeriod" },
+            ["Cci"] = new[] { "optInTimePeriod" },
+            ["Cmo"] = new[] { "optInTimePeriod" },
+            ["Correl"] = new[] { "optInTimePeriod" },
+            ["Dema"] = new[] { "optInTimePeriod" },
+            ["Dx"] = new[] { "optInTimePeriod" },
+            ["Ema"] = new[] { "optInTimePeriod" },
+            ["Kama"] = new[] { "optInTimePeriod" },
+            ["LinearReg"] = new[] { "optInTimePeriod" },
+            ["LinearRegAngle"] = new[] { "optInTimePeriod" },
+            ["LinearRegIntercept"] = new[] { "optInTimePeriod" },
+            ["LinearRegSlope"] = new[] { "optInTimePeriod" },
+            ["Macd"] = new[] { "optInFastPeriod", "optInSlowPeriod", "optInSignalPeriod" },
+            ["MacdExt"] = new[] { "optInFastPeriod", "optInFastMAType", "optInSlowPeriod", "optInSlowMAType", "optInSignalPeriod", "optInSignalMAType" },
+            ["MacdFix"] = new[] { "optInSignalPeriod" },
+            ["Mama"] = new[] { "optInFastLimit", "optInSlowLimit" },
+            ["Max"] = new[] { "optInTimePeriod" },
+            ["MaxIndex"] = new[] { "optInTimePeriod" },
+            ["Mfi"] = new[] { "optInTimePeriod" },
+            ["MidPoint"] = new[] { "optInTimePeriod" },
+            ["MidPrice"] = new[] { "optInTimePeriod" },
+            ["Min"] = new[] { "optInTimePeriod" },
+            ["MinIndex"] = new[] { "optInTimePeriod" },
+            ["MinMax"] = new[] { "optInTimePeriod" },
+            ["MinMaxIndex"] = new[] { "optInTimePeriod" },
+            ["MinusDI"] = new[] { "optInTimePeriod" },
+            ["MinusDM"] = new[] { "optInTimePeriod" },
+            ["Mom"] = new[] { "optInTimePeriod" },
+            ["MovingAverage"] = new[] { "optInTimePeriod", "optInMAType" },
+            ["Natr"] = new[] { "optInTimePeriod" },
+            ["PlusDI"] = new[] { "optInTimePeriod" },
+            ["PlusDM"] = new[] { "optInTimePeriod" },
+            ["Ppo"] = new[] { "optInFastPeriod", "optInSlowPeriod", "optInMAType" },
+            ["Roc"] = new[] { "optInTimePeriod" },
+            ["RocP"] = new[] { "optInTimePeriod" },
+            ["RocR"] = new[] { "optInTimePeriod" },
+            ["RocR100"] = new[] { "optInTimePeriod" },
+            ["Rsi"] = new[] { "optInTimePeriod" },
+            ["Sar"] = new[] { "optInAcceleration", "optInMaximum" },
+            ["SarExt"] = new[] { "optInStartValue", "optInOffsetOnReverse", "optInAccelerationInitLong", "optInAccelerationLong", "optInAccelerationMaxLong", "optInAccelerationInitShort", "optInAccelerationShort", "optInAccelerationMaxShort" },
+            ["Sma"] = new[] { "optInTimePeriod" },
+            ["StdDev"] = new[] { "optInTimePeriod", "optInNbDev" },
+            ["Stoch"] = new[] { "optInFastK_Period", "optInSlowK_Period", "optInSlowK_MAType", "optInSlowD_Period", "optInSlowD_MAType" },
+            ["StochF"] = new[] { "optInFastK_Period", "optInFastD_Period", "optInFastD_MAType" },
+            ["StochRsi"] = new[] { "optInTimePeriod", "optInFastK_Period", "optInFastD_Period", "optInFastD_MAType" },
+            ["Sum"] = new[] { "optInTimePeriod" },
+            ["T3"] = new[] { "optInTimePeriod", "optInVFactor" },
+            ["Tema"] = new[] { "optInTimePeriod" },
+            ["Trima"] = new[] { "optInTimePeriod" },
+            ["Trix"] = new[] { "optInTimePeriod" },
+            ["Tsf"] = new[] { "optInTimePeriod" },
+            ["UltOsc"] = new[] { "optInTimePeriod1", "optInTimePeriod2", "optInTimePeriod3" },
+            ["Variance"] = new[] { "optInTimePeriod", "optInNbDev" },
+            ["WillR"] = new[] { "optInTimePeriod" },
+            ["Wma"] = new[] { "optInTimePeriod" },
+        };
+
         /// <summary>
         /// The price series the function reads, in the order its signature
         /// names them.
@@ -154,6 +222,15 @@ namespace Fxpa.Core.Indicators
             => OutputNames.TryGetValue(function, out string[]? names)
                 ? (string[])names.Clone()
                 : new[] { "outReal" };
+
+        /// <summary>
+        /// The names the library gives the function's settings, in the
+        /// order the catalogue holds their values.
+        /// </summary>
+        public static string[] ParametersFor(string function)
+            => ParameterNames.TryGetValue(function, out string[]? names)
+                ? (string[])names.Clone()
+                : System.Array.Empty<string>();
 
         private static Dv[] Expand(PriceShape shape) => shape switch
         {

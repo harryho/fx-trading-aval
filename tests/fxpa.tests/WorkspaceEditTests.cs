@@ -220,7 +220,7 @@ public class WorkspaceEditTests
             double[] after = movingAverage.Outputs[0].Values.ToArray();
 
             Assert.False(before.SequenceEqual(after));
-            Assert.Equal(20, Property(movingAverage, "Parameter 1").Value);
+            Assert.Equal(20, Property(movingAverage, "optInTimePeriod").Value);
         });
     }
 
@@ -241,7 +241,7 @@ public class WorkspaceEditTests
             double[] after = movingAverage.Outputs[0].Values.ToArray();
 
             Assert.False(before.SequenceEqual(after));
-            Assert.Equal(Core.MAType.Ema, Property(movingAverage, "MAType").Value);
+            Assert.Equal(Core.MAType.Ema, Property(movingAverage, "optInMAType").Value);
         });
     }
 
@@ -281,9 +281,7 @@ public class WorkspaceEditTests
             editor.WriteProperty(2, "#12");
 
             // The painter cannot read a broken colour, so the surface refuses it.
-            Assert.Equal(
-                OverlayColours.For(movingAverage.Outputs[0].Identity),
-                movingAverage.Outputs[0].Colour);
+            Assert.Equal(OverlayColours.For(movingAverage.Name), movingAverage.Outputs[0].Colour);
         });
     }
 

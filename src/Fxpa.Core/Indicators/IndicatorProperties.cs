@@ -19,16 +19,14 @@ namespace Fxpa.Core.Indicators
         /// <summary>
         /// The catalogue entry's properties: its numeric parameters, the
         /// moving-average type where the vector carries one, and nothing
-        /// else. A numeric parameter is labelled by its position among the
-        /// entry's numeric parameters, because the rewrite carries no
-        /// signature to name it by; an enum parameter is labelled by its
-        /// type's name.
+        /// else. Each is labelled by the name the library gives it, as
+        /// the source's grid labels it.
         /// </summary>
         public static IReadOnlyList<IndicatorProperty> ForEntry(CatalogueIndicator indicator)
         {
             var properties = new List<IndicatorProperty>();
             object[] parameters = indicator.Parameters;
-            int number = 0;
+            string[] names = CatalogSignatures.ParametersFor(indicator.Entry.Function);
 
             for (int i = 0; i < parameters.Length; i++)
             {
@@ -38,7 +36,7 @@ namespace Fxpa.Core.Indicators
                 if (value is Core.MAType)
                 {
                     properties.Add(new IndicatorProperty(
-                        "MAType",
+                        names[index],
                         IndicatorPropertyKind.MovingAverageType,
                         () => parameters[index],
                         written => parameters[index] = written ?? parameters[index],
@@ -48,9 +46,8 @@ namespace Fxpa.Core.Indicators
 
                 if (value is int)
                 {
-                    number++;
                     properties.Add(new IndicatorProperty(
-                        "Parameter " + number,
+                        names[index],
                         IndicatorPropertyKind.Number,
                         () => parameters[index],
                         written => parameters[index] = Convert.ToInt32(written)));
@@ -59,9 +56,8 @@ namespace Fxpa.Core.Indicators
 
                 if (value is double)
                 {
-                    number++;
                     properties.Add(new IndicatorProperty(
-                        "Parameter " + number,
+                        names[index],
                         IndicatorPropertyKind.Number,
                         () => parameters[index],
                         written => parameters[index] = Convert.ToDouble(written)));

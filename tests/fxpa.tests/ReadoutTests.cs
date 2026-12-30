@@ -47,7 +47,7 @@ public class ReadoutTests
     [InlineData("outRealUpperBand", "Real upper band")]
     [InlineData("DarkNatural", "Dark natural")]
     [InlineData("LightNaturalFlat", "Light natural flat")]
-    [InlineData("Parameter 1", "Parameter 1")]
+    [InlineData("Signal period", "Signal period")]
     [InlineData("", "")]
     public void A_code_name_is_read_out_as_words(string name, string words)
     {

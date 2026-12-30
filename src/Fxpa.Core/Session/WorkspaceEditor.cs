@@ -177,9 +177,10 @@ public sealed class WorkspaceEditor
     }
 
     /// <summary>
-    /// A property's label as the trader reads it. An indicator's colour
-    /// is labelled by the series it colours, and plainly "Colour" where
-    /// the indicator has one series.
+    /// A property's label as the trader reads it. A setting is labelled
+    /// in the trader's words for it. An indicator's colour is labelled by
+    /// the series it colours, and plainly "Colour" where the indicator
+    /// has one series.
     /// </summary>
     public string PropertyLabel(int propertyIndex)
     {
@@ -190,6 +191,11 @@ public sealed class WorkspaceEditor
         }
 
         IndicatorProperty property = properties[propertyIndex];
+        if (property.Kind is IndicatorPropertyKind.Number or IndicatorPropertyKind.MovingAverageType)
+        {
+            return ReadoutText.Setting(property.Label);
+        }
+
         if (property.Kind != IndicatorPropertyKind.Colour || property.Label == "Colour")
         {
             return ReadoutText.Words(property.Label);

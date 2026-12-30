@@ -31,6 +31,10 @@ public sealed partial class WorkspaceControl
     {
         _indicators.BorderThickness = new Thickness(0);
         _indicators.MaxHeight = Chrome.Em(8);
+
+        // A row is as wide as the list and no wider: a long title is
+        // cut with an ellipsis, not scrolled sideways.
+        ScrollViewer.SetHorizontalScrollBarVisibility(_indicators, ScrollBarVisibility.Disabled);
         _indicators.ItemTemplate = new FuncDataTemplate<IndicatorRow>(
             (row, _) => row is null ? new Panel() : BuildIndicatorRow(row));
         _indicators.SelectionChanged += (_, _) => OnIndicatorChosen();
@@ -109,7 +113,8 @@ public sealed partial class WorkspaceControl
 
     /// <summary>
     /// One row of the indicator list: the indicator's short name and
-    /// settings, and a mark that removes it.
+    /// settings, and a mark that removes it. The tooltip has the title
+    /// whole, for a row too narrow for it, and the indicator's full name.
     /// </summary>
     private Control BuildIndicatorRow(IndicatorRow row)
     {
@@ -119,8 +124,12 @@ public sealed partial class WorkspaceControl
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
-        ToolTip.SetTip(title, row.FullName);
-        row.TitleChanged = text => title.Text = text;
+        ToolTip.SetTip(title, row.Title + "\n" + row.FullName);
+        row.TitleChanged = text =>
+        {
+            title.Text = text;
+            ToolTip.SetTip(title, text + "\n" + row.FullName);
+        };
 
         var remove = new Button
         {
@@ -259,12 +268,13 @@ public sealed partial class WorkspaceControl
     /// <summary>
     /// Builds one row per property of the surface's subject - the selected
     /// indicator, or the one selected drawing: a number field for a
-    /// number, a drop-down for the moving-average type, a text field for a
-    /// colour or a wording, and plain text for a value that is only shown.
-    /// The rewrite's own control shapes; the source's pen picker has no
-    /// portable equivalent. The rows are built when the subject changes,
-    /// so a change under the trader's cursor does not replace the control
-    /// they are typing in.
+    /// number, a drop-down for the moving-average type, a field that
+    /// opens the colour picker for a colour, a text field for a wording,
+    /// and plain text for a value that is only shown. The rewrite's own
+    /// control shapes; the picker stands for the colour dialog the
+    /// source's pen control opens. The rows are built when the subject
+    /// changes, so a change under the trader's cursor does not replace
+    /// the control they are typing in.
     /// </summary>
     private void BuildPropertyRows()
     {
@@ -290,7 +300,6 @@ public sealed partial class WorkspaceControl
             var row = new Grid { Margin = new Thickness(0, 1) };
             row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(Chrome.Em(7.2))));
             row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-            row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
             row.Children.Add(new TextBlock
             {
                 Text = _editor.PropertyLabel(index),
@@ -336,6 +345,12 @@ public sealed partial class WorkspaceControl
                 box.SelectionChanged += (_, _) => WriteProperty(properties, captured, box.SelectedItem);
                 editor = box;
             }
+            else if (property.Kind == IndicatorPropertyKind.Colour)
+            {
+                editor = new ColourField(
+                    () => property.Value as string ?? string.Empty,
+                    colour => WriteProperty(properties, captured, colour));
+            }
             else
             {
                 var box = new TextBox
@@ -344,14 +359,6 @@ public sealed partial class WorkspaceControl
                     MinHeight = 0,
                     Padding = new Thickness(Chrome.Em(0.3), 1),
                 };
-                if (property.Kind == IndicatorPropertyKind.Colour)
-                {
-                    Border swatch = Swatch(box.Text);
-                    Grid.SetColumn(swatch, 2);
-                    row.Children.Add(swatch);
-                    box.TextChanged += (_, _) => Paint(swatch, box.Text);
-                }
-
                 box.TextChanged += (_, _) => WriteProperty(properties, captured, box.Text);
                 editor = box;
             }
@@ -359,31 +366,6 @@ public sealed partial class WorkspaceControl
             Grid.SetColumn(editor, 1);
             row.Children.Add(editor);
             _properties.Children.Add(row);
-        }
-    }
-
-    /// <summary>The square beside a colour field that shows the colour.</summary>
-    private static Border Swatch(string? colour)
-    {
-        var swatch = new Border
-        {
-            Width = Chrome.Em(1.3),
-            Height = Chrome.Em(1.3),
-            Margin = new Thickness(Chrome.Em(0.3), 0, 0, 0),
-            BorderBrush = Chrome.Line,
-            BorderThickness = new Thickness(1),
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        Paint(swatch, colour);
-        return swatch;
-    }
-
-    private static void Paint(Border swatch, string? colour)
-    {
-        // A colour half typed keeps the swatch it had.
-        if (colour is { Length: 7 } && Color.TryParse(colour, out Color parsed))
-        {
-            swatch.Background = new SolidColorBrush(parsed);
         }
     }
 

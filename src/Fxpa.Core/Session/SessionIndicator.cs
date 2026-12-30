@@ -20,7 +20,7 @@ public sealed class IndicatorOutput
 
     public string Name { get; }
 
-    /// <summary>The identity the overlay's colour is derived from.</summary>
+    /// <summary>The identity the overlay is drawn under.</summary>
     public string Identity { get; }
 
     public double[] Values { get; set; }
@@ -123,7 +123,7 @@ public sealed class SessionIndicator
             }
 
             string identity = Name + "/" + sets[i].Name;
-            _outputs.Add(new IndicatorOutput(sets[i].Name, identity, values, OverlayColours.For(identity)));
+            _outputs.Add(new IndicatorOutput(sets[i].Name, identity, values, OverlayColours.For(Name, i)));
         }
     }
 

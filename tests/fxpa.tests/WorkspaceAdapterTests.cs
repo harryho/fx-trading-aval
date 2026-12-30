@@ -153,7 +153,7 @@ public class WorkspaceAdapterTests
     }
 
     [Fact]
-    public void The_colour_row_writes_the_colour_the_trader_types()
+    public void The_colour_row_writes_the_colour_the_trader_types_into_its_picker()
     {
         HeadlessPlatform.Ensure();
 
@@ -162,29 +162,45 @@ public class WorkspaceAdapterTests
             WorkspaceControl control = Workspace(out AnalysisSession session);
             control.Editor.Add(IndicatorPicker.Create("Sma"));
 
-            var window = new Window { Width = 640, Height = 480, Content = control };
+            var window = new Window { Width = 1024, Height = 640, Content = control };
             window.Show();
             Dispatcher.UIThread.RunJobs();
 
-            // The colour row's box: the one text field the trader types
-            // the colour into.
-            TextBox box = control.PropertyRows.Children
+            ColourField field = control.PropertyRows.Children
                 .SelectMany(row => ((Panel)row).Children)
-                .OfType<TextBox>()
+                .OfType<ColourField>()
                 .Single();
-            Assert.Equal("#537576", box.Text);
+            Assert.Equal(session.Indicators[0].Outputs[0].Colour, field.Colour);
 
-            // A programmatic Text assignment raises no TextChanged in this
-            // framework; the trader's typing does, through the headless
-            // key-input route.
-            box.Focus();
-            Dispatcher.UIThread.RunJobs();
-            box.SelectAll();
+            // A click on the field opens its picker; the code typed into
+            // the picker's own field is written by Enter.
+            void Click(Control target)
+            {
+                Point at = target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(at, Avalonia.Input.MouseButton.Left);
+                window.MouseUp(at, Avalonia.Input.MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            Click(field);
+            Assert.True(field.IsOpen);
+            Click(field.Picker.Custom);
+            field.Picker.Custom.SelectAll();
             window.KeyTextInput("#FF00FE");
             Dispatcher.UIThread.RunJobs();
+            Assert.Equal("#FF00FE", field.Picker.Custom.Text);
 
-            Assert.Equal("#FF00FE", box.Text);
+            // Typing alone writes nothing.
+            Assert.NotEqual("#FF00FE", session.Indicators[0].Outputs[0].Colour);
+
+            window.KeyPressQwerty(Avalonia.Input.PhysicalKey.Enter, Avalonia.Input.RawInputModifiers.None);
+            window.KeyReleaseQwerty(Avalonia.Input.PhysicalKey.Enter, Avalonia.Input.RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+
             Assert.Equal("#FF00FE", session.Indicators[0].Outputs[0].Colour);
+            Assert.Equal("#FF00FE", field.Colour);
+            Assert.False(field.IsOpen);
+            window.Close();
         });
     }
 
@@ -202,34 +218,37 @@ public class WorkspaceAdapterTests
             window.Show();
             Dispatcher.UIThread.RunJobs();
 
-            // The row's text is set while its handler is attached: the
-            // framework queues the row's TextChanged and runs it on the
-            // next dispatcher pass.
-            TextBox box = control.PropertyRows.Children
+            // The colour row of the moving average, and its picker.
+            ColourField field = control.PropertyRows.Children
                 .SelectMany(row => ((Panel)row).Children)
-                .OfType<TextBox>()
+                .OfType<ColourField>()
                 .Single();
-            box.Text = "#FF00FE";
+            string own = session.Indicators[0].Outputs[0].Colour;
 
-            // The trader adds another indicator before that pass: the
-            // selection moves and the rows are rebuilt while the row's
-            // event is still queued.
+            // The trader adds another indicator: the selection moves and
+            // the rows are rebuilt, and the old row is left behind.
             control.Editor.Add(IndicatorPicker.Create("Apo"));
             Assert.Same(session.Indicators[1], control.Editor.Selected);
+            string apos = session.Indicators[1].Outputs[0].Colour;
 
-            // The queued event runs now. The row it belonged to is not the
-            // selection any more, so it writes nothing: the moving-average
-            // type that now sits at the row's index stays a type.
+            // A colour chosen on the row left behind arrives now. The row
+            // is not the selection's any more, so it writes nothing: the
+            // moving-average type that now sits at the row's index stays
+            // a type.
+            field.Picker.Custom.Text = "#FF00FE";
+            field.Picker.Apply.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
 
             SessionIndicator apo = session.Indicators[1];
             var entry = (CatalogueIndicator)apo.Indicator;
             Assert.IsType<Core.MAType>(entry.Parameters[2]);
-            // The typed text went nowhere near the new indicator: Apo's own
-            // colour is the identity-derived one, untouched.
-            Assert.Equal("#6E743E", apo.Outputs[0].Colour);
+            // The colour went nowhere near the new indicator: Apo's own
+            // colour is untouched.
+            Assert.Equal(apos, apo.Outputs[0].Colour);
             // And the moving average keeps its own colour too.
-            Assert.Equal("#9B2F9F", session.Indicators[0].Outputs[0].Colour);
+            Assert.Equal(own, session.Indicators[0].Outputs[0].Colour);
+            Assert.NotEqual("#FF00FE", own);
+            Assert.NotEqual("#FF00FE", apos);
         });
     }
 }

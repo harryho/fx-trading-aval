@@ -153,29 +153,32 @@ internal static class SmokeInput
             return 20;
         }
 
-        // The property surface now shows the drawing: its colour field
-        // takes the focus on a click and the typed colour reaches the
-        // drawing.
-        TextBox? field = workspace.PropertyRows.Children
+        // The property surface now shows the drawing: a click on its
+        // colour field opens the picker, and a click on a colour there
+        // reaches the drawing and closes it.
+        ColourField? field = workspace.PropertyRows.Children
             .SelectMany(row => ((Panel)row).Children)
-            .OfType<TextBox>()
+            .OfType<ColourField>()
             .FirstOrDefault();
         if (field is null)
         {
-            Console.WriteLine("avalonia-smoke property-field=MISSING");
+            Console.WriteLine("avalonia-smoke colour-field=MISSING");
             return 21;
         }
 
         Click(window, Centre(field, window));
-        bool focused = field.IsFocused;
-        field.SelectAll();
-        window.KeyTextInput("#00FF7F");
-        Dispatcher.UIThread.RunJobs();
-        string colour = session.Drawings.Placements()[2].Colour;
-        Console.WriteLine($"avalonia-smoke property-field focused-by-click={focused} colour={colour}");
-        if (!focused || colour != "#00FF7F")
+        bool pickerOpened = field.IsOpen;
+        ColourCell choice = field.Picker.Cells[ColourPalette.RowForEveryScheme * ColourPalette.Columns];
+        if (pickerOpened)
         {
-            Console.WriteLine("avalonia-smoke property-field=NOT-EDITABLE-BY-CLICK-AND-TYPING");
+            Click(window, Centre(choice, window));
+        }
+
+        string colour = session.Drawings.Placements()[2].Colour;
+        Console.WriteLine($"avalonia-smoke colour-field opened-by-click={pickerOpened} open-after-choice={field.IsOpen} colour={colour}");
+        if (!pickerOpened || field.IsOpen || colour != choice.Colour.Code)
+        {
+            Console.WriteLine("avalonia-smoke colour-field=A-CLICK-DID-NOT-OPEN-THE-PICKER-OR-A-COLOUR-DID-NOT-APPLY");
             return 21;
         }
 

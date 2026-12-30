@@ -263,8 +263,8 @@ public class DrawingAdapterTests
                 .Select(text => text.Text ?? string.Empty)
                 .ToArray();
             Assert.Equal(new[] { "Kind", "Horizontal line" }, kindRow);
-            TextBox colour = ((Panel)stage.Workspace.PropertyRows.Children[1]).Children.OfType<TextBox>().Single();
-            Assert.Equal("#E9967A", colour.Text);
+            ColourField colour = ((Panel)stage.Workspace.PropertyRows.Children[1]).Children.OfType<ColourField>().Single();
+            Assert.Equal("#E9967A", colour.Colour);
 
             // The click's own press left the keys with the chart.
             stage.Key(PhysicalKey.Delete);

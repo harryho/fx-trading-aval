@@ -142,7 +142,7 @@ public class WorkspaceLayoutTests
     }
 
     [Fact]
-    public void A_click_on_the_property_field_gives_it_the_keyboard_focus()
+    public void A_click_on_the_colour_field_opens_its_picker_and_a_click_on_the_pickers_own_field_gives_it_the_keys()
     {
         HeadlessPlatform.Ensure();
 
@@ -151,16 +151,22 @@ public class WorkspaceLayoutTests
             Window window = Shown(out WorkspaceControl control);
 
             // The selected indicator's colour field.
-            TextBox field = control.PropertyRows.Children
+            ColourField field = control.PropertyRows.Children
                 .SelectMany(row => ((Panel)row).Children)
-                .OfType<TextBox>()
+                .OfType<ColourField>()
                 .Single();
             Assert.True(field.Bounds.Width > 0 && field.Bounds.Height > 0, "the field has no face to click");
-            Assert.False(field.IsFocused);
+            Assert.False(field.IsOpen);
 
             Click(window, Centre(field, window));
 
-            Assert.True(field.IsFocused);
+            Assert.True(field.IsOpen);
+            TextBox typed = field.Picker.Custom;
+            Assert.False(typed.IsFocused);
+
+            Click(window, Centre(typed, window));
+
+            Assert.True(typed.IsFocused);
         });
     }
 }

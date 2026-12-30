@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 
@@ -6,10 +7,43 @@ namespace Fxpa.Core.Session;
 
 /// <summary>
 /// The wording of what the trader reads beside the chart: a value of an
-/// indicator, and a name the code spells as one word.
+/// indicator, a name the code spells as one word, and a setting of an
+/// indicator.
 /// </summary>
 public static class ReadoutText
 {
+    // The settings whose own names do not read as a trader says them.
+    // The library's names and the app's own indicators' are both here,
+    // so a setting reads the same whichever kind of indicator has it.
+    private static readonly Dictionary<string, string> Settings = new(StringComparer.Ordinal)
+    {
+        ["TimePeriod"] = "Period",
+        ["TimePeriod1"] = "First period",
+        ["TimePeriod2"] = "Second period",
+        ["TimePeriod3"] = "Third period",
+        ["Signal"] = "Signal period",
+        ["NbDev"] = "Deviations",
+        ["NbDevUp"] = "Deviations up",
+        ["NbDevDn"] = "Deviations down",
+        ["VFactor"] = "Volume factor",
+        ["FastK_Period"] = "Fast %K period",
+        ["FastKPeriod"] = "Fast %K period",
+        ["FastD_Period"] = "Fast %D period",
+        ["FastD_MAType"] = "Fast %D MA type",
+        ["SlowK_Period"] = "Slow %K period",
+        ["SlowKPeriod"] = "Slow %K period",
+        ["SlowK_MAType"] = "Slow %K MA type",
+        ["SlowD_Period"] = "Slow %D period",
+        ["SlowDPeriod"] = "Slow %D period",
+        ["SlowD_MAType"] = "Slow %D MA type",
+        ["AccelerationInitLong"] = "Long start acceleration",
+        ["AccelerationLong"] = "Long acceleration",
+        ["AccelerationMaxLong"] = "Long maximum acceleration",
+        ["AccelerationInitShort"] = "Short start acceleration",
+        ["AccelerationShort"] = "Short acceleration",
+        ["AccelerationMaxShort"] = "Short maximum acceleration",
+    };
+
     /// <summary>What stands for a value that is not there.</summary>
     public const string Missing = "–";
 
@@ -28,6 +62,18 @@ public static class ReadoutText
 
         double size = Math.Abs(value);
         return value.ToString(size >= 10d ? "0.00" : size >= 1d ? "0.0000" : "0.00000", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// A setting of an indicator as a trader says it: the library's
+    /// "optInTimePeriod" reads "Period" and its "optInNbDevUp" reads
+    /// "Deviations up". A name with no wording of its own is read out as
+    /// its words.
+    /// </summary>
+    public static string Setting(string name)
+    {
+        string own = name.StartsWith("optIn", StringComparison.Ordinal) ? name.Substring(5) : name;
+        return Settings.TryGetValue(own, out string? wording) ? wording : Words(own);
     }
 
     /// <summary>
