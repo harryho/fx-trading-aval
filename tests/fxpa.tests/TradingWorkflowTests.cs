@@ -4,8 +4,11 @@ using System.IO;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -68,6 +71,17 @@ public class TradingWorkflowTests
                 ChartViewState view = Session.View;
                 return view.PlotArea.Right - view.PixelAt(new Pt(Session.Bars.Count * view.Pitch, 0f)).X;
             }
+        }
+
+        /// <summary>Charts a symbol by a click on its row of the tool row's drop-down.</summary>
+        public void ChooseSymbol(Symbol symbol)
+        {
+            ComboBox chooser = Workspace.SessionChooser;
+            Click(chooser);
+            Assert.True(chooser.IsDropDownOpen, "the symbol drop-down did not open");
+            Control? row = chooser.ContainerFromIndex(Workspace.Editor.Symbols.ToList().IndexOf(symbol));
+            Assert.NotNull(row);
+            Click(row!);
         }
 
         /// <summary>Walks the menu bar by clicks, down to the last item named.</summary>
@@ -151,6 +165,52 @@ public class TradingWorkflowTests
         /// <summary>A block's text as it is drawn: whole, or cut short and ending in an ellipsis.</summary>
         public string Written(TextBlock block)
             => string.Concat(block.TextLayout.TextLines.SelectMany(line => line.TextRuns).Select(run => run.Text.ToString()));
+
+        /// <summary>A table's sideways scroller: the headers and the rows move in it together.</summary>
+        public ScrollViewer Across(ReadingPanel panel) => panel.GetVisualDescendants().OfType<ScrollViewer>().First();
+
+        /// <summary>The rows' own scroller, under the headers.</summary>
+        public ScrollViewer Rows(ReadingPanel panel) => panel.GetVisualDescendants().OfType<ScrollViewer>().ElementAt(1);
+
+        /// <summary>Whether a table is wider than the room it has.</summary>
+        public bool ScrollsSideways(ReadingPanel panel) => Across(panel).Extent.Width > Across(panel).Viewport.Width + 0.5;
+
+        /// <summary>How many of a table's rows are whole in the rows' view, and how many its edge cuts.</summary>
+        public (int Whole, int Cut) RowsShown(ReadingPanel panel)
+        {
+            ScrollViewer rows = Rows(panel);
+            double top = rows.TranslatePoint(new Point(0, 0), Window)!.Value.Y;
+            double bottom = top + rows.Viewport.Height;
+            int whole = 0;
+            int cut = 0;
+            for (int row = 0; row < panel.RowCount; row++)
+            {
+                var line = (Control)panel.CellFill(row, 0)!.Parent!;
+                double from = line.TranslatePoint(new Point(0, 0), Window)!.Value.Y;
+                double to = from + line.Bounds.Height;
+                if (from >= top - 0.5 && to <= bottom + 0.5)
+                {
+                    whole++;
+                }
+                else if (to > top + 0.5 && from < bottom - 0.5)
+                {
+                    cut++;
+                }
+            }
+
+            return (whole, cut);
+        }
+
+        /// <summary>Every header of a table and every cell of one row, as each is drawn against what it holds.</summary>
+        public IEnumerable<(string Held, string Drawn)> HeadersAndCells(ReadingPanel panel, int row)
+        {
+            for (int column = 0; column < panel.Headers.Count; column++)
+            {
+                yield return (panel.Headers[column], Written(panel.HeaderText(column)!));
+                var cell = (TextBlock)panel.CellFill(row, column)!.Child!;
+                yield return (cell.Text ?? string.Empty, Written(cell));
+            }
+        }
 
         public double Left(Control control) => control.TranslatePoint(new Point(0, 0), Window)!.Value.X;
 
@@ -316,6 +376,18 @@ public class TradingWorkflowTests
             Assert.True(string.IsNullOrEmpty(workspace.TicketStopLoss.Text));
             Assert.True(string.IsNullOrEmpty(workspace.TicketTakeProfit.Text));
             Assert.Equal("0,2", workspace.TicketLots.Text);
+
+            // A loss's two fills are two cells, clear of each other and of the box.
+            Border profit = stage.Open.CellFill(0, 7)!;
+            Border pips = stage.Open.CellFill(0, 8)!;
+            Assert.Same(Brushes.MediumPurple, profit.Background);
+            Assert.True(stage.Right(profit) + 2 <= stage.Left(pips), "the loss's two fills run into one band");
+            Assert.True(stage.Right(pips) + 4 <= stage.Left(stage.Open.CloseBox(0)!), "the loss's fill runs into the box");
+            Assert.True(profit.Bounds.Height < ((Control)profit.Parent!).Bounds.Height, "the fill is as tall as its row");
+
+            // Buy is in the colour of a rise and Sell of a fall, as the chart draws them.
+            Assert.Equal(Color.Parse(DirectionColours.Up.Solid), GlyphColour(workspace.BuyButton));
+            Assert.Equal(Color.Parse(DirectionColours.Down.Solid), GlyphColour(workspace.SellButton));
             stage.Shot("two-open");
 
             // A part of the first order, by the lots typed into its row.
@@ -326,6 +398,15 @@ public class TradingWorkflowTests
             Assert.Equal("0.06", stage.Open.CloseBox(1)!.Text);
             Assert.Equal("Orders (2)", workspace.OrdersTabCaption);
             Assert.Equal("Statistics", workspace.StatisticsTabCaption);
+
+            // The next key is the chart's here too: it does not press Close again.
+            stage.Window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            stage.Window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            stage.Window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            stage.Window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            stage.Settle();
+            Assert.Equal(2, stage.Session.Orders.OpenCount);
+            Assert.Equal("0.06", stage.Open.RowCells(1)[2]);
 
             // Two orders opened and a part closed: an arrow for each, the close an outline pointing down.
             Assert.Equal(new[] { (true, true), (false, false), (false, true) }, stage.Marks.Select(mark => (mark.Up, mark.Opening)));
@@ -531,40 +612,53 @@ public class TradingWorkflowTests
     }
 
     [Fact]
-    public void A_symbol_with_no_history_has_no_price_to_trade_at_and_the_ticket_says_so()
+    public void The_orders_are_the_charted_symbols_own_and_a_symbol_with_no_history_has_no_price_to_trade_at()
     {
-        OnThePlatform("no-history", stage =>
+        OnThePlatform("other-symbol", stage =>
         {
             WorkspaceControl workspace = stage.Workspace;
-            ComboBox chooser = workspace.SessionChooser;
-            stage.Click(chooser);
-            Assert.True(chooser.IsDropDownOpen, "the symbol drop-down did not open");
-            Control? row = chooser.ContainerFromIndex(workspace.Editor.Symbols.ToList().IndexOf(Symbol.USDJPY));
-            Assert.NotNull(row);
-            stage.Click(row!);
+            stage.Click(workspace.ReplayPlayButton);
+            stage.Click(workspace.BuyButton);
+            Assert.Equal("Orders (1)", workspace.OrdersTabCaption);
+
+            stage.ChooseSymbol(Symbol.USDJPY);
 
             Assert.Equal(Symbol.USDJPY, workspace.Editor.Session!.Symbol);
             Assert.Equal("No history is loaded for USDJPY: there is no price to trade at.", stage.Note);
             Assert.False(workspace.BuyButton.IsEnabled);
             Assert.False(workspace.SellButton.IsEnabled);
+            Assert.Equal(string.Empty, workspace.BuyPriceText);
+            Assert.Equal("Orders", workspace.OrdersTabCaption);
+            Assert.Equal(0, stage.Open.RowCount);
+            Assert.Equal(string.Empty, workspace.OpenTotalText);
             stage.Shot("no-history");
+
+            // Back on the pound its replay waits, paused, with the order still open.
+            stage.ChooseSymbol(Symbol.GBPUSD);
+            Assert.Equal("Orders (1)", workspace.OrdersTabCaption);
+            Assert.Equal("#1", stage.Open.RowCells(0)[0]);
+            Assert.Equal("Order #1: bought 0.10 at 1.5437.", stage.Note);
+            Assert.True(workspace.BuyButton.IsEnabled);
+            Assert.Single(stage.Marks);
         });
     }
 
     [Theory]
-    [InlineData(800, 600)]
-    [InlineData(1024, 640)]
-    [InlineData(1280, 760)]
-    [InlineData(1920, 1040)]
-    public void The_ticket_and_the_newest_order_are_whole_and_reachable_in_every_window(int width, int height)
+    [InlineData(800, 600, 363)]
+    [InlineData(1024, 640, 403)]
+    [InlineData(1280, 760, 523)]
+    [InlineData(1920, 1040, 803)]
+    public void The_ticket_and_the_newest_order_are_whole_and_reachable_in_every_window(int width, int height, int chart)
     {
         OnThePlatform($"size-{width}x{height}", stage =>
         {
             WorkspaceControl workspace = stage.Workspace;
+            double chartHeight = workspace.Chart.Bounds.Height;
             stage.Click(workspace.ReplayPlayButton);
             stage.Type(workspace.TicketStopLoss, "1.5400");
             stage.Type(workspace.TicketTakeProfit, "1.5500");
             stage.Click(workspace.BuyButton);
+            Assert.Equal(chartHeight, workspace.Chart.Bounds.Height);
             stage.Click(workspace.SellButton);
             stage.Click(workspace.BuyButton);
             stage.Pulse(2);
@@ -589,6 +683,15 @@ public class TradingWorkflowTests
             Assert.Equal("Floating +54.00 USD", workspace.OpenTotalText);
             Assert.Equal(workspace.OpenTotalText, stage.Written(stage.Drawn(workspace.OpenTotalText)));
 
+            // The chart keeps the height it opened with, whatever the tabs hold.
+            Assert.Equal(chartHeight, workspace.Chart.Bounds.Height);
+            Assert.True(chartHeight >= chart, $"the chart is {chartHeight} high in a {width}x{height} window");
+
+            // No row is cut by the tabs' edge, no header and no figure is cut short, and nothing scrolls sideways.
+            Assert.Equal((3, 0), stage.RowsShown(stage.Open));
+            Assert.False(stage.ScrollsSideways(stage.Open));
+            Assert.All(Enumerable.Range(0, 3).SelectMany(row => stage.HeadersAndCells(stage.Open, row)), text => Assert.Equal(text.Held, text.Drawn));
+
             // Three orders are read without a scroll in every window, the smallest too.
             int whole = Enumerable.Range(0, 3).Count(row => stage.IsOnTheWindow(stage.Open.CloseButton(row)!)
                                                           && stage.Bottom(stage.Open.CloseButton(row)!) <= stage.Bottom(stage.Open));
@@ -603,10 +706,174 @@ public class TradingWorkflowTests
             stage.Click(workspace.StatisticsTab);
             Assert.True(stage.Closed.IsEffectivelyVisible);
             Assert.StartsWith("Net ", workspace.RunSummaryText);
+            Assert.Equal(chartHeight, workspace.Chart.Bounds.Height);
+
+            // The closed orders are whole from the restored window's width
+            // up; the smallest window scrolls them sideways.
+            Assert.Equal(width < 1024, stage.ScrollsSideways(stage.Closed));
             stage.Shot("statistics");
 
             stage.Click(workspace.OrdersTab);
             Assert.True(stage.Open.IsEffectivelyVisible);
         }, width, height);
+    }
+
+    [Fact]
+    public void More_orders_than_the_tab_shows_scroll_under_headers_that_stay_a_whole_row_to_a_turn_of_the_wheel()
+    {
+        OnThePlatform("five-open", stage =>
+        {
+            WorkspaceControl workspace = stage.Workspace;
+            stage.Click(workspace.ReplayPlayButton);
+            for (int order = 0; order < 5; order++)
+            {
+                stage.Click(workspace.BuyButton);
+            }
+
+            ScrollViewer rows = stage.Rows(stage.Open);
+            Assert.True(rows.Extent.Height > rows.Viewport.Height, "five orders are all in sight where three are due");
+            Assert.Equal((3, 0), stage.RowsShown(stage.Open));
+            Assert.Equal("#5", stage.Open.RowCells(0)[0]);
+
+            // The scroll bar takes its width and the rows still fit beside it.
+            ScrollBar bar = rows.GetVisualDescendants().OfType<ScrollBar>()
+                .Single(found => found.Orientation == Orientation.Vertical && found.IsEffectivelyVisible);
+            Assert.False(stage.ScrollsSideways(stage.Open));
+            Assert.True(stage.Right(stage.Open.CloseButton(0)!) <= stage.Left(bar), "the newest order's Close is under the scroll bar");
+            stage.Shot("five-open");
+
+            double headers = stage.Bottom(stage.Open.HeaderText(0)!);
+            Point overTheRows = stage.Centre(stage.Open.CellFill(1, 3)!);
+            stage.Window.MouseWheel(overTheRows, new Vector(0, -1));
+            stage.Settle();
+
+            // One turn, one row: the newest has gone up under the headers, and no row is cut.
+            Assert.Equal((3, 0), stage.RowsShown(stage.Open));
+            Assert.Equal(headers, stage.Bottom(stage.Open.HeaderText(0)!));
+            Assert.True(stage.Bottom(stage.Open.CloseButton(0)!) <= headers + 1, "the newest order is still in sight after a turn");
+            Assert.True(stage.Bottom(stage.Open.CloseButton(1)!) > headers + 1, "a turn moved more than one row");
+            stage.Shot("scrolled");
+
+            stage.Window.MouseWheel(overTheRows, new Vector(0, -1));
+            stage.Window.MouseWheel(overTheRows, new Vector(0, -1));
+            stage.Settle();
+            Assert.Equal((3, 0), stage.RowsShown(stage.Open));
+
+            // The oldest order, scrolled to, is closed from its row.
+            stage.Click(stage.Open.CloseButton(4)!);
+            Assert.StartsWith("Order #1 closed at 1.5435", stage.Note);
+            Assert.Equal((3, 0), stage.RowsShown(stage.Open));
+
+            stage.Window.MouseWheel(overTheRows, new Vector(0, 1));
+            stage.Settle();
+            Assert.Equal((3, 0), stage.RowsShown(stage.Open));
+            Assert.True(stage.IsOnTheWindow(stage.Open.CloseButton(0)!), "a turn back does not bring the newest order back");
+
+            // The widest an open order can read, which this history cannot reach.
+            stage.Open.SetRows(new List<PanelRow>
+            {
+                new(new List<string> { "#999", "Sell", "100.00", "1.5437", "1.5400", "1.5500", "1.5435", "+999,999.99", "+999.9" }, 0, false)
+                {
+                    Key = 999,
+                },
+            });
+            stage.Settle();
+            Assert.All(stage.HeadersAndCells(stage.Open, 0), text => Assert.Equal(text.Held, text.Drawn));
+            Assert.False(stage.ScrollsSideways(stage.Open));
+
+            // The closed orders are wider than this window: they scroll
+            // sideways, and the rows over that bar are whole ones.
+            stage.Click(workspace.ReplayStopButton);
+            stage.Click(workspace.StatisticsTab);
+            Assert.Equal("Statistics (5)", workspace.StatisticsTabCaption);
+            Assert.True(stage.ScrollsSideways(stage.Closed), "the closed orders fit the smallest window");
+            Assert.Equal((2, 0), stage.RowsShown(stage.Closed));
+            stage.Shot("statistics");
+        }, 800, 600);
+    }
+
+    [Fact]
+    public void Lots_typed_into_a_rows_box_outlive_a_tick_and_close_that_part()
+    {
+        OnThePlatform("typed-lots", stage =>
+        {
+            WorkspaceControl workspace = stage.Workspace;
+            stage.Click(workspace.ReplayPlayButton);
+            stage.Click(workspace.BuyButton);
+
+            stage.Type(stage.Open.CloseBox(0)!, "0.04");
+            Assert.Equal(1, stage.Pulse());
+            Assert.Equal("+58.00", stage.Open.RowCells(0)[7]);
+            Assert.Equal("0.04", stage.Open.CloseBox(0)!.Text);
+
+            stage.Click(stage.Open.CloseButton(0)!);
+            Assert.Equal("Order #1: closed 0.04 at 1.5495 for +23.20 USD, 0.06 still open.", stage.Note);
+            Assert.Equal("0.06", stage.Open.CloseBox(0)!.Text);
+        });
+    }
+
+    [Fact]
+    public void The_closed_orders_fit_the_restored_window_beside_a_scroll_bar_with_the_widest_figures_of_a_run()
+    {
+        OnThePlatform("closed-wide", stage =>
+        {
+            WorkspaceControl workspace = stage.Workspace;
+            stage.Click(workspace.ReplayPlayButton);
+            stage.Type(workspace.TicketLots, "100");
+            for (int order = 0; order < 5; order++)
+            {
+                stage.Click(workspace.SellButton);
+            }
+
+            Assert.Equal(1, stage.Pulse());
+            Assert.All(stage.HeadersAndCells(stage.Open, 0), text => Assert.Equal(text.Held, text.Drawn));
+            stage.Click(workspace.ReplayStopButton);
+            stage.Click(workspace.StatisticsTab);
+
+            Assert.Equal("Statistics (5)", workspace.StatisticsTabCaption);
+            Assert.Equal(
+                new[]
+                {
+                    "#5", "Sell", "100.00", "-62,000.00", "-62.0", "replay stop", "30/12/2010 23:59", "1.5435",
+                    "31/12/2010 10:00", "1.5497", "-620",
+                },
+                stage.Closed.RowCells(0));
+            stage.Shot("statistics");
+
+            // More rows than the tab shows, so the scroll bar is there,
+            // and the table is still no wider than the window.
+            ScrollViewer rows = stage.Rows(stage.Closed);
+            Assert.True(rows.Extent.Height > rows.Viewport.Height, "five closed orders are all in sight");
+            Assert.False(stage.ScrollsSideways(stage.Closed), "the closed orders scroll sideways in the restored window");
+            Assert.Equal((3, 0), stage.RowsShown(stage.Closed));
+            Assert.All(stage.HeadersAndCells(stage.Closed, 0), text => Assert.Equal(text.Held, text.Drawn));
+
+            // The widest a run can reach, which this history cannot: a
+            // gain short of a million, a thousand pips, the thousandth order.
+            stage.Closed.SetRows(new List<PanelRow>
+            {
+                new(
+                    new List<string>
+                    {
+                        "#999", "Sell", "100.00", "+999,999.99", "+999.9", "replay stop", "30/12/2010 23:59", "1.5435",
+                        "31/12/2010 10:00", "1.5497", "+9999",
+                    },
+                    0,
+                    false) { Key = 999 },
+            });
+            stage.Settle();
+            Assert.All(stage.HeadersAndCells(stage.Closed, 0), text => Assert.Equal(text.Held, text.Drawn));
+            Assert.False(stage.ScrollsSideways(stage.Closed));
+
+            // The source's own words for the last column are a pointer away.
+            Assert.Equal("Points", stage.Closed.Headers[10]);
+            Assert.StartsWith("Profit/Loss (Point)", ToolTip.GetTip((Control)stage.Closed.HeaderText(10)!.Parent!) as string);
+        }, 1024, 640);
+    }
+
+    private static Color GlyphColour(Button ticketButton)
+    {
+        var face = (StackPanel)ticketButton.Content!;
+        return ((ISolidColorBrush)((TextBlock)face.Children[0]).Foreground!).Color;
     }
 }

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia.Controls;
+using Avalonia.LogicalTree;
 using Fxpa.App;
 using Fxpa.Core;
 using Fxpa.Core.Session;
@@ -199,6 +200,12 @@ public class ReadingPanelAdapterTests
             Assert.True(panel.CellIsColoured(0, 2));
             Assert.False(panel.CellIsColoured(1, 2));
             Assert.Equal(string.Empty, panel.RowTip(0));
+
+            // The loss colour is the source's, and no other.
+            var coloured = panel.GetLogicalDescendants().OfType<Border>()
+                .Where(fill => fill.Background is not null).Select(fill => fill.Background).ToList();
+            Assert.Equal(3, coloured.Count);
+            Assert.All(coloured, brush => Assert.Same(Avalonia.Media.Brushes.MediumPurple, brush));
 
             button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(new[] { (2, "0.05") }, closed);

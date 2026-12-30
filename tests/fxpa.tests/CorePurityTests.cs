@@ -327,7 +327,10 @@ public class CorePurityTests
             bool reachesPastTheSurface =
                 declaringType == "Fxpa.Core.Session.SessionIndicator"
                 || (declaringType == "Fxpa.Core.Session.AnalysisSession"
-                    && memberName is "get_Indicators" or "AddIndicator" or "RemoveIndicator" or "SetPeriod")
+                    && memberName is "get_Indicators" or "AddIndicator" or "RemoveIndicator" or "SetPeriod"
+                        or "PlaceOrder" or "DecreaseOrder" or "CloseOrder" or "SetChartShift")
+                || (declaringType == "Fxpa.Core.Trading.OrderBook"
+                    && memberName is "Open" or "Decrease" or "Close" or "CloseAll" or "Sweep" or "Clear" or "Refuse")
                 || (declaringType == "Fxpa.Core.Indicators.IndicatorProperty" && memberName == "Write")
                 || (declaringType == "Fxpa.Core.Session.SignalBoard" && memberName == "Record")
                 || declaringType == "Fxpa.Core.Data.CdlLoader"
@@ -371,7 +374,7 @@ public class CorePurityTests
             bool movesTheViewItself =
                 (declaringType == "Fxpa.Core.Charting.ChartViewState"
                     && memberName is "Pan" or "PanAcross" or "Zoom" or "ZoomAcross" or "ZoomVertical"
-                        or "FitToScreen" or "ScrollToEnd" or "EndAtTheLimit" or "SyncGeometry")
+                        or "FitToScreen" or "ScrollToEnd" or "EndAtTheLimit" or "SyncGeometry" or "set_EndRoom")
                 || declaringType is "Fxpa.Core.Charting.WheelDispatch" or "Fxpa.Core.Charting.WheelDecision"
                 || (declaringType == "Fxpa.Core.Session.AnalysisSession" && memberName == "FitPrices");
 
