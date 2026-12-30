@@ -8,7 +8,8 @@ namespace Fxpa.Core.Settings;
 /// The settings file in its folder. A file that is not there is a
 /// first run and no fault. A save writes beside the file and then
 /// takes its place, so a run that is cut short leaves the old file
-/// whole.
+/// whole. A file a newer version wrote is never written over: it may
+/// hold what this version would lose.
 /// </summary>
 public sealed class SettingsStore
 {
@@ -48,12 +49,20 @@ public sealed class SettingsStore
         return read;
     }
 
+    public bool LeftANewerFile { get; private set; }
+
     /// <summary>Writes the settings. The answer is what went wrong, in the trader's words, or nothing.</summary>
     public string? Save(WorkspaceSettings settings)
     {
         string beside = FilePath + ".new";
         try
         {
+            LeftANewerFile = File.Exists(FilePath) && SettingsFile.IsNewer(File.ReadAllText(FilePath));
+            if (LeftANewerFile)
+            {
+                return null;
+            }
+
             Directory.CreateDirectory(Folder);
             File.WriteAllText(beside, SettingsFile.Write(settings));
             File.Move(beside, FilePath, overwrite: true);

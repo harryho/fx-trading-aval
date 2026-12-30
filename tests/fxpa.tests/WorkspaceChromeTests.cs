@@ -57,6 +57,10 @@ public class WorkspaceChromeTests
         public Point Centre(Control control)
             => control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), Window)!.Value;
 
+        public void DoubleClick(Point at) => WindowStage.DoubleClick(Window, at);
+
+        public void DoubleClick(Control control) => DoubleClick(Centre(control));
+
         public Rect Placed(Control control)
             => new(control.TranslatePoint(new Point(0, 0), Window)!.Value, control.Bounds.Size);
 
@@ -696,19 +700,9 @@ public class WorkspaceChromeTests
             Assert.False(stage.Workspace.CrosshairButton.IsChecked);
 
             // The chart's own double-click moves the button too.
-            Point plot = stage.InPlot(0.5, 0.5);
-            stage.Move(plot);
-            stage.Window.MouseDown(plot, MouseButton.Left);
-            stage.Window.MouseUp(plot, MouseButton.Left);
-            stage.Window.MouseDown(plot, MouseButton.Left);
-            stage.Window.MouseUp(plot, MouseButton.Left);
-            Dispatcher.UIThread.RunJobs();
-            if (stage.Session.View.CrosshairVisible)
-            {
-                Assert.True(stage.Workspace.CrosshairButton.IsChecked);
-            }
-
-            Assert.Equal(stage.Session.View.CrosshairVisible, stage.Workspace.CrosshairButton.IsChecked);
+            stage.DoubleClick(stage.InPlot(0.5, 0.5));
+            Assert.True(stage.Session.View.CrosshairVisible, "the chart's double-click did not turn the crosshair on");
+            Assert.True(stage.Workspace.CrosshairButton.IsChecked);
         });
     }
 
@@ -944,15 +938,15 @@ public class WorkspaceChromeTests
 
             // A double-click on a bar hands every pane its own height back.
             Point back = stage.OnChart(400, surface.Panes[1].Splitter!.Value.Y + 1);
-            stage.Window.MouseDown(back, MouseButton.Left);
-            stage.Window.MouseUp(back, MouseButton.Left);
-            stage.Window.MouseDown(back, MouseButton.Left);
-            stage.Window.MouseUp(back, MouseButton.Left);
+            stage.DoubleClick(back);
             stage.Painted();
 
             surface = stage.Chart.Surface!;
             Assert.Equal(first.Y, surface.Panes[1].Splitter!.Value.Y);
             Assert.Equal(second.Y, surface.Panes[2].Splitter!.Value.Y);
+
+            // The bar is the chart's frame: its double-click is not the chart's, and no crosshair comes of it.
+            Assert.False(stage.Session.View.CrosshairVisible, "a double-click on a bar between panes switched the crosshair on");
         }, 1920, 1040);
     }
 
@@ -1055,17 +1049,6 @@ public class WorkspaceChromeTests
         OnThePlatform("watchlist", stage =>
         {
             WorkspaceControl workspace = stage.Workspace;
-            void DoubleClick(Control row)
-            {
-                Point at = stage.Centre(row);
-                stage.Move(at);
-                stage.Window.MouseDown(at, MouseButton.Left);
-                stage.Window.MouseUp(at, MouseButton.Left);
-                stage.Window.MouseDown(at, MouseButton.Left);
-                stage.Window.MouseUp(at, MouseButton.Left);
-                Dispatcher.UIThread.RunJobs();
-            }
-
             // Every symbol the picker offers has a row, and the other way.
             Assert.Equal(
                 workspace.Editor.Symbols.Select(symbol => symbol.ToString()),
@@ -1075,10 +1058,10 @@ public class WorkspaceChromeTests
             stage.Click(eurusd);
             Assert.Equal(Symbol.GBPUSD, workspace.Editor.Session!.Symbol);
 
-            // The pause that makes the next press a new click, not the
-            // second of a pair.
-            System.Threading.Thread.Sleep(600);
-            DoubleClick(eurusd);
+            // The pair is counted by the platform's own clock, set by the
+            // stage, so a host that stalls between two presses cannot
+            // part them, nor a quick one join the single click to them.
+            stage.DoubleClick(eurusd);
 
             Assert.Equal(Symbol.EURUSD, workspace.Editor.Session!.Symbol);
             Assert.Equal(Symbol.EURUSD, workspace.SessionChooser.SelectedItem);
@@ -1086,13 +1069,49 @@ public class WorkspaceChromeTests
             Assert.StartsWith("EURUSD · M1", workspace.SummaryText);
 
             // Back by the same gesture: the session it left is as it was.
-            DoubleClick(workspace.Watchlist.RowOf("GBPUSD")!);
+            stage.DoubleClick(workspace.Watchlist.RowOf("GBPUSD")!);
             Assert.Equal(Symbol.GBPUSD, workspace.Editor.Session!.Symbol);
             Assert.Same(stage.Session, workspace.Editor.Session);
             Assert.Equal("GBPUSD", workspace.Watchlist.MarkedSymbol);
             Assert.Equal("GBPUSD · M1 · 3,300 bars", workspace.SummaryText);
             Assert.Equal(string.Empty, workspace.FailureText);
         }, 1920, 1040);
+    }
+
+    [Fact]
+    public void A_click_on_the_line_of_a_failed_load_opens_the_diagnostics_and_the_line_stays_while_the_load_has_failed()
+    {
+        OnThePlatform("failed-load", stage =>
+        {
+            WorkspaceControl workspace = stage.Workspace;
+            Assert.False(workspace.FailureLine.IsVisible);
+
+            // The euro has no history on this machine.
+            stage.DoubleClick(workspace.Watchlist.RowOf("EURUSD")!);
+            string told = workspace.FailureText;
+            Assert.StartsWith("Failed data load: ", told);
+            Assert.True(workspace.FailureLine.IsVisible);
+            Assert.Equal(told + "\nClick for the diagnostics.", ToolTip.GetTip(workspace.FailureLine));
+            stage.Shot("told");
+
+            Assert.Null(workspace.DiagnosticsBox);
+            stage.Click(workspace.FailureLine);
+            DiagnosticsDialog? diagnostics = workspace.DiagnosticsBox;
+            Assert.NotNull(diagnostics);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains("last failure: failed data load: ", diagnostics!.Lines);
+            IndicatorPickerDriver.Click(diagnostics, IndicatorPickerDriver.Centre(diagnostics.CloseButton, diagnostics));
+            Assert.Null(workspace.DiagnosticsBox);
+
+            // The euro's chart is as empty as it was, and the bar still says why.
+            Assert.Equal(told, workspace.FailureText);
+            Assert.True(workspace.FailureLine.IsVisible);
+
+            // The pound's session never failed, and its bar says nothing.
+            stage.DoubleClick(workspace.Watchlist.RowOf("GBPUSD")!);
+            Assert.Equal(string.Empty, workspace.FailureText);
+            Assert.False(workspace.FailureLine.IsVisible);
+        });
     }
 
     [Fact]

@@ -60,6 +60,21 @@ public sealed class FxpaChart : Control
     private bool _menuWithheld;
     private int _boundHeight;
 
+    // A paint can ask for one more twice over: the view follows, and then the pointed bar.
+    private const int RepaintsAtMost = 3;
+
+    // How far the pointer goes with a button down before the press is a drag and no click.
+    private const double DragSlop = 4;
+
+    private Point? _pressedAt;
+    private bool _pressDragged;
+    private bool _pressBeforeDragged;
+
+    // A press a close mark or a bar between panes took is the frame's,
+    // and a pair with such a press in it is no double-click of the chart's.
+    private bool _pressOnTheFrame;
+    private bool _pressBeforeOnTheFrame;
+
     public FxpaChart()
     {
         // The chart is drawn rather than templated, so it wants room: it
@@ -81,7 +96,8 @@ public sealed class FxpaChart : Control
         DoubleTapped += (_, e) =>
         {
             AnalysisSession? session = _host.Session;
-            if (session is null || !ReferenceEquals(e.Source, this))
+            if (session is null || !ReferenceEquals(e.Source, this)
+                || _pressBeforeDragged || _pressOnTheFrame || _pressBeforeOnTheFrame)
             {
                 return;
             }
@@ -225,8 +241,19 @@ public sealed class FxpaChart : Control
             return;
         }
 
+        // A press that follows a drag starts a new click: the platform
+        // counts two presses on one spot as a pair, and two drags from
+        // one spot are not a double-click.
+        _pressBeforeDragged = _pressDragged;
+        _pressDragged = false;
+        _pressedAt = e.GetPosition(this);
+        int clicks = _pressBeforeDragged ? 1 : e.ClickCount;
+        _pressBeforeOnTheFrame = _pressOnTheFrame;
+        _pressOnTheFrame = false;
+
         if (PaneTitles.CloseAt(_surface, ToPt(e.GetPosition(this))) is { } pane)
         {
+            _pressOnTheFrame = true;
             PaneCloseRequested?.Invoke(pane);
             return;
         }
@@ -236,7 +263,8 @@ public sealed class FxpaChart : Control
         // height back.
         if (PaneSplitters.At(_surface, ToPt(e.GetPosition(this))) is { } bar)
         {
-            if (e.ClickCount == 2)
+            _pressOnTheFrame = true;
+            if (clicks == 2)
             {
                 if (_host.Session?.ResetPaneHeights() == true)
                 {
@@ -263,7 +291,7 @@ public sealed class FxpaChart : Control
             ? PressOutcome.Pan
             : drawings.PointerPressed(
                 ToPt(e.GetPosition(this)),
-                e.ClickCount,
+                clicks,
                 keepSelection: e.KeyModifiers.HasFlag(KeyModifiers.Control),
                 keepTool: e.KeyModifiers.HasFlag(KeyModifiers.Shift));
         if (outcome == PressOutcome.Pan)
@@ -290,6 +318,12 @@ public sealed class FxpaChart : Control
 
         Point position = e.GetPosition(this);
         _pointerAt = position;
+        if (_pressedAt is { } pressed
+            && (Math.Abs(position.X - pressed.X) > DragSlop || Math.Abs(position.Y - pressed.Y) > DragSlop))
+        {
+            _pressDragged = true;
+        }
+
         if (_splitting is { } bar)
         {
             int row = (int)Math.Round(position.Y - _splitGrip);
@@ -321,7 +355,7 @@ public sealed class FxpaChart : Control
         SyncPointer();
 
         // The titles read the bar the pointer stands over.
-        if (!_dragging && _host.Session?.PointAt(ToPt(position)) == true)
+        if (!_dragging && _host.Session?.PointAt(OverAPlot(position)) == true)
         {
             InvalidateVisual();
         }
@@ -333,12 +367,10 @@ public sealed class FxpaChart : Control
             _dragLast = position;
             InvalidateVisual();
         }
-        else if (view.CrosshairVisible && InsideAPlot(position))
+        else if (view.CrosshairVisible)
         {
-            // The crosshair follows the pointer over every pane: the
-            // core's inverse rule turns the pointer's pixel into the
-            // drawing point the painter draws at.
-            view.CrosshairPosition = view.DrawingPointAt(ToPt(position));
+            // The crosshair is painted at the pointer's pixel, and goes
+            // as the pointer leaves the plots.
             InvalidateVisual();
         }
     }
@@ -375,6 +407,8 @@ public sealed class FxpaChart : Control
         {
             return;
         }
+
+        _pressedAt = null;
 
         if (_splitting is not null)
         {
@@ -462,17 +496,18 @@ public sealed class FxpaChart : Control
             return;
         }
 
-        SKBitmap bitmap = Paint(binding, session, width, height, out bool followed);
+        SKBitmap bitmap = Paint(binding, session, width, height, out bool stale);
         try
         {
-            // The view follows a new size, and an owed fit is applied,
+            // The view follows a new size, an owed fit is applied, and
+            // the titles are pointed at the bar under a still pointer,
             // against the geometry the painter built: a frame painted
-            // before either is painted again.
-            bool fitted = session.ApplyFit(binding);
-            if (followed || fitted)
+            // before any of them is painted again.
+            stale |= session.ApplyFit(binding);
+            for (int again = 0; stale && again < RepaintsAtMost; again++)
             {
                 bitmap.Dispose();
-                bitmap = Paint(binding, session, width, height, out _);
+                bitmap = Paint(binding, session, width, height, out stale);
             }
 
             using var image = new Bitmap(
@@ -516,7 +551,7 @@ public sealed class FxpaChart : Control
         context.DrawText(text, new Point(Chrome.Em(2), Math.Max(0, (height - text.Height) / 2)));
     }
 
-    private SKBitmap Paint(SessionBinding binding, AnalysisSession session, int width, int height, out bool followed)
+    private SKBitmap Paint(SessionBinding binding, AnalysisSession session, int width, int height, out bool stale)
     {
         ChartViewState view = session.View;
         var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
@@ -539,8 +574,7 @@ public sealed class FxpaChart : Control
                 ViewZoomY = view.ViewZoomY,
                 ViewPanY = view.ViewPanY,
                 // The crosshair is where the pointer is: off the chart there is none.
-                CrosshairVisible = view.CrosshairVisible && _pointerAt is not null,
-                CrosshairPosition = view.CrosshairPosition,
+                CrosshairAt = view.CrosshairVisible && _pointerAt is { } pointer ? ToPt(pointer) : null,
 
                 // One price is read to one number of places: the tag
                 // writes what the title's four prices are written to.
@@ -556,7 +590,14 @@ public sealed class FxpaChart : Control
 
             // The input rules act against the geometry the painter built:
             // the session's view syncs from the surface after every pass.
-            followed = session.SyncView(surface.Panes[0].PlotArea, surface.DrawingSpaceDisplayLimit);
+            stale = session.SyncView(surface.Panes[0].PlotArea, surface.DrawingSpaceDisplayLimit);
+
+            // Bars that have moved under a still pointer have put another
+            // bar under it, and no pointer event says so.
+            if (_pointerAt is { } at)
+            {
+                stale |= session.PointAt(OverAPlot(at));
+            }
         }
 
         return bitmap;
@@ -748,33 +789,12 @@ public sealed class FxpaChart : Control
 
     private static Pt ToPt(Point point) => new((float)point.X, (float)point.Y);
 
-    /// <summary>Whether a point is over the plot of the prices or of an indicator.</summary>
-    private bool InsideAPlot(Point position)
-    {
-        if (InsidePlotArea(position))
-        {
-            return true;
-        }
-
-        if (View is not { } view || _surface is not { } surface
-            || position.X < view.PlotArea.X || position.X >= view.PlotArea.Right)
-        {
-            return false;
-        }
-
-        return CrosshairLayout.PaneAt(surface, (float)position.Y) >= 0;
-    }
-
-    private bool InsidePlotArea(Point position)
-    {
-        ChartViewState? view = View;
-        if (view is null)
-        {
-            return false;
-        }
-
-        PixelRect plot = view.PlotArea;
-        return position.X >= plot.X && position.X < plot.X + plot.Width
-               && position.Y >= plot.Y && position.Y < plot.Y + plot.Height;
-    }
+    /// <summary>
+    /// The pointer's pixel while it is over the plot of the prices or
+    /// of an indicator, and none on an axis, in a margin and on a bar
+    /// between two panes: there the titles read the newest bar and
+    /// there is no crosshair.
+    /// </summary>
+    private Pt? OverAPlot(Point position)
+        => _surface is { } surface && CrosshairLayout.PaneAt(surface, ToPt(position)) >= 0 ? ToPt(position) : null;
 }

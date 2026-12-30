@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Threading;
@@ -14,12 +16,13 @@ namespace Fxpa.App;
 /// The trader's program from its first window to its last: the loading
 /// window, the workspace opened behind it from the settings, the
 /// trader's window in its place, and the watch kept for a fault nobody
-/// caught. Such a fault is written to the log and told to the trader
-/// in the status bar, and the window stays up.
+/// caught. Such a fault is written to the log once and told to the
+/// trader in the status bar, and the window stays up - also where the
+/// telling faults in its turn.
 /// </summary>
 public sealed class Startup : IDisposable
 {
-    /// <summary>After so many faults in one run the rest are counted and not written.</summary>
+    /// <summary>After so many faults in one run the rest are counted, and neither written nor told.</summary>
     public const int FaultsWritten = 50;
 
     /// <summary>What the program ends with when it could not open its workspace: a script that started it can tell.</summary>
@@ -28,7 +31,13 @@ public sealed class Startup : IDisposable
     private readonly SettingsStore _store;
     private readonly RunLog _log;
     private readonly Func<WorkspaceControl> _make;
+
+    // The framework keeps a handled fault of a posted job on the job's task,
+    // and the task's finaliser hands it to the watch a second time.
+    private static readonly object Seen = new();
+    private readonly ConditionalWeakTable<Exception, object> _counted = new();
     private bool _watching;
+    private int _faults;
 
     public Startup(SettingsStore store, RunLog log, Func<WorkspaceControl>? make = null)
     {
@@ -37,17 +46,15 @@ public sealed class Startup : IDisposable
         _make = make ?? (() => new WorkspaceControl());
     }
 
-    /// <summary>The loading window, while it is up.</summary>
     public LoadingWindow? Loading { get; private set; }
 
-    /// <summary>The trader's window, once it is up.</summary>
     public TraderWindow? Window { get; private set; }
 
     /// <summary>What is shown in the trader's window's place when the workspace could not be opened.</summary>
     public StartFailureDialog? FailureBox { get; private set; }
 
-    /// <summary>How many faults nobody caught this run has seen.</summary>
-    public int Faults { get; private set; }
+    /// <summary>How many faults nobody caught this run has seen, on the window's thread and off it.</summary>
+    public int Faults => Volatile.Read(ref _faults);
 
     /// <summary>Raised with the trader's window just before it is shown.</summary>
     public event Action<TraderWindow>? Opened;
@@ -91,6 +98,11 @@ public sealed class Startup : IDisposable
                     _log.Error(failure);
                 }
 
+                foreach (string note in Window.SaveNotes)
+                {
+                    _log.Info(note);
+                }
+
                 _log.Info("The window was closed.");
             };
             Opened?.Invoke(Window);
@@ -129,41 +141,72 @@ public sealed class Startup : IDisposable
 
     private void OnWindowFault(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
-        Report(e.Exception);
+        // First of all: a fault that leaves this handler leaves the program's main loop.
         e.Handled = true;
+        try
+        {
+            Report(e.Exception);
+        }
+        catch (Exception second)
+        {
+            _log.Error("The trader could not be told of an unexpected error", second);
+        }
     }
 
     private void OnTaskFault(object? sender, UnobservedTaskExceptionEventArgs e)
     {
-        _log.Error("A task failed and nobody waited for it", e.Exception);
         e.SetObserved();
+        foreach (Exception fault in e.Exception.Flatten().InnerExceptions)
+        {
+            Count("A task failed and nobody waited for it", fault);
+        }
     }
 
     private void OnFatalFault(object sender, UnhandledExceptionEventArgs e)
     {
-        // Off the window's thread nothing can keep the program up: the log is all there is time for.
-        _log.Error("FXPA is stopping on a fault off the window's thread: " + e.ExceptionObject);
+        // Nothing can keep the program up from here: the log is all there is time for.
+        _log.Error("FXPA is stopping on a fault nothing could handle: " + e.ExceptionObject);
     }
 
-    /// <summary>Writes a fault nobody caught to the log and tells the trader in the status bar.</summary>
+    /// <summary>
+    /// Writes a fault nobody caught to the log and tells the trader in
+    /// the status bar. Past the cap it is counted and nothing more.
+    /// </summary>
     public void Report(Exception fault)
     {
-        Faults++;
-        if (Faults <= FaultsWritten)
+        if (Count("Unexpected error", fault) && Window?.Content is WorkspaceControl workspace)
         {
-            _log.Error("Unexpected error", fault);
+            workspace.ShowFault(FaultReport.Kind, FaultReport.Said(fault));
         }
-        else if (Faults == FaultsWritten + 1)
+    }
+
+    /// <summary>
+    /// Counts a fault and writes it, once however often it is handed
+    /// in. The answer is whether it was written: one already counted,
+    /// and one past the cap, are not.
+    /// </summary>
+    private bool Count(string what, Exception fault)
+    {
+        if (!_counted.TryAdd(fault, Seen))
+        {
+            return false;
+        }
+
+        int faults = Interlocked.Increment(ref _faults);
+        if (faults <= FaultsWritten)
+        {
+            _log.Error(what, fault);
+            return true;
+        }
+
+        if (faults == FaultsWritten + 1)
         {
             _log.Error(string.Create(
                 CultureInfo.InvariantCulture,
                 $"More than {FaultsWritten} unexpected errors in this run: the rest are not written."));
         }
 
-        if (Window?.Content is WorkspaceControl workspace)
-        {
-            workspace.ShowFault(FaultReport.Kind, FaultReport.Detail(fault, _log));
-        }
+        return false;
     }
 
     public void Dispose()

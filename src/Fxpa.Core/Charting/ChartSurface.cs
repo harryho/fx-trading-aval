@@ -65,6 +65,9 @@ public sealed record PaneSurface(
     /// <summary>What the pane says at its plot's top-left corner, or nothing.</summary>
     public PaneTitle? Title { get; init; }
 
+    /// <summary>The title's runs as they are drawn: fitted to the room left of the close mark.</summary>
+    public IReadOnlyList<PlacedRun> TitleDrawn { get; init; } = Array.Empty<PlacedRun>();
+
     /// <summary>The close mark's square, for a pane that can be closed.</summary>
     public PixelRect? CloseBox { get; init; }
 
@@ -160,6 +163,9 @@ public sealed record ChartSurfaceRequest
     /// pane's carries its pane's. A pane with no title draws none.
     /// </summary>
     public IReadOnlyList<PaneTitle> Titles { get; init; } = Array.Empty<PaneTitle>();
+
+    /// <summary>The measured width of a string in the titles' font; the render layer's, as the drawings' is.</summary>
+    public Func<string, float> MeasureTitleText { get; init; } = text => text.Length * PaneTitles.FontSize * 0.6f;
 
     /// <summary>
     /// The height of the bar across the top of each indicator's pane,
@@ -322,6 +328,7 @@ public sealed class ChartSurfaceBuilder
             OrderMarks = OrderMarkGeometry.Build(
                 request.OrderMarks, slice, request.OriginIndex, pane.ItemWidth, pane.ItemMargin, transform, plotArea),
             Title = TitleFor(request, null),
+            TitleDrawn = TitleDrawn(TitleFor(request, null), plotArea, null, request),
         };
     }
 
@@ -463,11 +470,18 @@ public sealed class ChartSurfaceBuilder
             OverlaySeries = surfaces,
             ShowXLabels = false,
             Title = title,
+            TitleDrawn = TitleDrawn(title, plotArea, title is { Closable: true } ? PaneTitles.CloseBox(plotArea) : null, request),
             CloseBox = title is { Closable: true } ? PaneTitles.CloseBox(plotArea) : null,
             Key = paneKey,
             Splitter = splitter > 0 ? new PixelRect(0, paneTop, request.PixelWidth, splitter) : null,
         };
     }
+
+    private static IReadOnlyList<PlacedRun> TitleDrawn(
+        PaneTitle? title, PixelRect plot, PixelRect? closeBox, ChartSurfaceRequest request)
+        => title is null
+            ? Array.Empty<PlacedRun>()
+            : PaneTitles.Fit(title, PaneTitles.RoomLeft(plot), PaneTitles.RoomRight(plot, closeBox), request.MeasureTitleText);
 
     private static PaneTitle? TitleFor(ChartSurfaceRequest request, string? paneKey)
     {

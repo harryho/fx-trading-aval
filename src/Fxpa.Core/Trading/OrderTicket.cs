@@ -41,6 +41,22 @@ public static class OrderTicket
     }
 
     /// <summary>
+    /// Whether lots as they are typed are ones a new order would be
+    /// placed with: a figure, and a volume the book takes. The reason
+    /// where not.
+    /// </summary>
+    public static bool PlacesVolume(string? text, out string? refusal)
+    {
+        if (!TryVolume(text, out double volume, out refusal))
+        {
+            return false;
+        }
+
+        refusal = OrderBook.VolumeRefusalFor(volume);
+        return refusal is null;
+    }
+
+    /// <summary>
     /// Reads a stop loss or a take profit; an empty one is none. The
     /// answer is whether it could be read, with the reason where not.
     /// </summary>

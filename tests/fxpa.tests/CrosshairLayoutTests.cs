@@ -24,8 +24,12 @@ public class CrosshairLayoutTests
         return session;
     }
 
-    /// <summary>One pass of the painter with the crosshair on, as the chart host runs it.</summary>
-    private static SKBitmap Paint(AnalysisSession session, out ChartSurface surface)
+    /// <summary>
+    /// One pass of the painter as the chart host runs it: the crosshair
+    /// at the pointer's pixel while it is switched on, and the titles
+    /// pointed again once the view has been synced from the paint.
+    /// </summary>
+    private static SKBitmap Paint(AnalysisSession session, out ChartSurface surface, Pt? pointer = null)
     {
         ChartViewState view = session.View;
         SessionBinding binding = session.Bind(Height);
@@ -45,8 +49,7 @@ public class CrosshairLayoutTests
             ViewPan = view.ViewPan,
             ViewZoomY = view.ViewZoomY,
             ViewPanY = view.ViewPanY,
-            CrosshairVisible = view.CrosshairVisible,
-            CrosshairPosition = view.CrosshairPosition,
+            CrosshairAt = view.CrosshairVisible ? pointer : null,
             PriceFormat = AppConst.MessageFormatFor(session.Symbol),
             Titles = session.PaneTitles(),
             SplitterHeight = PaneSplitters.Height,
@@ -56,6 +59,11 @@ public class CrosshairLayoutTests
         using var canvas = new SKCanvas(bitmap);
         surface = HeadlessChartRenderer.Render(canvas, binding.Bars, options);
         session.SyncView(surface.Panes[0].PlotArea, surface.DrawingSpaceDisplayLimit);
+        if (pointer is { } at)
+        {
+            session.PointAt(CrosshairLayout.PaneAt(surface, at) >= 0 ? at : null);
+        }
+
         return bitmap;
     }
 
@@ -63,9 +71,8 @@ public class CrosshairLayoutTests
     private static SKBitmap PointAt(AnalysisSession session, Pt pixel, out ChartSurface surface)
     {
         session.View.CrosshairVisible = true;
-        session.PointAt(pixel);
-        session.View.CrosshairPosition = session.View.DrawingPointAt(pixel);
-        return Paint(session, out surface);
+        Paint(session, out _, pixel).Dispose();
+        return Paint(session, out surface, pixel);
     }
 
     [Theory]
@@ -148,6 +155,8 @@ public class CrosshairLayoutTests
         Assert.Equal(AxisLayout.FormatShortDateTime(session.Bars[crosshair.Bar!.Value].Time), time.Text);
         Assert.Equal(plot.Bottom + 1f, time.Plate.Y);
         Assert.Equal(pointer.X, time.Plate.X + (time.Plate.Width / 2f), 1);
+        Assert.DoesNotContain(crosshair.TimesLeftOut, tick => !CrosshairLayout.Meets(
+            time.Plate, surface.Panes[0].XTicks[tick].PixelX, Measure(surface.Panes[0].XTicks[tick].Label)));
         Assert.True(
             DrawingFixture.Count(painted, plate, time.Plate.X, time.Plate.Y, time.Plate.Right, time.Plate.Bottom)
             > time.Plate.Width * time.Plate.Height * 0.5f,
@@ -156,7 +165,7 @@ public class CrosshairLayoutTests
         // Nothing stands over the bars beside the pointer: outside the
         // two lines, the plot is as it is painted with the crosshair off.
         session.View.CrosshairVisible = false;
-        using SKBitmap plain = Paint(session, out ChartSurface without);
+        using SKBitmap plain = Paint(session, out ChartSurface without, pointer);
         Assert.Null(without.Crosshair);
         int changed = 0;
         for (int y = (int)plot.Y; y < (int)plot.Bottom; y++)
@@ -250,9 +259,210 @@ public class CrosshairLayoutTests
     {
         AnalysisSession session = Session();
         PixelRect plot = session.View.PlotArea;
-        session.PointAt(new Pt(plot.X + 200f, plot.Y + 50f));
+        var pointer = new Pt(plot.X + 200f, plot.Y + 50f);
         Assert.False(session.View.CrosshairVisible);
-        Paint(session, out ChartSurface surface).Dispose();
+        Paint(session, out ChartSurface surface, pointer).Dispose();
         Assert.Null(surface.Crosshair);
+        Assert.NotNull(session.PointedBar);
+    }
+
+    public static IEnumerable<object[]> OffThePlots()
+    {
+        // On the time axis under the prices, in the price margin, on the
+        // bar between two panes, and right of the plots.
+        yield return new object[] { "the time axis", 0.5f, 0, 8f, false };
+        yield return new object[] { "the price margin", -1f, 0, -40f, false };
+        yield return new object[] { "the bar between two panes", 0.5f, 1, -3f, true };
+        yield return new object[] { "the room right of the plots", 2f, 0, -40f, false };
+    }
+
+    [Theory]
+    [MemberData(nameof(OffThePlots))]
+    public void Off_the_plots_there_is_no_crosshair_and_the_titles_read_the_newest_bar(
+        string where, float across, int pane, float fromTheEdge, bool fromTheTop)
+    {
+        AnalysisSession session = Session();
+        Paint(session, out ChartSurface first).Dispose();
+        PixelRect area = first.Panes[pane].PlotArea;
+        float x = across < 0f ? area.X - 10f : across > 1f ? area.Right + 3f : MathF.Round(area.X + (area.Width * across));
+        float y = fromTheTop ? area.Y + fromTheEdge : area.Bottom + fromTheEdge;
+        var pointer = new Pt(x, y);
+        Assert.True(CrosshairLayout.PaneAt(first, pointer) < 0, $"{where} is inside a plot at ({x}, {y})");
+
+        // The pointer comes from inside the prices' plot, where it had a crosshair and a bar.
+        var inside = new Pt(MathF.Round(first.Panes[0].PlotArea.X + 300f), first.Panes[0].PlotArea.Y + 60f);
+        PointAt(session, inside, out ChartSurface over).Dispose();
+        Assert.NotNull(over.Crosshair);
+        Assert.NotNull(session.PointedBar);
+        string pointed = session.PaneTitles()[0].Text;
+
+        using SKBitmap painted = PointAt(session, pointer, out ChartSurface surface);
+        Assert.True(surface.Crosshair is null, $"a crosshair is drawn with the pointer on {where}");
+        Assert.Null(session.PointedBar);
+        Assert.Equal(session.Bars.Count - 1, session.ReadoutBar);
+        Assert.NotEqual(pointed, session.PaneTitles()[0].Text);
+
+        // Not a pixel of it: the frame is the one painted with the crosshair off.
+        session.View.CrosshairVisible = false;
+        using SKBitmap plain = Paint(session, out _, pointer);
+        for (int row = 0; row < Height; row++)
+        {
+            for (int column = 0; column < Width; column++)
+            {
+                Assert.True(
+                    painted.GetPixel(column, row) == plain.GetPixel(column, row),
+                    $"with the pointer on {where} the crosshair changed pixel ({column}, {row})");
+            }
+        }
+    }
+
+    [Fact]
+    public void Bars_that_move_under_a_still_pointer_leave_the_lines_where_they_are_and_change_what_is_read()
+    {
+        AnalysisSession session = Session();
+        Paint(session, out ChartSurface first).Dispose();
+        PixelRect rsi = first.Panes[1].PlotArea;
+        var pointer = new Pt(MathF.Round(rsi.X + (rsi.Width * 0.5f)), MathF.Round(rsi.Y + (rsi.Height * 0.5f)));
+        PointAt(session, pointer, out ChartSurface before).Dispose();
+        CrosshairSurface was = before.Crosshair!;
+        int barBefore = was.Bar!.Value;
+        Assert.Equal(barBefore, session.PointedBar);
+
+        // The bars move three to the left under the pointer; the pointer does not move.
+        session.View.Pan(new Pt(-3f * session.View.Pitch * session.View.ViewZoom, 0f), applySpaceLimit: false);
+        PointAt(session, pointer, out ChartSurface after).Dispose();
+        CrosshairSurface now = after.Crosshair!;
+
+        Assert.Equal(pointer, now.Pixel);
+        Assert.Equal(was.Lines, now.Lines);
+        Assert.Equal(was.ValueTag, now.ValueTag);
+        Assert.Equal(barBefore + 3, now.Bar);
+        Assert.Equal(now.Bar, session.PointedBar);
+        Assert.Equal(AxisLayout.FormatShortDateTime(session.Bars[barBefore + 3].Time), now.TimeTag!.Text);
+        Assert.Equal(now.TimeTag.Text, session.PaneTitles()[0].Runs[1].Text);
+    }
+
+    [Fact]
+    public void The_level_is_placed_through_the_pointed_panes_own_scale_whatever_the_prices_scale_does()
+    {
+        AnalysisSession session = Session();
+        Paint(session, out ChartSurface first).Dispose();
+        PixelRect rsi = first.Panes[1].PlotArea;
+        var pointer = new Pt(MathF.Round(rsi.X + (rsi.Width * 0.5f)), MathF.Round(rsi.Y + (rsi.Height * 0.5f)));
+        PointAt(session, pointer, out ChartSurface before).Dispose();
+        string read = before.Crosshair!.ValueTag!.Text;
+
+        // The prices' scale is stretched; the RSI's own is not.
+        PixelRect prices = before.Panes[0].PlotArea;
+        session.View.ZoomVertical(session.View.DrawingPointAt(new Pt(prices.X + 100f, prices.Y + 100f)), 2f);
+        PointAt(session, pointer, out ChartSurface after).Dispose();
+
+        Assert.Equal(pointer.Y, after.Crosshair!.Pixel.Y);
+        Assert.Equal(read, after.Crosshair.ValueTag!.Text);
+    }
+
+    [Fact]
+    public void A_time_the_tag_meets_is_left_out_and_its_tick_is_kept()
+    {
+        AnalysisSession session = Session();
+        Paint(session, out ChartSurface first).Dispose();
+        PaneSurface price = first.Panes[0];
+        string ink = session.View.Appearance.Palette.AxisLabelColour;
+
+        // A tick whose time is drawn, well inside the plot.
+        int tick = Enumerable.Range(0, price.XTicks.Count).First(i =>
+            price.XTicks[i].Label.Length > 0
+            && price.XTicks[i].PixelX > price.PlotArea.X + 150f
+            && AxisLayout.TimeLabelFits(price.XTicks[i].PixelX, Measure(price.XTicks[i].Label), price.PlotArea));
+        XAxisTick at = price.XTicks[tick];
+        float labelWidth = Measure(at.Label);
+        using SKBitmap plain = Paint(session, out _);
+        int labelInk = DrawingFixture.Count(plain, ink, at.PixelX, at.LabelY, at.PixelX + labelWidth, at.LabelY + 12f);
+        Assert.True(labelInk > 20, "the time is not drawn with the crosshair off");
+
+        // The pointer a little right of the tick: the tag's plate lies over the time's first letters.
+        var pointer = new Pt(MathF.Round(at.PixelX + 30f), price.PlotArea.Y + 60f);
+        using SKBitmap painted = PointAt(session, pointer, out ChartSurface surface);
+        CrosshairSurface crosshair = surface.Crosshair!;
+        PixelRect plate = crosshair.TimeTag!.Plate;
+        Assert.True(plate.X < at.PixelX + labelWidth && plate.Right > at.PixelX, "the tag does not stand over the time");
+        Assert.Contains(tick, crosshair.TimesLeftOut);
+
+        // The part of the time that stood clear of the plate is gone too.
+        float clearFrom = MathF.Max(plate.Right + 1f, at.PixelX);
+        float clearTo = MathF.Min(plate.X - 1f, at.PixelX + labelWidth);
+        int loose = DrawingFixture.Count(painted, ink, clearFrom, at.LabelY, at.PixelX + labelWidth + 2f, at.LabelY + 12f)
+                    + (clearTo > at.PixelX ? DrawingFixture.Count(painted, ink, at.PixelX + 2f, at.LabelY, clearTo, at.LabelY + 12f) : 0);
+        Assert.True(loose == 0, $"{loose} pixels of a time the tag meets are still drawn beside it");
+
+        // The pointer further right, so that the plate meets the time's
+        // last letters alone and stands clear of its tick: the letters
+        // left of the plate are gone, and the tick is painted.
+        var further = new Pt(MathF.Round(at.PixelX + labelWidth + (plate.Width / 2f) - 8f), price.PlotArea.Y + 60f);
+        using SKBitmap tail = PointAt(session, further, out ChartSurface later);
+        PixelRect moved = later.Crosshair!.TimeTag!.Plate;
+        Assert.True(
+            moved.X > at.PixelX + 12f && moved.X < at.PixelX + labelWidth,
+            "the tag does not stand over the time's last letters alone");
+        Assert.Contains(tick, later.Crosshair.TimesLeftOut);
+        Assert.Equal(0, DrawingFixture.Count(tail, ink, at.PixelX + 2f, at.LabelY, moved.X - 1f, at.LabelY + 12f));
+        int row = (int)price.PlotArea.Bottom + 2;
+        Assert.Equal(plain.GetPixel((int)at.PixelX, row), tail.GetPixel((int)at.PixelX, row));
+        Assert.NotEqual(tail.GetPixel((int)at.PixelX, row), tail.GetPixel((int)at.PixelX + 3, row));
+
+        // Every other time is drawn as it was.
+        for (int i = 0; i < price.XTicks.Count; i++)
+        {
+            XAxisTick other = surface.Panes[0].XTicks[i];
+            if (other.Label.Length == 0 || crosshair.TimesLeftOut.Contains(i)
+                || !AxisLayout.TimeLabelFits(other.PixelX, Measure(other.Label), price.PlotArea))
+            {
+                continue;
+            }
+
+            Assert.False(CrosshairLayout.Meets(plate, other.PixelX, Measure(other.Label)));
+            Assert.True(
+                DrawingFixture.Count(painted, ink, other.PixelX, other.LabelY, other.PixelX + Measure(other.Label), other.LabelY + 12f) > 20,
+                $"the time \"{other.Label}\", which the tag does not meet, is not drawn");
+        }
+    }
+
+    [Theory]
+    [InlineData(100f, 60f, 110f, 40f, true)]
+    [InlineData(100f, 60f, 60f, 38f, true)]
+    [InlineData(100f, 60f, 164f, 40f, false)]
+    [InlineData(100f, 60f, 20f, 76f, false)]
+    [InlineData(100f, 60f, 163f, 40f, true)]
+    [InlineData(100f, 60f, 20f, 77f, true)]
+    public void A_time_meets_a_tag_where_it_overlaps_the_plate_or_stands_within_the_tags_padding_of_it(
+        float plateX, float plateWidth, float labelX, float labelWidth, bool meets)
+        => Assert.Equal(meets, CrosshairLayout.Meets(new PixelRect(plateX, 300f, plateWidth, 18f), labelX, labelWidth));
+
+    [Fact]
+    public void A_value_longer_than_the_margin_has_a_plate_as_wide_as_itself()
+    {
+        AnalysisSession session = Session();
+        Paint(session, out ChartSurface surface).Dispose();
+        PaneSurface macd = surface.Panes[2];
+        var pointer = new Pt(MathF.Round(macd.PlotArea.X + 200f), MathF.Round(macd.PlotArea.Y + (macd.PlotArea.Height / 2f)));
+
+        // A measure that makes every text wider than the margin, as a long value is.
+        float wide = macd.PlotArea.X + 40f;
+        CrosshairSurface crosshair = CrosshairLayout.Build(
+            new CrosshairRequest(surface, session.Bars, session.View.Pitch, pointer) { Measure = (_, _) => wide })!;
+        CrosshairTag tag = crosshair.ValueTag!;
+        Assert.Equal(tag.TextX + wide + (2 * CrosshairLayout.TagPadding), tag.Plate.Right);
+        Assert.True(tag.Plate.Right > macd.PlotArea.X);
+
+        // One that fits the margin leaves the plate the margin's width.
+        CrosshairSurface narrow = CrosshairLayout.Build(
+            new CrosshairRequest(surface, session.Bars, session.View.Pitch, pointer) { Measure = (_, _) => 10f })!;
+        Assert.Equal(macd.PlotArea.X - 1f, narrow.ValueTag!.Plate.Right);
+    }
+
+    private static float Measure(string text)
+    {
+        using var font = new SKFont(SKTypeface.Default, 11f);
+        return font.MeasureText(text);
     }
 }

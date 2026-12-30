@@ -86,6 +86,57 @@ public class WorkspaceDiagnosticsTests
     }
 
     [Fact]
+    public void A_fault_the_trader_has_read_is_told_no_longer_and_the_diagnostics_keep_it()
+    {
+        AnalysisSession session = Session();
+        Assert.False(session.AcknowledgeFailure());
+
+        session.RecordFailure(Fxpa.Core.Logging.FaultReport.Kind, "the table is empty.");
+        WorkspaceSnapshot told = session.Snapshot();
+        Assert.False(told.FailureRead);
+        Assert.Same(told.LastFailure, told.ToldFailure);
+
+        Assert.True(session.AcknowledgeFailure());
+        Assert.False(session.AcknowledgeFailure());
+        WorkspaceSnapshot read = session.Snapshot();
+        Assert.True(read.FailureRead);
+        Assert.Null(read.ToldFailure);
+        Assert.Equal("unexpected error", read.LastFailure!.Kind);
+        Assert.Equal("unexpected error: the table is empty.", read.LastFailureText);
+
+        // The next fault is a new thing to tell.
+        session.RecordFailure(Fxpa.Core.Logging.FaultReport.Kind, "the table is empty again.");
+        Assert.Equal("the table is empty again.", session.Snapshot().ToldFailure!.Detail);
+    }
+
+    [Theory]
+    [InlineData("failed data load")]
+    [InlineData("indicator computation")]
+    public void A_failure_that_is_the_sessions_state_stays_told_after_it_is_read(string kind)
+    {
+        AnalysisSession session = Session();
+        session.RecordFailure(kind, "no file");
+
+        Assert.False(session.AcknowledgeFailure());
+
+        WorkspaceSnapshot snapshot = session.Snapshot();
+        Assert.False(snapshot.FailureRead);
+        Assert.Same(snapshot.LastFailure, snapshot.ToldFailure);
+    }
+
+    [Fact]
+    public void A_failed_load_after_a_fault_that_was_read_is_told()
+    {
+        AnalysisSession session = Session();
+        session.RecordFailure(Fxpa.Core.Logging.FaultReport.Kind, "the table is empty.");
+        Assert.True(session.AcknowledgeFailure());
+
+        session.RecordFailure("failed data load", "no file");
+
+        Assert.Equal("failed data load", session.Snapshot().ToldFailure!.Kind);
+    }
+
+    [Fact]
     public void The_surface_is_a_snapshot_and_nothing_leaves_the_machine()
     {
         Type surface = typeof(WorkspaceDiagnostics);

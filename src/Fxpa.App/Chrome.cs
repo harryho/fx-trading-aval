@@ -35,6 +35,14 @@ internal static class Chrome
 
     public static double Em(double multiple) => FontSize * multiple;
 
+    /// <summary>A table that leaves columns out for its rows' bar counts this width.</summary>
+    public const double ScrollBarWidth = 10;
+
+    public const double ScrollThumbWidth = 6;
+
+    /// <summary>The shortest a scroll bar's thumb is drawn, so that it can be seen and held on a short bar.</summary>
+    public const double ScrollThumbLeast = 12;
+
     /// <summary>The colour a result is written in: a gain's, a loss's, or none of its own.</summary>
     public static IBrush? Toned(FigureTone tone) => tone switch
     {
@@ -44,19 +52,22 @@ internal static class Chrome
     };
 
     /// <summary>A section's heading in the side column.</summary>
-    public static Border SectionHeader(string caption, Control? aside = null)
+    public static Border SectionHeader(string caption, Control? aside = null) => SectionHeader(caption, aside, out _);
+
+    public static Border SectionHeader(string caption, Control? aside, out TextBlock written)
     {
         var row = new Grid();
         row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
         row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        row.Children.Add(new TextBlock
+        written = new TextBlock
         {
             Text = caption,
             FontSize = Em(0.8),
             FontWeight = FontWeight.Bold,
             Foreground = Muted,
             VerticalAlignment = VerticalAlignment.Center,
-        });
+        };
+        row.Children.Add(written);
         if (aside is not null)
         {
             Grid.SetColumn(aside, 1);

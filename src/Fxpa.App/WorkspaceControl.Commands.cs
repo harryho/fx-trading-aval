@@ -301,8 +301,8 @@ public sealed partial class WorkspaceControl
     }
 
     /// <summary>
-    /// The status bar: the last failure, only while the session has one;
-    /// the next step; the replay, only while one is under way; and on
+    /// The status bar: the last failure, only while the session has one
+    /// to tell, and a click on it opens the diagnostics; the next step; the replay, only while one is under way; and on
     /// the right the session in a line. The next step is cut, where it
     /// must be, at the end of a word, and its tip carries it whole.
     /// </summary>
@@ -313,6 +313,18 @@ public sealed partial class WorkspaceControl
         _failure.TextTrimming = TextTrimming.CharacterEllipsis;
         _failure.Margin = new Thickness(0, 0, Chrome.Em(1), 0);
         _failure.IsVisible = false;
+
+        // The whole line takes the click, not its letters alone.
+        _failure.Background = Brushes.Transparent;
+        _failure.Cursor = new Cursor(StandardCursorType.Hand);
+        _failure.PointerPressed += (_, e) =>
+        {
+            if (e.GetCurrentPoint(_failure).Properties.IsLeftButtonPressed)
+            {
+                OpenDiagnosticsFromTheFailure();
+                e.Handled = true;
+            }
+        };
         _hint.TextTrimming = TextTrimming.WordEllipsis;
         _summary.Foreground = Chrome.Muted;
         _summary.Margin = new Thickness(Chrome.Em(1), 0, 0, 0);

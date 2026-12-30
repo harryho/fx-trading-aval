@@ -65,14 +65,16 @@ public sealed partial class AnalysisSession
             var runs = new List<TitleRun>();
             foreach (SessionIndicator indicator in pane.Indicators)
             {
-                runs.Add(new TitleRun(indicator.Title));
+                runs.Add(new TitleRun(indicator.Title) { Brief = indicator.BriefTitle });
                 bool named = indicator.Outputs.Count > 1;
                 foreach (IndicatorOutput output in indicator.Outputs)
                 {
                     string value = bar is { } at && at < output.Values.Length
                         ? ReadoutText.Value(output.Values[at])
                         : ReadoutText.Missing;
-                    runs.Add(new TitleRun(named ? ReadoutText.Words(output.Name) + " " + value : value, output.Colour));
+                    runs.Add(named
+                        ? new TitleRun(ReadoutText.Words(output.Name) + " " + value, output.Colour) { Brief = value }
+                        : new TitleRun(value, output.Colour));
                 }
             }
 

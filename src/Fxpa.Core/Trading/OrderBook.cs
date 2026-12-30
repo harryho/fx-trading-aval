@@ -77,7 +77,7 @@ public sealed class OrderBook
     {
         stopLoss = AsWritten(stopLoss);
         takeProfit = AsWritten(takeProfit);
-        string? refusal = !Tradable(volume, MaxVolume) ? VolumeRefusal : StopsRefusal(side, quote, stopLoss, takeProfit);
+        string? refusal = VolumeRefusalFor(volume) ?? StopsRefusal(side, quote, stopLoss, takeProfit);
         if (refusal is not null)
         {
             Refusal = refusal;
@@ -257,6 +257,8 @@ public sealed class OrderBook
         => level is { } price && double.IsFinite(price)
             ? Math.Round(price, Instruments.PriceDigits(_symbol), MidpointRounding.AwayFromZero)
             : level;
+
+    public static string? VolumeRefusalFor(double volume) => Tradable(volume, MaxVolume) ? null : VolumeRefusal;
 
     /// <summary>Whether a volume is a whole number of hundredths of a lot, from one of them up to the most allowed.</summary>
     private static bool Tradable(double volume, double most)

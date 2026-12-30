@@ -124,22 +124,135 @@ public class RunLogTests : IDisposable
     }
 
     [Fact]
-    public void A_fault_is_told_in_a_sentence_that_says_the_program_goes_on_and_where_the_details_are()
+    public void A_run_whose_clock_is_behind_ten_later_files_keeps_its_own_log()
+    {
+        // A clock put back names this run's file before the ten already there.
+        Directory.CreateDirectory(_folder);
+        for (int minute = 0; minute < RunLog.FilesKept; minute++)
+        {
+            File.WriteAllText(Path.Combine(_folder, RunLog.FileName(new DateTime(2027, 1, 1, 10, minute, 0))), "a later run");
+        }
+
+        using RunLog log = RunLog.Open(_folder, () => new DateTime(2027, 1, 1, 9, 30, 0));
+        log.Info("this run");
+
+        Assert.True(File.Exists(log.FilePath!), "the run removed its own log as it opened it");
+        Assert.True(log.Writes);
+        Assert.Equal("2027-01-01 09:30:00.000: INFO, this run", ReadWhileOpen(log.FilePath!)[0]);
+
+        // The run's own and the nine newest of the others: the oldest other went.
+        string[] kept = Directory.GetFiles(_folder, "fxpa-*.log").Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray()!;
+        Assert.Equal(RunLog.FilesKept, kept.Length);
+        Assert.Equal(Path.GetFileName(log.FilePath), kept[0]);
+        Assert.Equal("fxpa-2027-01-01_10-01-00-000.log", kept[1]);
+    }
+
+    [Fact]
+    public void A_folder_whose_older_logs_cannot_be_listed_still_gets_this_runs_log()
+    {
+        // The fault is made with a folder that may be written and not
+        // read, which a Unix file mode gives and Windows does not.
+        if (OperatingSystem.IsWindows() || Environment.UserName == "root")
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(_folder);
+        File.SetUnixFileMode(_folder, UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        try
+        {
+            using RunLog log = RunLog.Open(_folder, () => Started);
+            log.Info("this run");
+
+            Assert.NotNull(log.FilePath);
+            Assert.Null(log.Failure);
+            Assert.True(log.Writes, "a prune that failed left the run without its log");
+            File.SetUnixFileMode(_folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            string[] lines = ReadWhileOpen(log.FilePath!);
+            Assert.StartsWith("2026-12-31 20:59:07.045: ERROR, The older logs in " + _folder + " could not be removed (", lines[0]);
+            Assert.Equal("2026-12-31 20:59:07.045: INFO, this run", lines[1]);
+        }
+        finally
+        {
+            File.SetUnixFileMode(_folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Fact]
+    public void A_log_that_cannot_write_an_entry_stops_and_is_never_the_next_fault()
+    {
+        bool broken = false;
+        using RunLog log = RunLog.Open(_folder, () => broken ? throw new InvalidOperationException("the clock stopped") : Started);
+        log.Info("first");
+        broken = true;
+
+        // Not a fault of the disk, and still the log's to take.
+        log.Error("second");
+
+        Assert.False(log.Writes);
+        Assert.Equal($"The log stopped: {log.FilePath} could not be written (the clock stopped)", log.Failure);
+        Assert.Equal(FaultReport.NotLogged, FaultReport.Line(log));
+
+        // Nothing more is tried.
+        broken = false;
+        log.Info("third");
+        Assert.False(log.Writes);
+        string text = File.ReadAllText(log.FilePath!);
+        Assert.Contains("first", text);
+        Assert.DoesNotContain("second", text);
+        Assert.DoesNotContain("third", text);
+    }
+
+    [Fact]
+    public void A_log_says_whether_an_entry_made_now_reaches_a_file()
+    {
+        RunLog log = RunLog.Open(_folder, () => Started);
+        Assert.True(log.Writes);
+        log.Dispose();
+        Assert.False(log.Writes);
+        Assert.False(RunLog.None.Writes);
+    }
+
+    [Fact]
+    public void A_fault_is_told_with_the_reassurance_first_and_the_rest_in_the_tip()
     {
         using RunLog log = RunLog.Open(_folder, () => Started);
         Assert.Equal("unexpected error", FaultReport.Kind);
+
+        // The status bar's line is the reassurance alone: it is never cut for a long message or a long path.
+        Assert.Equal("FXPA is still running — an error was logged", FaultReport.Line(log));
+        Assert.Equal("FXPA is still running — an error happened and no log is kept", FaultReport.Line(RunLog.None));
+
+        // What the fault said, as one sentence.
+        Assert.Equal("boom.", FaultReport.Said(new InvalidOperationException("boom")));
+        Assert.Equal("The value was not a number.", FaultReport.Said(new FormatException("The value was\r\nnot a number.")));
+        Assert.Equal("A fault with no message.", FaultReport.Said(new InvalidOperationException(string.Empty)));
+
+        // The tip has all three parts: the line, what was said, where the details are.
         Assert.Equal(
-            "boom. FXPA is still running. The details are in the log: " + log.FilePath,
-            FaultReport.Detail(new InvalidOperationException("boom"), log));
+            "FXPA is still running — an error was logged: boom. The details are in the log: " + log.FilePath,
+            FaultReport.Tip("boom.", log));
         Assert.Equal(
-            "The value was not a number. FXPA is still running. The details are in the log: " + log.FilePath,
-            FaultReport.Detail(new FormatException("The value was\r\nnot a number."), log));
-        Assert.Equal(
-            "boom. FXPA is still running. The details are in the log: no log is kept",
-            FaultReport.Detail(new InvalidOperationException("boom"), RunLog.None));
-        Assert.Equal(
-            "A fault with no message. FXPA is still running. The details are in the log: no log is kept",
-            FaultReport.Detail(new InvalidOperationException(string.Empty), RunLog.None));
+            "FXPA is still running — an error happened and no log is kept: boom. No log is kept.",
+            FaultReport.Tip("boom.", RunLog.None));
+    }
+
+    [Fact]
+    public void A_fault_in_a_run_whose_folder_cannot_be_written_is_told_with_the_reason()
+    {
+        string file = Path.Combine(Path.GetTempPath(), "fxpa-logs-" + Guid.NewGuid().ToString("N"));
+        File.WriteAllText(file, "in the way");
+        try
+        {
+            using RunLog log = RunLog.Open(Path.Combine(file, "logs"), () => Started);
+            Assert.False(log.Writes);
+            Assert.Equal("FXPA is still running — an error happened and no log is kept", FaultReport.Line(log));
+            Assert.Equal(FaultReport.NotLogged + ": boom. " + log.Failure, FaultReport.Tip("boom.", log));
+        }
+        finally
+        {
+            File.Delete(file);
+        }
     }
 
     private static string[] ReadWhileOpen(string path)

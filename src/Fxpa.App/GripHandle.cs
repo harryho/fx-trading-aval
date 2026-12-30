@@ -101,10 +101,8 @@ public abstract class GripHandle : Control
     /// <summary>Whether the handle is lit: it can move, and the pointer is on it or it has the keys, as it has all through a drag.</summary>
     public bool IsHot => _canMove && (IsPointerOver || IsFocused);
 
-    /// <summary>What the bar is filled with.</summary>
     public IBrush Fill => IsHot ? Lit : Plain;
 
-    /// <summary>What the dots are drawn in.</summary>
     public IBrush GripInk => IsHot ? Chrome.Accent : Chrome.Muted;
 
     public override void Render(DrawingContext context)

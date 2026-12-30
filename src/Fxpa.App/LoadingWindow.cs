@@ -7,12 +7,12 @@ namespace Fxpa.App;
 
 /// <summary>
 /// The small window the program shows from its start until the
-/// trader's window is up: the source's "Loading..." in its title, at
-/// the source's size and in the middle of the screen. The source
-/// fills it with a picture of a progress bar that never moves; here
-/// it says the title's word again. It is closed by the program and by
-/// nothing else, and it holds the trader no longer than the loading
-/// takes.
+/// trader's window is up: the source's "Loading..." in its title, in
+/// the middle of the screen. The source fills it with a picture of a
+/// progress bar that never moves; here it says the title's word
+/// again, and is a line of text higher to hold it. It is closed by
+/// the program and by nothing else, and it holds the trader no longer
+/// than the loading takes.
 /// </summary>
 public sealed class LoadingWindow : Window
 {
@@ -38,7 +38,6 @@ public sealed class LoadingWindow : Window
         Content = _words;
     }
 
-    /// <summary>What the window says.</summary>
     public string Shown => _words.Text ?? string.Empty;
 }
 

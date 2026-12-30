@@ -33,12 +33,14 @@ public sealed class SideSection : DockPanel
     };
 
     private readonly Control _body;
+    private readonly TextBlock _caption;
+    private int? _count;
 
     public SideSection(string title, Control body)
     {
         Title = title;
         _body = body;
-        Heading = Chrome.SectionHeader(title.ToUpperInvariant(), _mark);
+        Heading = Chrome.SectionHeader(title.ToUpperInvariant(), _mark, out _caption);
         Heading.Focusable = true;
         Heading.Cursor = new Cursor(StandardCursorType.Hand);
         Heading.PointerPressed += (_, e) =>
@@ -68,8 +70,29 @@ public sealed class SideSection : DockPanel
 
     public Border Heading { get; }
 
-    /// <summary>Raised when the trader opens or shuts the section.</summary>
     public event Action<SideSection>? Toggled;
+
+    /// <summary>
+    /// The rows of the section's list, written in the heading: a short
+    /// list's scroll bar cannot say how long the list is.
+    /// </summary>
+    public int? Count
+    {
+        get => _count;
+        set
+        {
+            if (_count != value)
+            {
+                _count = value;
+                _caption.Text = HeadingText;
+            }
+        }
+    }
+
+    public string HeadingText
+        => _count is { } count
+            ? Title.ToUpperInvariant() + " · " + count.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            : Title.ToUpperInvariant();
 
     public bool IsOpen
     {

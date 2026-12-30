@@ -108,6 +108,25 @@ public class CrosshairWorkflowTests
             }
 
             Assert.Equal(4, readTitles.Skip(1).SelectMany(found => found.Runs).Count(run => run.Colour is not null));
+
+            // No run of a title ends under its pane's close mark, and
+            // the mark is as clear over a long title as over a short one.
+            TitlesStandClearOfTheirCloseMarks(stage, width);
+            PaneSurface macd = stage.Chart.Surface!.Panes[2];
+            double[] values = stage.Session.Panes[1].Indicators[0].Outputs.Select(output => output.Values[bar]).ToArray();
+            if (width == 800)
+            {
+                // Too narrow for the lines' names: every value stays, whole, beside its colour mark.
+                Assert.Equal(
+                    new[] { "FXPA MACD (12, 26, 9)" }.Concat(values.Select(value => ReadoutText.Value(value))),
+                    macd.TitleDrawn.Select(run => run.Text));
+            }
+            else
+            {
+                Assert.Equal(macd.Title!.Runs.Select(run => run.Text), macd.TitleDrawn.Select(run => run.Text));
+            }
+
+            Assert.Equal(3, macd.TitleDrawn.Count(run => run.Colour is not null));
             stage.Shot("over-the-prices");
 
             // Another bar under the pointer, and the titles and the tag read that one.
@@ -193,6 +212,295 @@ public class CrosshairWorkflowTests
             Assert.True(onTheLines > stage.Plot.Width * 0.6, "the frame taken with the crosshair on has no lines in it");
             Assert.Equal(0, beside);
         }, width, height);
+    }
+
+    /// <summary>
+    /// Every drawn run of every pane's title ends left of the pane's
+    /// close mark, and on the screen the mark's square holds as much of
+    /// the titles' ink over each pane: the mark's own two strokes.
+    /// </summary>
+    private static void TitlesStandClearOfTheirCloseMarks(WindowStage stage, int width)
+    {
+        ChartSurface surface = stage.Chart.Surface!;
+        string ink = stage.Session.View.Appearance.Palette.TitleColour;
+        var inTheMark = new List<int>();
+        for (int pane = 0; pane < surface.Panes.Count; pane++)
+        {
+            PaneSurface drawn = surface.Panes[pane];
+            float room = PaneTitles.RoomRight(drawn.PlotArea, drawn.CloseBox);
+            Assert.NotEmpty(drawn.TitleDrawn);
+            Assert.All(drawn.TitleDrawn, run => Assert.True(
+                run.Right <= room,
+                $"{width} wide, pane {pane}: \"{run.Text}\" ends at {run.Right}, past its room's end at {room}"));
+            if (drawn.CloseBox is { } box)
+            {
+                Assert.True(room < box.X);
+                inTheMark.Add(stage.Pixels(OnTheWindow(stage, box), ink));
+            }
+        }
+
+        Assert.True(inTheMark.Count >= 2 && inTheMark[0] > 0, "no close mark is drawn");
+        Assert.All(inTheMark, count => Assert.Equal(inTheMark[0], count));
+    }
+
+    [Theory]
+    [InlineData(1280, 760)]
+    [InlineData(800, 600)]
+    public void While_a_replay_plays_under_a_still_pointer_the_crosshair_stays_at_the_pointer_and_reads_the_bar_under_it(int width, int height)
+    {
+        OnThePlatform($"replay-{width}", stage =>
+        {
+            WorkspaceControl workspace = stage.Workspace;
+            IndicatorPickerDriver.Add(stage.Window, workspace, "Rsi");
+            IndicatorPickerDriver.Add(stage.Window, workspace, "MACD");
+            stage.Settle();
+            stage.Click(workspace.CrosshairButton);
+            stage.Click(workspace.ReplayPlayButton);
+            stage.Settle();
+            string ink = stage.Session.View.Appearance.Palette.AxisLabelColour;
+            Point origin = stage.Chart.TranslatePoint(new Point(0, 0), stage.Window)!.Value;
+
+            // The pointer comes to rest over the RSI and does not move again.
+            Rect rsi = stage.PanePlot(1);
+            var pointer = new Point(Math.Round(rsi.X + (rsi.Width * 0.5)), Math.Round(rsi.Y + (rsi.Height * 0.5)));
+            var onTheChart = new Pt((float)(pointer.X - origin.X), (float)(pointer.Y - origin.Y));
+            stage.Move(pointer);
+            CrosshairSurface atRest = Drawn(stage)!;
+            Assert.Equal(onTheChart, atRest.Pixel);
+            int first = atRest.Bar!.Value;
+            int bars = stage.Session.Bars.Count;
+            var pointed = new List<int> { first };
+
+            foreach (int pulses in new[] { 1, 9, 50 })
+            {
+                stage.Pulse(pulses);
+                CrosshairSurface crosshair = Drawn(stage)!;
+                ChartSurface surface = stage.Chart.Surface!;
+                string when = $"{width} wide, {pulses} more pulses";
+
+                // The lines are where the pointer is: bars that arrive move the bars, not the crosshair.
+                Assert.Equal(onTheChart, crosshair.Pixel);
+                Assert.Equal(1, crosshair.Pane);
+                for (int pane = 0; pane < 3; pane++)
+                {
+                    Rect plot = stage.PanePlot(pane);
+                    Assert.True(
+                        stage.Pixels(new Rect(pointer.X - 1, plot.Y, 3, plot.Height), ink) > plot.Height * 0.6,
+                        $"{when}: the upright line is not at the pointer in pane {pane}");
+                }
+
+                rsi = stage.PanePlot(1);
+                Assert.True(
+                    stage.Pixels(new Rect(rsi.X, pointer.Y - 1, rsi.Width, 3), ink) > rsi.Width * 0.6,
+                    $"{when}: the level line is not at the pointer's height");
+
+                // The level is the RSI's own scale at the pointer's row, whatever the prices' scale has done.
+                Assert.Equal(ReadoutText.Value(CrosshairLayout.ValueAt(surface.Panes[1], onTheChart.Y)), crosshair.ValueTag!.Text);
+                Assert.InRange(float.Parse(crosshair.ValueTag.Text, CultureInfo.InvariantCulture), 0f, 100f);
+                Assert.InRange(onTheChart.Y, crosshair.ValueTag.Plate.Y, crosshair.ValueTag.Plate.Bottom);
+
+                // The titles and the time's tag read the bar now under the pointer.
+                int bar = crosshair.Bar!.Value;
+                pointed.Add(bar);
+                Assert.Equal(bar, stage.Session.PointedBar);
+                string time = AxisLayout.FormatShortDateTime(stage.Session.Bars[bar].Time);
+                Assert.Equal(time, crosshair.TimeTag!.Text);
+                Assert.Equal(time, surface.Panes[0].Title!.Runs[1].Text);
+                Assert.Equal(time, surface.Panes[0].TitleDrawn[1].Text);
+                double value = stage.Session.Panes[0].Indicators[0].Outputs[0].Values[bar];
+                Assert.Equal(ReadoutText.Value(value), surface.Panes[1].Title!.Runs[1].Text);
+                Assert.Equal(pointer.X, OnTheWindow(stage, crosshair.TimeTag.Plate).Center.X, 1);
+            }
+
+            // Bars came in, the view followed them, and so the bar under the still pointer is a later one.
+            Assert.True(stage.Session.Bars.Count >= bars + 10, "the replay brought no bars");
+            Assert.True(pointed[^1] > first, $"the bar under the still pointer stayed {first} while {stage.Session.Bars.Count - bars} bars came in");
+            Assert.Equal(pointed.Order(), pointed);
+            TitlesStandClearOfTheirCloseMarks(stage, width);
+            stage.Shot("parked-over-the-rsi");
+
+            // Paused, the crosshair still follows the pointer, and playing again it stays with it.
+            stage.Click(workspace.ReplayPlayButton);
+            stage.Move(pointer);
+            Assert.Equal(onTheChart, Drawn(stage)!.Pixel);
+        }, width, height);
+    }
+
+    [Fact]
+    public void Off_the_plots_there_is_no_crosshair_and_the_titles_read_the_newest_bar()
+    {
+        OnThePlatform("off-the-plots", stage =>
+        {
+            WorkspaceControl workspace = stage.Workspace;
+            IndicatorPickerDriver.Add(stage.Window, workspace, "Rsi");
+            stage.Settle();
+            stage.Click(workspace.CrosshairButton);
+            string ink = stage.Session.View.Appearance.Palette.AxisLabelColour;
+            string newest = AxisLayout.FormatShortDateTime(stage.Session.Bars[^1].Time);
+            Point inside = stage.InPlot(0.4, 0.4);
+            Rect prices = stage.PanePlot(0);
+            Rect rsi = stage.PanePlot(1);
+            Point origin = stage.Chart.TranslatePoint(new Point(0, 0), stage.Window)!.Value;
+
+            void ThereIsOne()
+            {
+                stage.Move(inside);
+                CrosshairSurface crosshair = Drawn(stage)!;
+                Assert.NotNull(crosshair.TimeTag);
+                Assert.NotEqual(newest, stage.Chart.Surface!.Panes[0].Title!.Runs[1].Text);
+                Assert.True(stage.Pixels(new Rect(inside.X - 1, rsi.Y, 3, rsi.Height), ink) > rsi.Height * 0.6);
+            }
+
+            void ThereIsNone(string where, Point at)
+            {
+                stage.Move(at);
+                Assert.True(Drawn(stage) is null, $"a crosshair is drawn with the pointer {where}");
+                Assert.Null(stage.Session.PointedBar);
+                Assert.Equal(newest, stage.Chart.Surface!.Panes[0].Title!.Runs[1].Text);
+
+                // Neither the line that stood at the last place inside, nor one at the pointer's column.
+                foreach (double column in new[] { inside.X, at.X })
+                {
+                    if (column >= rsi.X + 2 && column < rsi.Right - 2)
+                    {
+                        Assert.True(
+                            stage.Pixels(new Rect(column - 1, rsi.Y + 24, 3, rsi.Height - 28), ink) < rsi.Height * 0.2,
+                            $"with the pointer {where} an upright line stands at {column}");
+                    }
+                }
+            }
+
+            ThereIsOne();
+            ThereIsNone("on the time axis under the prices", new Point(Math.Round(prices.X + (prices.Width * 0.7)), prices.Bottom + 8));
+            stage.Shot("on-the-time-axis");
+            ThereIsOne();
+            ThereIsNone("in the price margin", new Point(origin.X + 10, prices.Y + (prices.Height * 0.2)));
+            stage.Shot("in-the-price-margin");
+            ThereIsOne();
+            ThereIsNone("on the bar between the two panes", new Point(Math.Round(prices.X + (prices.Width * 0.3)), rsi.Y - 3));
+            ThereIsOne();
+            ThereIsNone("in the RSI's margin", new Point(origin.X + 10, rsi.Y + (rsi.Height * 0.5)));
+            ThereIsOne();
+        });
+    }
+
+    [Fact]
+    public void Two_drags_from_one_spot_are_no_double_click_and_leave_the_crosshair_as_it_was()
+    {
+        OnThePlatform("drags", stage =>
+        {
+            Assert.False(stage.Session.View.CrosshairVisible);
+            Point from = stage.InPlot(0.5, 0.5);
+            var to = new Point(from.X + 60, from.Y);
+
+            // The first drag pans. The second starts on the same spot
+            // inside the platform's double-click time, which the stage
+            // makes sure of on any host: the platform counts its press two.
+            float pan = stage.Session.View.ViewPan;
+            stage.Drag(from, to);
+            float afterOne = stage.Session.View.ViewPan;
+            Assert.NotEqual(pan, afterOne);
+            for (int again = 0; again < 3; again++)
+            {
+                WindowStage.CountTheNextPressWithTheLast(stage.Window);
+                float before = stage.Session.View.ViewPan;
+                stage.Drag(from, to);
+                Assert.False(stage.Session.View.CrosshairVisible, $"drag {again + 2} from one spot switched the crosshair on");
+                Assert.False(workspace(stage).CrosshairButton.IsChecked);
+                Assert.NotEqual(before, stage.Session.View.ViewPan);
+            }
+
+            // A press and release on that spot straight after a drag is one click, not the second of two.
+            WindowStage.CountTheNextPressWithTheLast(stage.Window);
+            stage.Click(from);
+            Assert.False(stage.Session.View.CrosshairVisible);
+
+            // Two clicks on one spot are a double-click still, and switch it on and off.
+            stage.DoubleClick(from);
+            Assert.True(stage.Session.View.CrosshairVisible);
+            Assert.True(workspace(stage).CrosshairButton.IsChecked);
+            stage.DoubleClick(from);
+            Assert.False(stage.Session.View.CrosshairVisible);
+
+            // A hand that shakes a pixel between press and release has still clicked.
+            WindowStage.ForgetTheLastPress(stage.Window);
+            stage.Move(from);
+            stage.Window.MouseDown(from, MouseButton.Left);
+            stage.Move(new Point(from.X + 1, from.Y + 1));
+            stage.Window.MouseUp(new Point(from.X + 1, from.Y + 1), MouseButton.Left);
+            WindowStage.CountTheNextPressWithTheLast(stage.Window);
+            stage.Window.MouseDown(from, MouseButton.Left);
+            stage.Window.MouseUp(from, MouseButton.Left);
+            stage.Settle();
+            Assert.True(stage.Session.View.CrosshairVisible, "a double-click with a pixel's shake in it was not taken for one");
+
+            static WorkspaceControl workspace(WindowStage on) => on.Workspace;
+        });
+    }
+
+    [Fact]
+    public void A_double_click_on_a_panes_close_mark_closes_the_pane_and_is_no_double_click_of_the_charts()
+    {
+        OnThePlatform("close-twice", stage =>
+        {
+            IndicatorPickerDriver.Add(stage.Window, stage.Workspace, "Rsi");
+            stage.Settle();
+            Point mark = OnTheWindow(stage, stage.Chart.Surface!.Panes[1].CloseBox!.Value).Center;
+
+            // The first press closes the pane, and the second lands on the prices that took its room.
+            stage.DoubleClick(mark);
+            stage.Settle();
+
+            Assert.Empty(stage.Session.Panes);
+            Assert.False(stage.Session.View.CrosshairVisible, "a double-click on a close mark switched the crosshair on");
+            Assert.False(stage.Workspace.CrosshairButton.IsChecked);
+        });
+    }
+
+    [Fact]
+    public void The_times_tag_leaves_no_half_of_an_axis_time_standing_beside_it()
+    {
+        OnThePlatform("time-tag", stage =>
+        {
+            stage.Click(stage.Workspace.CrosshairButton);
+            string ink = stage.Session.View.Appearance.Palette.AxisLabelColour;
+            ChartSurface before = stage.Chart.Surface!;
+            PaneSurface price = before.Panes[0];
+            using var font = new SkiaSharp.SKFont(SkiaSharp.SKTypeface.Default, stage.Session.View.Appearance.AxisLabelFontSize);
+
+            // A time that is drawn, well inside the plot, and the pointer over its first letters.
+            XAxisTick tick = price.XTicks.First(found =>
+                found.Label.Length > 0
+                && found.PixelX > price.PlotArea.X + 150f
+                && AxisLayout.TimeLabelFits(found.PixelX, font.MeasureText(found.Label), price.PlotArea));
+            float labelWidth = font.MeasureText(tick.Label);
+            Rect label = OnTheWindow(stage, new Fxpa.Core.Charting.PixelRect(tick.PixelX, tick.LabelY, labelWidth, 12f));
+            stage.Move(stage.InPlot(0.05, 0.9));
+            Assert.True(stage.Pixels(label, ink) > 20, "the time is not drawn before the tag comes");
+
+            stage.Move(OnTheWindow(stage, tick.PixelX + 30f, price.PlotArea.Y + 60f));
+            CrosshairSurface crosshair = Drawn(stage)!;
+            Rect plate = OnTheWindow(stage, crosshair.TimeTag!.Plate);
+            Assert.True(plate.X < label.Right && plate.Right > label.X, "the tag does not stand over the time");
+            Assert.Contains(price.XTicks.ToList().IndexOf(tick), crosshair.TimesLeftOut);
+
+            // What of the time stood clear of the plate is gone with the rest of it.
+            if (plate.Right < label.Right)
+            {
+                Assert.Equal(0, stage.Pixels(new Rect(plate.Right + 1, label.Y, label.Right - plate.Right + 2, label.Height), ink));
+            }
+
+            if (plate.X > label.X + 2)
+            {
+                Assert.Equal(0, stage.Pixels(new Rect(label.X + 2, label.Y, plate.X - label.X - 3, label.Height), ink));
+            }
+
+            stage.Shot("over-an-axis-time");
+
+            // The tag gone, the time is back.
+            stage.Move(stage.InPlot(0.05, 0.9));
+            Assert.True(stage.Pixels(label, ink) > 20, "the time did not come back when the tag left it");
+        });
     }
 
     [Fact]

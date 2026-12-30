@@ -36,8 +36,7 @@ public sealed class ReadingPanel : ContentControl
     private static readonly double HeaderHeight = Math.Ceiling(Chrome.Em(1.2));
     private static readonly double Edge = Math.Round(Chrome.Em(0.15));
 
-    // The width the theme gives the rows' scroll bar.
-    private const double RowsBarWidth = 18;
+    private const double RowsBarWidth = Chrome.ScrollBarWidth;
 
     // What parts one column's text from the next column's. Whole
     // pixels, as a column's width is, so that a table is as wide as its

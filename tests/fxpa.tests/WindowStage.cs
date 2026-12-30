@@ -203,6 +203,55 @@ internal sealed class WindowStage
 
     public void Click(Control control) => Click(Centre(control));
 
+    /// <summary>
+    /// A double-click as the platform counts one, however long the host
+    /// takes between its two presses: the platform's clock for the
+    /// first press is brought up to the second's, and a press made
+    /// earlier is forgotten, so the first press starts the pair.
+    /// </summary>
+    public static void DoubleClick(Window window, Point at)
+    {
+        window.MouseMove(at);
+        ForgetTheLastPress(window);
+        window.MouseDown(at, MouseButton.Left);
+        window.MouseUp(at, MouseButton.Left);
+        CountTheNextPressWithTheLast(window);
+        window.MouseDown(at, MouseButton.Left);
+        window.MouseUp(at, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    public void DoubleClick(Point at) => DoubleClick(Window, at);
+
+    public void DoubleClick(Control control) => DoubleClick(Window, Centre(control));
+
+    /// <summary>
+    /// Makes the next press a new click and not the second of a pair,
+    /// as a pause longer than the platform's double-click time does.
+    /// </summary>
+    public static void ForgetTheLastPress(Window window) => SetOnTheMouse(window, "_lastClickRect", default(Rect));
+
+    /// <summary>
+    /// Makes the next press on the last one's spot the second of a
+    /// pair, as a press inside the platform's double-click time is.
+    /// </summary>
+    public static void CountTheNextPressWithTheLast(Window window)
+    {
+        object backend = window.PlatformImpl!;
+        object now = backend.GetType().GetProperty("Timestamp", Hidden)!.GetValue(backend)!;
+        SetOnTheMouse(window, "_lastClickTime", now);
+    }
+
+    private const System.Reflection.BindingFlags Hidden =
+        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+
+    private static void SetOnTheMouse(Window window, string field, object value)
+    {
+        object backend = window.PlatformImpl!;
+        object mouse = backend.GetType().GetProperty("MouseDevice", Hidden)!.GetValue(backend)!;
+        typeof(MouseDevice).GetField(field, Hidden)!.SetValue(mouse, value);
+    }
+
     /// <summary>Clicks into a box, and types over all that it holds.</summary>
     public void Type(TextBox box, string text)
     {

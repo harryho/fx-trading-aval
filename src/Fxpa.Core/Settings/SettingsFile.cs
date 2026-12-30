@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using Fxpa.Core.Charting;
 using Fxpa.Core.Session;
+using Fxpa.Core.Trading;
 
 namespace Fxpa.Core.Settings;
 
@@ -14,7 +15,9 @@ namespace Fxpa.Core.Settings;
 /// value. Each value is read by itself. One that is missing, of the
 /// wrong kind or out of its range takes its first-run value and is
 /// named in a note, and the rest are kept: a file from an older or a
-/// newer version, or one edited by hand, still opens the workspace.
+/// newer version, or one edited by hand, still opens the workspace. A
+/// file a newer version wrote may hold what this one cannot read, so
+/// it is said to be newer and is not for this version to write over.
 /// </summary>
 public static class SettingsFile
 {
@@ -95,6 +98,13 @@ public static class SettingsFile
                 return first;
             }
 
+            if (VersionOf(root) is { } version && version > Version)
+            {
+                found.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"The settings file was written by a newer FXPA (version {version}; this one writes version {Version}): what this one knows was read, and the file is left as it is."));
+            }
+
             return new WorkspaceSettings
             {
                 Window = Window(root, found),
@@ -112,6 +122,52 @@ public static class SettingsFile
             };
         }
     }
+
+    public static bool IsNewer(string text)
+    {
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(
+                text, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                   && VersionOf(document.RootElement) is { } version && version > Version;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static int? VersionOf(JsonElement root)
+        => Has(root, "version", out JsonElement value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int version)
+            ? version
+            : null;
+
+    /// <summary>
+    /// The lots the settings keep from a ticket's box: what is typed
+    /// there, where a new order would be placed with it, and otherwise
+    /// the lots kept before, with a note that says why.
+    /// </summary>
+    public static string LotsToKeep(string? typed, string kept, out string? note)
+    {
+        note = null;
+        if (string.IsNullOrWhiteSpace(typed))
+        {
+            return kept;
+        }
+
+        string lots = typed.Trim();
+        string? refusal = lots.Length > MostLotsLetters ? "too long to be a volume" : null;
+        if (refusal is null && OrderTicket.PlacesVolume(lots, out refusal))
+        {
+            return lots;
+        }
+
+        note = $"The ticket's lots \"{lots}\" were not kept in the settings ({refusal}), so {kept} was.";
+        return kept;
+    }
+
+    public const int MostLotsLetters = 16;
 
     /// <summary>More rows than any screen has room for are a mistake in the file.</summary>
     public const int MostOrderRows = 200;
@@ -196,9 +252,11 @@ public static class SettingsFile
             return first;
         }
 
+        // A name and nothing else: the parser would also take a number, and a list of names.
         if (value.ValueKind == JsonValueKind.String
-            && Enum.TryParse(value.GetString(), ignoreCase: false, out T read)
-            && Enum.IsDefined(read)
+            && value.GetString() is { } written
+            && Array.IndexOf(Enum.GetNames<T>(), written) >= 0
+            && Enum.TryParse(written, ignoreCase: false, out T read)
             && (offered is null || offered(read)))
         {
             return read;
@@ -283,7 +341,9 @@ public static class SettingsFile
             return first;
         }
 
-        if (value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 and <= 16 } read)
+        if (value.ValueKind == JsonValueKind.String
+            && value.GetString() is { Length: > 0 and <= MostLotsLetters } read
+            && OrderTicket.PlacesVolume(read, out _))
         {
             return read;
         }

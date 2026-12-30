@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Fxpa.Core.Charting;
+using Fxpa.Core.Logging;
 
 namespace Fxpa.Core.Session;
 
@@ -10,6 +11,7 @@ namespace Fxpa.Core.Session;
 public sealed partial class AnalysisSession
 {
     private WorkspaceFailure? _failure;
+    private bool _failureRead;
 
     /// <summary>
     /// What the workspace holds: the session's symbol, its time period,
@@ -33,6 +35,7 @@ public sealed partial class AnalysisSession
             Replay = Replay.Place,
             Orders = Orders.Describe(),
             LastOrderAct = _note?.Text ?? "none",
+            FailureRead = _failureRead,
         };
     }
 
@@ -43,5 +46,24 @@ public sealed partial class AnalysisSession
     public void RecordFailure(string kind, string detail)
     {
         _failure = new WorkspaceFailure(kind, detail);
+        _failureRead = false;
+    }
+
+    /// <summary>
+    /// The trader has read the last failure. A fault nobody caught is a
+    /// thing that happened, and once read it is told no longer; a
+    /// failure that is the session's state - a history that could not
+    /// be loaded - stays told while it is true. The diagnostics keep
+    /// both. The answer is whether anything changed.
+    /// </summary>
+    public bool AcknowledgeFailure()
+    {
+        if (_failure is null || _failureRead || _failure.Kind != FaultReport.Kind)
+        {
+            return false;
+        }
+
+        _failureRead = true;
+        return true;
     }
 }

@@ -31,8 +31,6 @@ public sealed class ChartViewState
 
     public bool CrosshairVisible { get; set; }
 
-    public Pt CrosshairPosition { get; set; }
-
     public AppearanceScheme Scheme { get; private set; } = AppearanceScheme.DarkNatural;
 
     public SchemeAppearance Appearance { get; private set; }

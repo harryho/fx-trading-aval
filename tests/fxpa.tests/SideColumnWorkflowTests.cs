@@ -183,6 +183,16 @@ public class SideColumnWorkflowTests
             SideSection properties = workspace.Sections[2];
             Assert.All(workspace.Sections, section => Assert.True(section.IsOpen));
             Assert.Equal(new[] { "Watchlist", "Indicators", "Properties" }, workspace.Sections.Select(section => section.Title));
+
+            // A list's heading says how many rows it holds, which a
+            // short list's bar cannot; the properties are no list.
+            Assert.Equal(
+                new[] { $"WATCHLIST · {workspace.Watchlist.RowCount}", "INDICATORS · 0", "PROPERTIES" },
+                workspace.Sections.Select(section => section.HeadingText));
+            Assert.Equal(12, workspace.Watchlist.RowCount);
+            Assert.All(workspace.Sections, section => Assert.Equal(
+                section.HeadingText,
+                section.Heading.GetVisualDescendants().OfType<TextBlock>().Single().Text));
             Assert.Equal("Click to hide the watchlist.", ToolTip.GetTip(watchlist.Heading));
             double indicatorsTop = stage.Top(indicators.Heading);
 
@@ -287,6 +297,7 @@ public class SideColumnWorkflowTests
             }
 
             stage.Settle();
+            Assert.Equal(new[] { "WATCHLIST · 12", "INDICATORS · 5", "PROPERTIES" }, workspace.Sections.Select(section => section.HeadingText));
             ListBox indicators = workspace.IndicatorList;
             ScrollViewer symbolRows = workspace.Watchlist.GetVisualDescendants().OfType<ScrollViewer>().First();
             ScrollViewer indicatorRows = indicators.GetVisualDescendants().OfType<ScrollViewer>().First();
@@ -319,14 +330,42 @@ public class SideColumnWorkflowTests
             Assert.Equal(indicatorsAt - Indicators().First().Bounds.Height, indicatorRows.Offset.Y, 3);
             NoRowIsCut("a notch up the indicators");
 
-            // An arrow of the list's bar is a row as well.
+            // Each list's bar is a slim one with no arrows, and its
+            // thumb is on the screen in the muted ink, so the trader
+            // sees that the list goes on and how far down it stands.
+            foreach ((string list, ScrollViewer rows) in new[] { ("watchlist", symbolRows), ("indicator list", indicatorRows) })
+            {
+                ScrollBar slim = rows.GetVisualDescendants().OfType<ScrollBar>().Single(found => found.IsEffectivelyVisible);
+                Assert.Equal(10, slim.Bounds.Width);
+                Assert.True(stage.IsOnTheWindow(slim), $"the {list}'s bar is off the window");
+                Assert.DoesNotContain(
+                    slim.GetVisualDescendants().OfType<RepeatButton>(),
+                    arrow => arrow.Name is "PART_LineUpButton" or "PART_LineDownButton" && arrow.IsEffectivelyVisible);
+                Thumb slimThumb = slim.GetVisualDescendants().OfType<Thumb>().Single();
+                Assert.True(slimThumb.IsEffectivelyVisible, $"the {list}'s bar has no thumb in the smallest window");
+                Rect thumbAt = stage.Placed(slimThumb);
+                Rect barAt = stage.Placed(slim);
+                Assert.Equal(6, thumbAt.Width);
+                Assert.True(thumbAt.Height >= 12, $"the {list}'s thumb is {thumbAt.Height} high");
+                Assert.True(
+                    thumbAt.Y >= barAt.Y - 0.5 && thumbAt.Bottom <= barAt.Bottom + 0.5 && thumbAt.Height < barAt.Height,
+                    $"the {list}'s thumb at {thumbAt} is not inside its bar at {barAt}");
+                Assert.True(
+                    stage.Pixels(thumbAt, "#666666") > thumbAt.Width * thumbAt.Height * 0.5,
+                    $"the {list}'s thumb is not painted in the muted ink");
+            }
+
+            // A press on the bar under its thumb moves the watchlist by
+            // the rows in sight, and one over it brings them back.
             ScrollBar bar = symbolRows.GetVisualDescendants().OfType<ScrollBar>().Single(found => found.IsEffectivelyVisible);
             double middle = stage.Left(bar) + (bar.Bounds.Width / 2);
-            stage.Click(new Point(middle, stage.Bottom(bar) - 5));
-            Assert.Equal(at + row, symbolRows.Offset.Y, 3);
-            NoRowIsCut("the lower arrow of the watchlist's bar pressed");
-            stage.Click(new Point(middle, stage.Top(bar) + 5));
+            int inSight = stage.RowsIn(symbolRows, Symbols()).Whole;
+            stage.Click(new Point(middle, stage.Bottom(bar) - 3));
+            Assert.Equal(at + (inSight * row), symbolRows.Offset.Y, 3);
+            NoRowIsCut("the watchlist's bar pressed under its thumb");
+            stage.Click(new Point(middle, stage.Top(bar) + 2));
             Assert.Equal(at, symbolRows.Offset.Y, 3);
+            NoRowIsCut("the watchlist's bar pressed over its thumb");
 
             // The keys walk the indicators a row at a time.
             stage.Click(Indicators().First());
@@ -348,38 +387,41 @@ public class SideColumnWorkflowTests
 
             stage.Shot("higher");
 
-            // In a high window the indicators' bar has a thumb. The
-            // rows follow it while it is held, two pixels of the hand at
-            // a time, and come to rest on a row's top when it is let go.
+            // The rows follow the indicators' thumb while it is held, two
+            // pixels of the hand at a time, and come to rest on a row's
+            // top when it is let go: the nearer one.
             stage.Resize(800, 760);
             stage.Key(PhysicalKey.Home);
             Assert.Equal(0, indicatorRows.Offset.Y);
-            Thumb thumb = indicatorRows.GetVisualDescendants().OfType<Thumb>().Single(found => found.IsEffectivelyVisible);
-            Point grip = stage.Centre(thumb);
-            stage.Move(grip);
-            stage.Window.MouseDown(grip, MouseButton.Left);
-            for (int pixels = 2; pixels <= 4; pixels += 2)
+            ScrollBar rowsBar = indicatorRows.GetVisualDescendants().OfType<ScrollBar>().Single(found => found.IsEffectivelyVisible);
+            Thumb thumb = rowsBar.GetVisualDescendants().OfType<Thumb>().Single(found => found.IsEffectivelyVisible);
+            double rowHigh = Indicators().First().Bounds.Height;
+            double handPerRow = rowHigh * (rowsBar.Bounds.Height - thumb.Bounds.Height) / (indicatorRows.Extent.Height - indicatorRows.Viewport.Height);
+            Assert.True(handPerRow >= 8, $"a row is {handPerRow:0.0} pixels of the thumb's way: too few to hold it between two rows");
+
+            void Hold(double share, Action whileHeld)
             {
-                stage.Move(new Point(grip.X, grip.Y + pixels));
+                Point grip = stage.Centre(thumb);
+                stage.Move(grip);
+                stage.Window.MouseDown(grip, MouseButton.Left);
+                int hand = (int)Math.Round(handPerRow * share);
+                for (int pixels = 2; pixels < hand; pixels += 2)
+                {
+                    stage.Move(new Point(grip.X, grip.Y + pixels));
+                }
+
+                stage.Move(new Point(grip.X, grip.Y + hand));
+                whileHeld();
+                stage.Window.MouseUp(new Point(grip.X, grip.Y + hand), MouseButton.Left);
+                stage.Settle();
             }
 
-            Assert.InRange(indicatorRows.Offset.Y, 5, 12);
-            stage.Window.MouseUp(new Point(grip.X, grip.Y + 4), MouseButton.Left);
-            stage.Settle();
+            Hold(0.3, () => Assert.InRange(indicatorRows.Offset.Y, rowHigh * 0.15, rowHigh * 0.45));
             Assert.Equal(0, indicatorRows.Offset.Y);
             NoRowIsCut("the indicators' bar let go a little way down");
 
-            grip = stage.Centre(thumb);
-            stage.Move(grip);
-            stage.Window.MouseDown(grip, MouseButton.Left);
-            for (int pixels = 2; pixels <= 10; pixels += 2)
-            {
-                stage.Move(new Point(grip.X, grip.Y + pixels));
-            }
-
-            stage.Window.MouseUp(new Point(grip.X, grip.Y + 10), MouseButton.Left);
-            stage.Settle();
-            Assert.Equal(Indicators().First().Bounds.Height, indicatorRows.Offset.Y, 3);
+            Hold(0.8, () => Assert.InRange(indicatorRows.Offset.Y, rowHigh * 0.6, rowHigh * 0.95));
+            Assert.Equal(rowHigh, indicatorRows.Offset.Y, 3);
             NoRowIsCut("the indicators' bar let go most of the way down");
         }, 800, 600);
     }

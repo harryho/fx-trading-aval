@@ -42,9 +42,9 @@ public sealed class SessionIndicator
     private readonly int _place;
 
     /// <summary>
-    /// An indicator on a session. Its place counts the indicators of
-    /// its name the session already has, so a second one of a kind
-    /// takes first colours of its own and not the first one's.
+    /// An indicator on a session. Its place is the lowest one no other
+    /// indicator of its name on the session holds, so a second one of
+    /// a kind takes first colours of its own and not the first one's.
     /// </summary>
     public SessionIndicator(AnalysisSession session, Indicator indicator, int place = 0)
     {
@@ -72,19 +72,33 @@ public sealed class SessionIndicator
     {
         get
         {
-            var settings = new List<string>();
-            foreach (IndicatorProperty property in _properties)
-            {
-                if (property.Kind is IndicatorPropertyKind.Number or IndicatorPropertyKind.MovingAverageType)
-                {
-                    settings.Add(System.Convert.ToString(property.Value, System.Globalization.CultureInfo.InvariantCulture)
-                        ?? string.Empty);
-                }
-            }
-
+            List<string> settings = Settings();
             string shortName = IndicatorPicker.ShortNameOf(Indicator);
             return settings.Count == 0 ? shortName : shortName + " (" + string.Join(", ", settings) + ")";
         }
+    }
+
+    /// <summary>
+    /// The title where a pane has no room for the settings: the short
+    /// name, with a mark that says settings are held back - "RSI (…)".
+    /// None for an indicator that has no settings to hold back.
+    /// </summary>
+    public string? BriefTitle
+        => Settings().Count == 0 ? null : IndicatorPicker.ShortNameOf(Indicator) + " " + PaneTitles.SettingsHeldBack;
+
+    private List<string> Settings()
+    {
+        var settings = new List<string>();
+        foreach (IndicatorProperty property in _properties)
+        {
+            if (property.Kind is IndicatorPropertyKind.Number or IndicatorPropertyKind.MovingAverageType)
+            {
+                settings.Add(System.Convert.ToString(property.Value, System.Globalization.CultureInfo.InvariantCulture)
+                    ?? string.Empty);
+            }
+        }
+
+        return settings;
     }
 
     public IReadOnlyList<IndicatorOutput> Outputs => _outputs;

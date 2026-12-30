@@ -175,6 +175,39 @@ public class ReadoutTests
     }
 
     [Fact]
+    public void A_title_says_what_each_of_its_runs_gives_up_where_its_pane_has_no_room()
+    {
+        AnalysisSession session = Session();
+        SessionIndicator rsi = session.AddIndicator(IndicatorPicker.Create("Rsi"));
+        SessionIndicator macd = session.AddIndicator(IndicatorPicker.Create("MACD"));
+        SessionIndicator volume = session.AddIndicator(IndicatorPicker.Create("Obv"));
+
+        Assert.Equal("RSI (…)", rsi.BriefTitle);
+        Assert.Equal("FXPA MACD (…)", macd.BriefTitle);
+
+        // No settings, so none to hold back.
+        Assert.DoesNotContain("(", volume.Title);
+        Assert.Null(volume.BriefTitle);
+
+        IReadOnlyList<PaneTitle> titles = session.PaneTitles();
+        Assert.All(titles[0].Runs, run => Assert.Null(run.Brief));
+
+        // One line: its value has no name to lose.
+        Assert.Equal(new[] { "RSI (…)", null }, titles[1].Runs.Select(run => run.Brief));
+
+        // Several: each value can stand beside its colour mark without its line's name.
+        Assert.Equal("FXPA MACD (…)", titles[2].Runs[0].Brief);
+        for (int i = 0; i < macd.Outputs.Count; i++)
+        {
+            TitleRun run = titles[2].Runs[i + 1];
+            Assert.Equal(ReadoutText.Value(macd.Outputs[i].Values[^1]), run.Brief);
+            Assert.Equal(ReadoutText.Words(macd.Outputs[i].Name) + " " + run.Brief, run.Text);
+        }
+
+        Assert.All(titles[3].Runs, run => Assert.Null(run.Brief));
+    }
+
+    [Fact]
     public void The_bar_read_out_is_the_one_whose_column_the_pointer_is_in_and_the_newest_with_no_pointer()
     {
         AnalysisSession session = Session();

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using Fxpa.Core.Settings;
 
 namespace Fxpa.App;
@@ -26,6 +27,9 @@ public sealed class TraderWindow : Window
     private WorkspaceSettings _settings;
     private Size _restoredSize;
     private PixelPoint? _restoredPlace;
+    private Size? _sizeSeen;
+    private PixelPoint? _placeSeen;
+    private bool _keepOwed;
 
     public TraderWindow(WorkspaceControl workspace)
         : this(workspace, null, new WorkspaceSettings())
@@ -69,27 +73,29 @@ public sealed class TraderWindow : Window
 
         WindowState = placement.Maximised ? WindowState.Maximized : WindowState.Normal;
 
-        // A maximised window's size and place are the screen's, not the
-        // ones it goes back to, so those are kept as they change.
+        // A maximised window's size and place are the screen's, and a
+        // minimised one's place is nowhere, so the ones it goes back to
+        // are kept as they change. A backend may report the new size
+        // and place before the new state, so they are kept a turn
+        // later, when the state they came with is known.
         Resized += (_, e) =>
         {
-            if (WindowState == WindowState.Normal)
-            {
-                _restoredSize = e.ClientSize;
-            }
+            _sizeSeen = e.ClientSize;
+            KeepLater();
         };
         PositionChanged += (_, e) =>
         {
-            if (WindowState == WindowState.Normal)
-            {
-                _restoredPlace = e.Point;
-            }
+            _placeSeen = e.Point;
+            KeepLater();
         };
         Closing += (_, _) => SaveFailure = Save();
     }
 
     /// <summary>What the last save could not do, in the trader's words; nothing after a clean one.</summary>
     public string? SaveFailure { get; private set; }
+
+    /// <summary>What the last save left out or left alone, and why, in the trader's words.</summary>
+    public IReadOnlyList<string> SaveNotes { get; private set; } = Array.Empty<string>();
 
     /// <summary>Where the window stands: its state, and the size and the place it has when restored.</summary>
     public WindowPlacement Placement
@@ -100,13 +106,49 @@ public sealed class TraderWindow : Window
             _restoredPlace?.X,
             _restoredPlace?.Y);
 
-    /// <summary>The settings as the trader has them now.</summary>
     public WorkspaceSettings Remembered => _workspace.Remembered(_settings) with { Window = Placement };
+
+    private void KeepLater()
+    {
+        if (!_keepOwed)
+        {
+            _keepOwed = true;
+            Dispatcher.UIThread.Post(Keep);
+        }
+    }
+
+    private void Keep()
+    {
+        _keepOwed = false;
+        if (WindowState == WindowState.Normal)
+        {
+            _restoredSize = _sizeSeen ?? _restoredSize;
+            _restoredPlace = _placeSeen ?? _restoredPlace;
+        }
+
+        _sizeSeen = null;
+        _placeSeen = null;
+    }
 
     private string? Save()
     {
-        _settings = Remembered;
-        return _store?.Save(_settings);
+        // A size or a place still waiting for its turn is the window's own by now.
+        Keep();
+        var notes = new List<string>();
+        _settings = _workspace.Remembered(_settings, out string? lots) with { Window = Placement };
+        if (lots is not null)
+        {
+            notes.Add(lots);
+        }
+
+        string? failure = _store?.Save(_settings);
+        if (_store is { LeftANewerFile: true })
+        {
+            notes.Add($"The settings were not saved: {_store.FilePath} was written by a newer FXPA and is left as it is.");
+        }
+
+        SaveNotes = notes;
+        return failure;
     }
 
     private List<ScreenArea> ScreenAreas()

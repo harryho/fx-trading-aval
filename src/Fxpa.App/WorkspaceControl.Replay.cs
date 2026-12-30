@@ -160,7 +160,7 @@ public sealed partial class WorkspaceControl
 
         SyncReplay();
         SyncTrading();
-        _watchlist.SetRows(_editor.Watchlist);
+        WriteWatchlist();
     }
 
     private void SyncReplay()

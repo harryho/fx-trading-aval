@@ -29,7 +29,6 @@ public sealed record WorkspaceSettings
     /// <summary>The whole orders the tabs under the chart show.</summary>
     public int OrderRows { get; init; } = OrderRowsSplit.LeastRows;
 
-    /// <summary>The side column's width.</summary>
     public int SideWidth { get; init; } = SideColumnSplit.OwnWidth;
 
     /// <summary>The side column's sections the trader has shut, by name.</summary>

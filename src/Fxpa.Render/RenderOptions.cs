@@ -32,9 +32,8 @@ public record RenderOptions(
 
     public float ViewPanY { get; init; }
 
-    public bool CrosshairVisible { get; init; }
-
-    public Pt CrosshairPosition { get; init; }
+    /// <summary>The pointer's pixel while the crosshair is on and the pointer is on the chart; none draws no crosshair.</summary>
+    public Pt? CrosshairAt { get; init; }
 
     /// <summary>How the crosshair's tag writes a price on the price pane's axis.</summary>
     public string PriceFormat { get; init; } = "0.0000";

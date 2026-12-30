@@ -23,10 +23,13 @@ public sealed partial class WorkspaceControl
 {
     private const string NothingSelected = "Select an indicator or a drawing to edit it.";
 
+    private const int WatchlistSection = 0;
+    private const int IndicatorsSection = 1;
+
     /// <summary>
     /// The side column, in headed sections from the top: the watchlist,
     /// the session's indicators and the properties of whatever is
-    /// selected.
+    /// selected. The two lists' headings say how many rows they hold.
     /// </summary>
     private Control BuildSideColumn()
     {
@@ -237,6 +240,7 @@ public sealed partial class WorkspaceControl
 
             _noIndicators.IsVisible = names.Count == 0;
             _indicators.IsVisible = names.Count > 0;
+            _sections[IndicatorsSection].Count = names.Count;
         }
         finally
         {

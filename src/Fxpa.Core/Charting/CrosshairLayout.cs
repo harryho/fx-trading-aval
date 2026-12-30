@@ -5,7 +5,6 @@ using Fxpa.Core.Data;
 
 namespace Fxpa.Core.Charting;
 
-/// <summary>A straight line in the chart's pixels.</summary>
 public readonly record struct PixelLine(float X1, float Y1, float X2, float Y2);
 
 /// <summary>A tag on an axis: its plate, and its text with the text's top-left corner.</summary>
@@ -23,10 +22,17 @@ public sealed record CrosshairSurface(
     int? Bar,
     IReadOnlyList<PixelLine> Lines,
     CrosshairTag? ValueTag,
-    CrosshairTag? TimeTag);
+    CrosshairTag? TimeTag)
+{
+    /// <summary>
+    /// The price pane's time labels the time's tag meets, by their
+    /// place among the pane's ticks. They are left out while the tag
+    /// stands there, and their ticks stay.
+    /// </summary>
+    public IReadOnlyList<int> TimesLeftOut { get; init; } = Array.Empty<int>();
+}
 
-/// <summary>What the crosshair's layout is built from.</summary>
-public sealed record CrosshairRequest(ChartSurface Surface, IReadOnlyList<Bar> Bars, float Pitch, Pt Position)
+public sealed record CrosshairRequest(ChartSurface Surface, IReadOnlyList<Bar> Bars, float Pitch, Pt Pixel)
 {
     /// <summary>How the tag writes a price: to the symbol's own places, as the price pane's title does.</summary>
     public string PriceFormat { get; init; } = "0.0000";
@@ -38,61 +44,64 @@ public sealed record CrosshairRequest(ChartSurface Surface, IReadOnlyList<Bar> B
 }
 
 /// <summary>
-/// Where the crosshair's parts go. The pointer's place is kept in the
-/// price pane's drawing space, so it moves with the bars; here it is
-/// brought back to pixels and read against every pane. The upright
-/// line is drawn while the pointer is between the plots' left and right
-/// edges, and the level line and the value's tag while it is over a
-/// pane's plot. The source draws its two lines in the price pane alone
-/// and writes its labels on the plot; the line through every pane and
-/// the tags on the axes are the rewrite's. What the bar under the
-/// pointer holds is read in the panes' titles, which follow the
-/// pointer, and nothing is drawn over the bars beside it.
+/// Where the crosshair's parts go. The crosshair has one home, the
+/// pointer's pixel: the lines cross there, the bar is the one the
+/// price pane's scale of this paint has at that column, and the value
+/// is the one the pointed pane's own scale has at that row. So bars
+/// that move under a still pointer leave the lines where they are and
+/// change what the tags say. There is a crosshair only while the
+/// pointer is over a pane's plot: on an axis, in a margin and on a bar
+/// between two panes there is none. The source draws its two lines in
+/// the price pane alone and writes its labels on the plot; the line
+/// through every pane and the tags on the axes are the rewrite's. What
+/// the bar under the pointer holds is read in the panes' titles, which
+/// follow the pointer, and nothing is drawn over the bars beside it.
 /// </summary>
 public static class CrosshairLayout
 {
     public const float TagPadding = 2f;
 
-    public static CrosshairSurface Build(CrosshairRequest request)
+    /// <summary>The crosshair for a pointer's pixel, or none where the pixel is over no pane's plot.</summary>
+    public static CrosshairSurface? Build(CrosshairRequest request)
     {
         ChartSurface surface = request.Surface;
+        Pt pixel = request.Pixel;
+        int over = PaneAt(surface, pixel);
+        if (over < 0)
+        {
+            return null;
+        }
+
         PaneSurface price = surface.Panes[0];
-        Pt pixel = DrawingSpace.ToPixels(price.Transform, request.Position);
-        bool between = pixel.X >= price.PlotArea.X && pixel.X <= price.PlotArea.Right;
-        int over = PaneAt(surface, pixel.Y);
-        int? bar = between ? BarAt(request.Position.X, request.Pitch, request.Bars.Count) : null;
+        PaneSurface pointed = surface.Panes[over];
+        int? bar = BarAt(ColumnAt(price, pixel.X), request.Pitch, request.Bars.Count);
 
         var lines = new List<PixelLine>();
-        if (between)
+        foreach (PaneSurface pane in surface.Panes)
         {
-            foreach (PaneSurface pane in surface.Panes)
-            {
-                lines.Add(new PixelLine(pixel.X, pane.PlotArea.Y, pixel.X, pane.PlotArea.Bottom));
-            }
+            lines.Add(new PixelLine(pixel.X, pane.PlotArea.Y, pixel.X, pane.PlotArea.Bottom));
         }
 
-        CrosshairTag? valueTag = null;
-        if (over >= 0)
-        {
-            PaneSurface pane = surface.Panes[over];
-            lines.Add(new PixelLine(pane.PlotArea.X, pixel.Y, pane.PlotArea.Right, pixel.Y));
-            valueTag = ValueTag(pane, pixel.Y, ValueText(over, ValueAt(pane, pixel.Y), request.PriceFormat), request);
-        }
-
+        lines.Add(new PixelLine(pointed.PlotArea.X, pixel.Y, pointed.PlotArea.Right, pixel.Y));
+        CrosshairTag valueTag = ValueTag(
+            pointed, pixel.Y, ValueText(over, ValueAt(pointed, pixel.Y), request.PriceFormat), request);
         CrosshairTag? timeTag = bar is { } at
             ? TimeTag(price, pixel.X, AxisLayout.FormatShortDateTime(request.Bars[at].Time), request)
             : null;
 
-        return new CrosshairSurface(pixel, over, bar, lines, valueTag, timeTag);
+        return new CrosshairSurface(pixel, over, bar, lines, valueTag, timeTag)
+        {
+            TimesLeftOut = timeTag is null ? Array.Empty<int>() : TimesMet(price, timeTag.Plate, request),
+        };
     }
 
-    /// <summary>The pane whose plot holds a pixel row; minus one where none does.</summary>
-    public static int PaneAt(ChartSurface surface, float pixelY)
+    /// <summary>The pane whose plot holds a pixel; minus one where none does.</summary>
+    public static int PaneAt(ChartSurface surface, Pt pixel)
     {
         for (int i = 0; i < surface.Panes.Count; i++)
         {
             PixelRect plot = surface.Panes[i].PlotArea;
-            if (pixelY >= plot.Y && pixelY < plot.Bottom)
+            if (pixel.X >= plot.X && pixel.X < plot.Right && pixel.Y >= plot.Y && pixel.Y < plot.Bottom)
             {
                 return i;
             }
@@ -108,6 +117,10 @@ public static class CrosshairLayout
         return bar >= 0 && bar < bars ? bar : null;
     }
 
+    /// <summary>The drawing-space column the price pane's scale has at a pixel column.</summary>
+    public static float ColumnAt(PaneSurface price, float pixelX)
+        => price.Transform.ActualSpaceToDrawingSpace(new Pt(pixelX, price.PlotArea.Y), true).X;
+
     /// <summary>The value a pane's own scale has at a pixel row.</summary>
     public static float ValueAt(PaneSurface pane, float pixelY)
         => pane.Transform.ActualSpaceToDrawingSpace(new Pt(pane.PlotArea.X, pixelY), true).Y;
@@ -122,14 +135,26 @@ public static class CrosshairLayout
             ? value.ToString(priceFormat, CultureInfo.InvariantCulture)
             : Session.ReadoutText.Value(value);
 
+    /// <summary>
+    /// Whether a time label that starts at a column and is so wide
+    /// meets a tag's plate, or stands closer to it than the tag's own
+    /// padding: a time that touches the tag is read as part of it.
+    /// </summary>
+    public static bool Meets(PixelRect plate, float labelX, float labelWidth)
+        => labelX < plate.Right + (2 * TagPadding) && labelX + labelWidth > plate.X - (2 * TagPadding);
+
     private static float LineHeight(float fontSize) => MathF.Ceiling(fontSize * 1.25f);
 
+    // The plate fills the margin, and is as much wider as a value longer than the margin needs.
     private static CrosshairTag ValueTag(PaneSurface pane, float pixelY, string text, CrosshairRequest request)
     {
         float height = LineHeight(request.AxisFontSize) + (2 * TagPadding);
         float top = Math.Clamp(MathF.Round(pixelY - (height / 2f)), pane.PlotArea.Y, Math.Max(pane.PlotArea.Y, pane.PlotArea.Bottom - height));
         float textX = pane.YLabels.Count > 0 ? pane.YLabels[0].LabelX : TagPadding;
-        return new CrosshairTag(new PixelRect(0f, top, pane.PlotArea.X - 1f, height), text, textX, top + TagPadding);
+        float width = Math.Max(
+            pane.PlotArea.X - 1f,
+            textX + MathF.Ceiling(request.Measure(text, request.AxisFontSize)) + (2 * TagPadding));
+        return new CrosshairTag(new PixelRect(0f, top, width, height), text, textX, top + TagPadding);
     }
 
     private static CrosshairTag TimeTag(PaneSurface price, float pixelX, string text, CrosshairRequest request)
@@ -139,5 +164,20 @@ public static class CrosshairLayout
         float left = Math.Clamp(MathF.Round(pixelX - (width / 2f)), price.PlotArea.X, Math.Max(price.PlotArea.X, price.PlotArea.Right - width));
         float top = price.PlotArea.Bottom + 1f;
         return new CrosshairTag(new PixelRect(left, top, width, height), text, left + (2 * TagPadding), top + TagPadding);
+    }
+
+    private static IReadOnlyList<int> TimesMet(PaneSurface price, PixelRect plate, CrosshairRequest request)
+    {
+        var met = new List<int>();
+        for (int i = 0; i < price.XTicks.Count; i++)
+        {
+            XAxisTick tick = price.XTicks[i];
+            if (tick.Label.Length > 0 && Meets(plate, tick.PixelX, request.Measure(tick.Label, request.AxisFontSize)))
+            {
+                met.Add(i);
+            }
+        }
+
+        return met;
     }
 }

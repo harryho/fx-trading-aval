@@ -80,6 +80,7 @@ public static class HeadlessChartRenderer
         }
 
         using var font = new SKFont(SKTypeface.Default, options.FontSize);
+        using var titleFont = new SKFont(SKTypeface.Default, PaneTitles.FontSize);
         int sampleWidth = (int)Math.Ceiling(font.MeasureText(AxisLayout.SampleString));
 
         var request = new ChartSurfaceRequest
@@ -103,6 +104,7 @@ public static class HeadlessChartRenderer
             OrderMarks = options.OrderMarks,
             MeasureDrawingText = MeasureDrawingText,
             Titles = options.Titles,
+            MeasureTitleText = text => titleFont.MeasureText(text),
             SplitterHeight = options.SplitterHeight,
         };
 
@@ -165,12 +167,23 @@ public static class HeadlessChartRenderer
         using var volumePaint = new SKPaint { Color = Volume, StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
         using var labelPaint = new SKPaint { Color = Colour(palette.AxisLabelColour), IsAntialias = true };
 
+        // Before the axes: the time's tag says which of their times it stands on.
+        CrosshairSurface? crosshair = options.CrosshairAt is { } pointer
+            ? CrosshairLayout.Build(
+                new CrosshairRequest(surface, bars, options.BarWidth + options.ItemMargin, pointer)
+                {
+                    PriceFormat = options.PriceFormat,
+                    AxisFontSize = options.FontSize,
+                    Measure = MeasureText,
+                })
+            : null;
+
         int overlayIndex = -1;
         foreach (PaneSurface pane in surface.Panes)
         {
             overlayIndex++;
             DrawGrid(canvas, pane, gridPaint);
-            DrawAxis(canvas, pane, font, labelPaint);
+            DrawAxis(canvas, pane, font, labelPaint, overlayIndex == 0 ? crosshair?.TimesLeftOut : null);
             DrawDrawings(canvas, pane, underSeries: true);
             DrawSeries(canvas, pane, risingPaint, fallingPaint, risingFill, fallingFill, volumePaint);
             DrawOverlay(canvas, pane, overlayIndex, labelPaint);
@@ -185,15 +198,8 @@ public static class HeadlessChartRenderer
             DrawSplitter(canvas, pane);
         }
 
-        if (options.CrosshairVisible)
+        if (crosshair is not null)
         {
-            CrosshairSurface crosshair = CrosshairLayout.Build(
-                new CrosshairRequest(surface, bars, options.BarWidth + options.ItemMargin, options.CrosshairPosition)
-                {
-                    PriceFormat = options.PriceFormat,
-                    AxisFontSize = options.FontSize,
-                    Measure = MeasureText,
-                });
             DrawCrosshair(canvas, crosshair, palette, options.FontSize);
             surface = surface with { Crosshair = crosshair };
         }
@@ -217,7 +223,8 @@ public static class HeadlessChartRenderer
         }
     }
 
-    private static void DrawAxis(SKCanvas canvas, PaneSurface pane, SKFont font, SKPaint labelPaint)
+    private static void DrawAxis(
+        SKCanvas canvas, PaneSurface pane, SKFont font, SKPaint labelPaint, IReadOnlyList<int>? timesLeftOut)
     {
         // The labels are placed with the string's top-left corner on the point;
         // Skia draws from the baseline and the ascent is negative, so the
@@ -225,11 +232,13 @@ public static class HeadlessChartRenderer
         // only offset the render layer adds.
         float ascent = font.Metrics.Ascent;
 
-        foreach (XAxisTick tick in pane.XTicks)
+        for (int i = 0; i < pane.XTicks.Count; i++)
         {
+            XAxisTick tick = pane.XTicks[i];
             canvas.DrawLine(tick.PixelX, pane.PlotArea.Bottom, tick.PixelX, tick.TickBottomY, labelPaint);
             if (pane.ShowXLabels && tick.Label.Length > 0
-                && AxisLayout.TimeLabelFits(tick.PixelX, font.MeasureText(tick.Label), pane.PlotArea))
+                && AxisLayout.TimeLabelFits(tick.PixelX, font.MeasureText(tick.Label), pane.PlotArea)
+                && !LeftOut(timesLeftOut, i))
             {
                 canvas.DrawText(tick.Label, tick.PixelX, tick.LabelY - ascent, SKTextAlign.Left, font, labelPaint);
             }
@@ -240,6 +249,24 @@ public static class HeadlessChartRenderer
             canvas.DrawLine(label.TickLeftX, label.LabelY, label.TickRightX, label.LabelY, labelPaint);
             canvas.DrawText(label.Text, label.LabelX, label.LabelY - ascent, SKTextAlign.Left, font, labelPaint);
         }
+    }
+
+    private static bool LeftOut(IReadOnlyList<int>? timesLeftOut, int tick)
+    {
+        if (timesLeftOut is null)
+        {
+            return false;
+        }
+
+        foreach (int leftOut in timesLeftOut)
+        {
+            if (leftOut == tick)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static void DrawSeries(
@@ -461,12 +488,13 @@ public static class HeadlessChartRenderer
     /// <summary>
     /// The pane's title at its plot's top-left corner, where the source
     /// draws its own, and the close mark at the top-right of a pane that
-    /// can be closed. Each run is drawn in its own colour, or the
-    /// scheme's title colour, over a plate of the plot's colour.
+    /// can be closed. The runs are drawn as the core fitted them to the
+    /// title's room, each in its own colour or the scheme's title
+    /// colour, over a plate of the plot's colour.
     /// </summary>
     private static void DrawTitle(SKCanvas canvas, PaneSurface pane, SchemePalette palette)
     {
-        if (pane.Title is not { } title)
+        if (pane.Title is null)
         {
             return;
         }
@@ -488,7 +516,7 @@ public static class HeadlessChartRenderer
             false);
 
         float width = 0f;
-        foreach (TitleRun run in title.Runs)
+        foreach (PlacedRun run in pane.TitleDrawn)
         {
             width += font.MeasureText(run.Text) + PaneTitles.RunGap;
             if (run.Colour is not null)
@@ -497,12 +525,13 @@ public static class HeadlessChartRenderer
             }
         }
 
-        float left = pane.PlotArea.X + PaneTitles.Inset;
+        float left = PaneTitles.RoomLeft(pane.PlotArea);
         float top = pane.PlotArea.Y + PaneTitles.Inset - 1f;
-        if (title.Runs.Count > 0)
+        if (pane.TitleDrawn.Count > 0)
         {
-            canvas.DrawRect(
-                new SKRect(pane.PlotArea.X + 1f, pane.PlotArea.Y + 1f, left + width, top + height + 2f), platePaint);
+            // The two plates are part clear, so one laid over the other would show.
+            float plateRight = Math.Min(left + width, pane.CloseBox?.X ?? pane.PlotArea.Right);
+            canvas.DrawRect(new SKRect(pane.PlotArea.X + 1f, pane.PlotArea.Y + 1f, plateRight, top + height + 2f), platePaint);
         }
 
         using var textPaint = new SKPaint
@@ -511,8 +540,13 @@ public static class HeadlessChartRenderer
             IsAntialias = true,
         };
 
-        float x = left;
-        foreach (TitleRun run in title.Runs)
+        // Only a first run too long for the room by itself reaches this edge.
+        canvas.Save();
+        canvas.ClipRect(
+            new SKRect(pane.PlotArea.X, pane.PlotArea.Y, PaneTitles.RoomRight(pane.PlotArea, pane.CloseBox), pane.PlotArea.Bottom),
+            SKClipOperation.Intersect,
+            false);
+        foreach (PlacedRun run in pane.TitleDrawn)
         {
             // A line's value is keyed to it by a dash of the line's own
             // colour; the words stay in the title's, which every scheme
@@ -526,13 +560,13 @@ public static class HeadlessChartRenderer
                     Style = SKPaintStyle.Fill,
                 };
                 float middle = top + height / 2f;
-                canvas.DrawRect(new SKRect(x, middle - 1.5f, x + PaneTitles.KeyWidth, middle + 1.5f), keyPaint);
-                x += PaneTitles.KeyWidth + PaneTitles.KeyGap;
+                canvas.DrawRect(new SKRect(run.Left, middle - 1.5f, run.Left + PaneTitles.KeyWidth, middle + 1.5f), keyPaint);
             }
 
-            canvas.DrawText(run.Text, x, top - font.Metrics.Ascent, SKTextAlign.Left, font, textPaint);
-            x += font.MeasureText(run.Text) + PaneTitles.RunGap;
+            canvas.DrawText(run.Text, run.TextX, top - font.Metrics.Ascent, SKTextAlign.Left, font, textPaint);
         }
+
+        canvas.Restore();
 
         if (pane.CloseBox is { } box)
         {

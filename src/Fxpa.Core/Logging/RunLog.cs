@@ -48,30 +48,54 @@ public sealed class RunLog : IDisposable
     /// <summary>Where the log is, or why there is none: the line a fault report quotes.</summary>
     public string Whereabouts => FilePath ?? Failure ?? "no log is kept";
 
+    /// <summary>Whether an entry made now reaches a file.</summary>
+    public bool Writes
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _writer is not null;
+            }
+        }
+    }
+
     public static RunLog Open(string folder, Func<DateTime> clock)
     {
+        string path;
+        StreamWriter writer;
         try
         {
             Directory.CreateDirectory(folder);
-            string path = Path.Combine(folder, FileName(clock()));
-            var writer = new StreamWriter(path, append: true, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
+            path = Path.Combine(folder, FileName(clock()));
+            writer = new StreamWriter(path, append: true, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
             {
                 AutoFlush = true,
             };
-            Prune(folder);
-            return new RunLog(path, writer, clock, null);
         }
         catch (Exception fault) when (fault is IOException or UnauthorizedAccessException or NotSupportedException)
         {
             return new RunLog(null, null, clock, $"No log is kept: {folder} could not be written ({fault.Message})");
         }
+
+        var log = new RunLog(path, writer, clock, null);
+        try
+        {
+            Prune(folder, path);
+        }
+        catch (Exception fault) when (fault is IOException or UnauthorizedAccessException)
+        {
+            // The run has its log all the same; the older files wait for the next run.
+            log.Error($"The older logs in {folder} could not be removed ({fault.Message})");
+        }
+
+        return log;
     }
 
     /// <summary>The name of the file of a run that started at a moment. Names sort by time.</summary>
     public static string FileName(DateTime started)
         => Prefix + started.ToString("yyyy-MM-dd_HH-mm-ss-fff", CultureInfo.InvariantCulture) + Extension;
 
-    /// <summary>One entry as it is written.</summary>
     public static string Entry(DateTime at, string level, string message)
     {
         string[] lines = message.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
@@ -106,23 +130,34 @@ public sealed class RunLog : IDisposable
             {
                 _writer.WriteLine(Entry(_clock(), level, message));
             }
-            catch (Exception fault) when (fault is IOException or ObjectDisposedException)
+            catch (Exception fault)
             {
+                // Whatever stopped the writer, the log must not be the next fault.
                 Failure = $"The log stopped: {FilePath} could not be written ({fault.Message})";
                 _writer = null;
             }
         }
     }
 
-    private static void Prune(string folder)
+    // This run's own file is never one of those removed, whatever its name sorts as:
+    // a clock put back names it before the files already there.
+    private static void Prune(string folder, string own)
     {
-        var files = new List<string>(Directory.GetFiles(folder, Prefix + "*" + Extension));
-        files.Sort(StringComparer.Ordinal);
-        for (int i = 0; i < files.Count - FilesKept; i++)
+        var others = new List<string>();
+        foreach (string file in Directory.GetFiles(folder, Prefix + "*" + Extension))
+        {
+            if (!string.Equals(Path.GetFileName(file), Path.GetFileName(own), StringComparison.Ordinal))
+            {
+                others.Add(file);
+            }
+        }
+
+        others.Sort(StringComparer.Ordinal);
+        for (int i = 0; i < others.Count - (FilesKept - 1); i++)
         {
             try
             {
-                File.Delete(files[i]);
+                File.Delete(others[i]);
             }
             catch (Exception fault) when (fault is IOException or UnauthorizedAccessException)
             {
@@ -141,16 +176,23 @@ public sealed class RunLog : IDisposable
     }
 }
 
-/// <summary>What a fault nobody caught is called when the trader is told of it.</summary>
+/// <summary>
+/// How a fault nobody caught is told to the trader. The status bar says
+/// first that the program goes on; what the fault said and where its
+/// details are go in the line's tip and in the diagnostics.
+/// </summary>
 public static class FaultReport
 {
     public const string Kind = "unexpected error";
 
-    /// <summary>
-    /// The fault in a sentence: what it said, that the program goes on,
-    /// and where its details are.
-    /// </summary>
-    public static string Detail(Exception fault, RunLog log)
+    public const string Logged = "FXPA is still running — an error was logged";
+
+    public const string NotLogged = "FXPA is still running — an error happened and no log is kept";
+
+    /// <summary>The status bar's line: true of the log as it stands.</summary>
+    public static string Line(RunLog log) => log.Writes ? Logged : NotLogged;
+
+    public static string Said(Exception fault)
     {
         string said = fault.Message.Replace("\r\n", " ", StringComparison.Ordinal).Replace('\n', ' ').Trim();
         if (said.Length == 0)
@@ -163,6 +205,11 @@ public static class FaultReport
             said += ".";
         }
 
-        return said + " FXPA is still running. The details are in the log: " + log.Whereabouts;
+        return said;
     }
+
+    /// <summary>The line's tip: the line, what the fault said, and where the details are.</summary>
+    public static string Tip(string said, RunLog log)
+        => Line(log) + ": " + said + " "
+           + (log.Writes ? "The details are in the log: " + log.FilePath : log.Failure ?? "No log is kept.");
 }

@@ -158,25 +158,25 @@ public class TicketAndTablesWorkflowTests
             {
                 "Order", "Buy/Sell", "Lots", "Profit", "Pips", "Closed by", "Open Price", "Close Time", "Close Price",
             };
-            stage.Resize(817, 600);
+            stage.Resize(809, 600);
             Assert.Equal(NarrowHeaders, stage.ShownHeaders(stage.Closed));
-            stage.Resize(818, 600);
+            stage.Resize(810, 600);
             Assert.Equal(withTheOpeningPrice, stage.ShownHeaders(stage.Closed));
             Assert.False(stage.ScrollsSideways(stage.Closed));
             Assert.True(stage.IsOnTheWindow(stage.RowsBar(stage.Closed)!));
-            stage.Shot("818");
+            stage.Shot("810");
 
-            stage.Resize(960, 600);
+            stage.Resize(952, 600);
             Assert.Equal(withTheOpeningPrice, stage.ShownHeaders(stage.Closed));
-            stage.Resize(961, 600);
+            stage.Resize(953, 600);
             Assert.Equal(stage.Closed.Headers.Take(10), stage.ShownHeaders(stage.Closed));
             Assert.False(stage.ScrollsSideways(stage.Closed));
             Assert.True(stage.IsOnTheWindow(stage.RowsBar(stage.Closed)!));
-            stage.Shot("961");
+            stage.Shot("953");
 
-            stage.Resize(1020, 600);
+            stage.Resize(1012, 600);
             Assert.Equal(stage.Closed.Headers.Take(10), stage.ShownHeaders(stage.Closed));
-            stage.Resize(1021, 600);
+            stage.Resize(1013, 600);
             Assert.Equal(stage.Closed.Headers, stage.ShownHeaders(stage.Closed));
             stage.Resize(1024, 640);
             Assert.Equal(stage.Closed.Headers, stage.ShownHeaders(stage.Closed));

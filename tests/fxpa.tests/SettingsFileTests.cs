@@ -1,6 +1,7 @@
 using Fxpa.Core;
 using Fxpa.Core.Charting;
 using Fxpa.Core.Settings;
+using Fxpa.Core.Trading;
 using Xunit;
 
 namespace fxpa.tests;
@@ -99,9 +100,121 @@ public class SettingsFileTests
         Assert.Equal(new WorkspaceSettings { Scheme = AppearanceScheme.Light }, read);
 
         // A name this version does not know is passed over.
-        read = SettingsFile.Read("""{ "version": 7, "sound": true, "period": "DAY1" }""", out notes);
+        read = SettingsFile.Read("""{ "version": 1, "sound": true, "period": "DAY1" }""", out notes);
         Assert.Empty(notes);
         Assert.Equal(new WorkspaceSettings { Period = Interval.DAY1 }, read);
+
+        // An older file, and one whose version cannot be read, are this version's to read and to write.
+        foreach (string version in new[] { "0", "-3", "\"2\"", "1.5", "null" })
+        {
+            string text = "{ \"version\": " + version + ", \"period\": \"DAY1\" }";
+            Assert.Equal(new WorkspaceSettings { Period = Interval.DAY1 }, SettingsFile.Read(text, out notes));
+            Assert.Empty(notes);
+            Assert.False(SettingsFile.IsNewer(text), $"a file of version {version} is taken for a newer one");
+        }
+    }
+
+    [Fact]
+    public void A_file_a_newer_version_wrote_is_read_value_by_value_and_said_to_be_newer()
+    {
+        const string Newer = """{ "version": 2, "period": "DAY1", "layouts": [ { "name": "scalp" } ], "scheme": "Solarised", "lots": "0.50" }""";
+        WorkspaceSettings read = SettingsFile.Read(Newer, out IReadOnlyList<string> notes);
+
+        // What this version knows is read; a value it cannot read takes its first-run one, as in any file.
+        Assert.Equal(new WorkspaceSettings { Period = Interval.DAY1, Lots = "0.50" }, read);
+        Assert.Equal(
+            new[]
+            {
+                "The settings file was written by a newer FXPA (version 2; this one writes version 1): what this one knows was read, and the file is left as it is.",
+                "The settings file's \"scheme\" could not be read, so DarkNatural was taken.",
+            },
+            notes);
+        Assert.True(SettingsFile.IsNewer(Newer));
+        Assert.False(SettingsFile.IsNewer(SettingsFile.Write(Changed)));
+        Assert.False(SettingsFile.IsNewer("not json"));
+        Assert.False(SettingsFile.IsNewer("[2]"));
+        Assert.Equal(1, SettingsFile.Version);
+    }
+
+    [Fact]
+    public void A_file_a_newer_version_wrote_is_never_written_over()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "fxpa-settings-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            const string Newer = """{ "version": 2, "period": "DAY1", "layouts": [ { "name": "scalp" } ] }""";
+            Directory.CreateDirectory(folder);
+            var store = new SettingsStore(folder);
+            File.WriteAllText(store.FilePath, Newer);
+
+            Assert.Equal(Interval.DAY1, store.Load().Period);
+            Assert.Single(store.Notes);
+            Assert.StartsWith("The settings file was written by a newer FXPA (version 2;", store.Notes[0]);
+
+            // A save is no fault, writes nothing and says it left the file.
+            Assert.Null(store.Save(Changed));
+            Assert.True(store.LeftANewerFile);
+            Assert.Equal(Newer, File.ReadAllText(store.FilePath));
+            Assert.Equal(new[] { "settings.json" }, Directory.GetFiles(folder).Select(Path.GetFileName));
+
+            // A store that never loaded the file leaves it as well: the file says what it is.
+            var other = new SettingsStore(folder);
+            Assert.Null(other.Save(Changed));
+            Assert.True(other.LeftANewerFile);
+            Assert.Equal(Newer, File.ReadAllText(store.FilePath));
+
+            // This version's own file is written over as before.
+            File.WriteAllText(store.FilePath, SettingsFile.Write(new WorkspaceSettings()));
+            Assert.Null(store.Save(Changed));
+            Assert.False(store.LeftANewerFile);
+            Assert.Equal(Changed, store.Load());
+        }
+        finally
+        {
+            if (Directory.Exists(folder))
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("0.01", true, null)]
+    [InlineData("0.10", true, null)]
+    [InlineData(" 2,5 ", true, null)]
+    [InlineData("100", true, null)]
+    [InlineData("abc", false, "the volume is not a number: abc")]
+    [InlineData("-5", false, "the volume must be between 0.01 and 100 lots, in steps of 0.01")]
+    [InlineData("0", false, "the volume must be between 0.01 and 100 lots, in steps of 0.01")]
+    [InlineData("100.01", false, "the volume must be between 0.01 and 100 lots, in steps of 0.01")]
+    [InlineData("0.015", false, "the volume must be between 0.01 and 100 lots, in steps of 0.01")]
+    [InlineData("", false, "enter a volume in lots, from 0.01 to 100")]
+    public void Lots_are_ones_a_new_order_would_be_placed_with_or_the_reason_is_said(string typed, bool places, string? refusal)
+    {
+        Assert.Equal(places, OrderTicket.PlacesVolume(typed, out string? said));
+        Assert.Equal(refusal, said);
+    }
+
+    [Fact]
+    public void The_lots_a_ticket_leaves_for_the_next_run_are_ones_it_would_trade_and_others_are_said()
+    {
+        Assert.Equal("0.25", SettingsFile.LotsToKeep(" 0.25 ", "0.10", out string? note));
+        Assert.Null(note);
+
+        // A box left empty keeps the lots it had, and that is no fault.
+        Assert.Equal("0.40", SettingsFile.LotsToKeep("  ", "0.40", out note));
+        Assert.Null(note);
+        Assert.Equal("0.40", SettingsFile.LotsToKeep(null, "0.40", out note));
+        Assert.Null(note);
+
+        Assert.Equal("0.40", SettingsFile.LotsToKeep("abc", "0.40", out note));
+        Assert.Equal("The ticket's lots \"abc\" were not kept in the settings (the volume is not a number: abc), so 0.40 was.", note);
+        Assert.Equal("0.10", SettingsFile.LotsToKeep("-5", "0.10", out note));
+        Assert.Equal(
+            "The ticket's lots \"-5\" were not kept in the settings (the volume must be between 0.01 and 100 lots, in steps of 0.01), so 0.10 was.",
+            note);
+        Assert.Equal("0.10", SettingsFile.LotsToKeep("0.100000000000000000", "0.10", out note));
+        Assert.Equal("The ticket's lots \"0.100000000000000000\" were not kept in the settings (too long to be a volume), so 0.10 was.", note);
     }
 
     [Theory]
@@ -125,6 +238,20 @@ public class SettingsFileTests
     [InlineData("\"replaySpeed\": 3", "replaySpeed", "1 bar/s")]
     [InlineData("\"lots\": 0.1", "lots", "0.10")]
     [InlineData("\"lots\": \"\"", "lots", "0.10")]
+    [InlineData("\"lots\": \"abc\"", "lots", "0.10")]
+    [InlineData("\"lots\": \"-5\"", "lots", "0.10")]
+    [InlineData("\"lots\": \"0\"", "lots", "0.10")]
+    [InlineData("\"lots\": \"100.01\"", "lots", "0.10")]
+    [InlineData("\"lots\": \"0.015\"", "lots", "0.10")]
+    [InlineData("\"lots\": \"0.1000000000000000\"", "lots", "0.10")]
+    [InlineData("\"symbol\": \"1\"", "symbol", "GBPUSD")]
+    [InlineData("\"symbol\": \"EURUSD,USDJPY\"", "symbol", "GBPUSD")]
+    [InlineData("\"symbol\": \" EURUSD\"", "symbol", "GBPUSD")]
+    [InlineData("\"symbol\": \"eurusd\"", "symbol", "GBPUSD")]
+    [InlineData("\"period\": \"5\"", "period", "MIN1")]
+    [InlineData("\"period\": \"MIN5, DAY1\"", "period", "MIN1")]
+    [InlineData("\"scheme\": \"2\"", "scheme", "DarkNatural")]
+    [InlineData("\"scheme\": \"Light,Dark\"", "scheme", "DarkNatural")]
     [InlineData("\"window\": 5", "window", "the first run's")]
     [InlineData("\"window\": { \"width\": 20 }", "window.width", "1024")]
     [InlineData("\"window\": { \"height\": \"tall\" }", "window.height", "640")]

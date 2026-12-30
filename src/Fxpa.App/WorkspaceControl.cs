@@ -214,10 +214,8 @@ public sealed partial class WorkspaceControl : ContentControl
     /// <summary>The handle between the side column and the chart: a drag on it widens the column, or narrows it.</summary>
     public SideHandle SideHandle => _sideHandle;
 
-    /// <summary>The side column's width as it is shown.</summary>
     public int SideWidthShown { get; private set; } = SideColumnSplit.OwnWidth;
 
-    /// <summary>The side column's sections, from the top.</summary>
     public IReadOnlyList<SideSection> Sections => _sections;
 
     /// <summary>
@@ -323,6 +321,8 @@ public sealed partial class WorkspaceControl : ContentControl
     /// </summary>
     public string FailureText => _failure.IsVisible ? _failure.Text ?? string.Empty : string.Empty;
 
+    public TextBlock FailureLine => _failure;
+
     /// <summary>
     /// The status bar's right side: the symbol, the period and how many
     /// bars are drawn. Nothing while it has given way to the replay's
@@ -375,14 +375,19 @@ public sealed partial class WorkspaceControl : ContentControl
         return session;
     }
 
-    /// <summary>The settings with the workspace's choices as they stand now.</summary>
-    public WorkspaceSettings Remembered(WorkspaceSettings settings)
+    public WorkspaceSettings Remembered(WorkspaceSettings settings) => Remembered(settings, out _);
+
+    /// <summary>
+    /// The note says why the lots box's text is not kept, where a new
+    /// order would not be placed with it: the lots kept before stay.
+    /// </summary>
+    public WorkspaceSettings Remembered(WorkspaceSettings settings, out string? note)
         => _editor.Remembered(settings) with
         {
             OrderRows = _orderRows.Wished,
             SideWidth = _sideWidth.Wished,
             Shut = _sections.Where(section => !section.IsOpen).Select(section => section.Title).ToArray(),
-            Lots = string.IsNullOrWhiteSpace(_lots.Text) ? WorkspaceSettings.DefaultLots : _lots.Text.Trim(),
+            Lots = SettingsFile.LotsToKeep(_lots.Text, settings.Lots, out note),
         };
 
     /// <summary>
@@ -442,11 +447,39 @@ public sealed partial class WorkspaceControl : ContentControl
     /// <summary>
     /// Tells the trader of a fault nobody caught, as the charted
     /// session's last failure: in the status bar and in the diagnostics.
+    /// It writes the status bar's one line and nothing else, so a fault
+    /// raised by the workspace's own refresh is not raised again here.
     /// </summary>
     public void ShowFault(string kind, string detail)
     {
-        _editor.Session?.RecordFailure(kind, detail);
-        Refresh();
+        if (_editor.Session is { } session)
+        {
+            session.RecordFailure(kind, detail);
+            WriteFailure(session.Snapshot().ToldFailure);
+        }
+    }
+
+    private void WriteFailure(WorkspaceFailure? failure)
+    {
+        bool fault = failure?.Kind == FaultReport.Kind;
+        string line = failure is null ? string.Empty : fault ? FaultReport.Line(Log) : failure.Sentence;
+        string whole = failure is null ? string.Empty : fault ? FaultReport.Tip(failure.Detail, Log) : failure.Sentence;
+        _failure.IsVisible = failure is not null;
+        _failure.Text = line;
+        ToolTip.SetTip(_failure, failure is null ? null : whole + "\nClick for the diagnostics.");
+    }
+
+    private void OpenDiagnosticsFromTheFailure()
+    {
+        if (ShowDiagnostics() is null || _editor.Session is not { } session)
+        {
+            return;
+        }
+
+        if (session.AcknowledgeFailure())
+        {
+            WriteFailure(session.Snapshot().ToldFailure);
+        }
     }
 
     public DiagnosticsDialog? ShowDiagnostics()
@@ -583,12 +616,7 @@ public sealed partial class WorkspaceControl : ContentControl
 
         WriteSummary(snapshot);
 
-        WorkspaceFailure? failure = snapshot.LastFailure;
-        _failure.IsVisible = failure is not null;
-        _failure.Text = failure?.Sentence ?? string.Empty;
-        ToolTip.SetTip(_failure, failure is null ? null : _failure.Text);
-
-        _statusBar.ShareWithAFailure(failure is not null);
+        WriteFailure(snapshot.ToldFailure);
 
         SyncTools();
         SyncView();
@@ -642,8 +670,14 @@ public sealed partial class WorkspaceControl : ContentControl
         }
 
         SyncTrading();
-        _watchlist.SetRows(_editor.Watchlist);
+        WriteWatchlist();
         _watchlist.SetEmptyReason(EmptyColumnsReason);
         _watchlist.Mark(session.Symbol.ToString());
+    }
+
+    private void WriteWatchlist()
+    {
+        _watchlist.SetRows(_editor.Watchlist);
+        _sections[WatchlistSection].Count = _watchlist.RowCount;
     }
 }

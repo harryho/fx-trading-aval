@@ -35,6 +35,11 @@ public sealed record WorkspaceSnapshot(
     /// </summary>
     public string LastFailureText => LastFailure is null ? "none" : LastFailure.Kind + ": " + LastFailure.Detail;
 
+    /// <summary>Whether the trader has read the last failure, so that the status bar tells it no longer.</summary>
+    public bool FailureRead { get; init; }
+
+    public WorkspaceFailure? ToldFailure => FailureRead ? null : LastFailure;
+
     public DrawingKind? ArmedTool { get; init; }
 
     /// <summary>Why the last attempt to arm a tool was refused, or none.</summary>
