@@ -45,6 +45,13 @@ public sealed class OrderRowsSplit
     }
 
     /// <summary>
+    /// So many presses of an arrow key, each a row: more rows for a
+    /// number above nought. Returns the rows now shown.
+    /// </summary>
+    public int Step(int rows, double chartHeightAtLeastRows, double rowHeight)
+        => DragTo(Shown(chartHeightAtLeastRows, rowHeight), rows * rowHeight, chartHeightAtLeastRows, rowHeight);
+
+    /// <summary>
     /// Takes the rows the trader had when the workspace was last closed.
     /// They are shown as far as the window has room, as dragged ones are.
     /// </summary>

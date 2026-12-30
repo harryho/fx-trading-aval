@@ -47,6 +47,14 @@ public static class SettingsFile
             json.WriteBoolean("chartShift", settings.ChartShift);
             json.WriteBoolean("limitView", settings.LimitView);
             json.WriteNumber("orderRows", settings.OrderRows);
+            json.WriteNumber("sideWidth", settings.SideWidth);
+            json.WriteStartArray("shut");
+            foreach (string section in settings.Shut)
+            {
+                json.WriteStringValue(section);
+            }
+
+            json.WriteEndArray();
             json.WriteNumber("replaySpeed", settings.ReplaySpeed);
             json.WriteString("lots", settings.Lots);
             json.WriteEndObject();
@@ -97,6 +105,8 @@ public static class SettingsFile
                 ChartShift = Switch(root, "chartShift", first.ChartShift, found),
                 LimitView = Switch(root, "limitView", first.LimitView, found),
                 OrderRows = Whole(root, "orderRows", first.OrderRows, OrderRowsSplit.LeastRows, MostOrderRows, found),
+                SideWidth = Whole(root, "sideWidth", first.SideWidth, SideColumnSplit.OwnWidth, MostWindowPixels, found),
+                Shut = Shut(root, found),
                 ReplaySpeed = Speed(root, first.ReplaySpeed, found),
                 Lots = Lots(root, first.Lots, found),
             };
@@ -196,6 +206,52 @@ public static class SettingsFile
 
         notes.Add(Taken(name, first.ToString()));
         return first;
+    }
+
+    private static IReadOnlyList<string> Shut(JsonElement root, List<string> notes)
+    {
+        if (!Has(root, "shut", out JsonElement value))
+        {
+            return Array.Empty<string>();
+        }
+
+        var shut = new List<string>();
+        bool readable = value.ValueKind == JsonValueKind.Array;
+        if (readable)
+        {
+            foreach (JsonElement entry in value.EnumerateArray())
+            {
+                string? name = entry.ValueKind == JsonValueKind.String ? entry.GetString() : null;
+                if (name is null || !Known(name) || shut.Contains(name))
+                {
+                    readable = false;
+                    break;
+                }
+
+                shut.Add(name);
+            }
+        }
+
+        if (readable)
+        {
+            return shut;
+        }
+
+        notes.Add(Taken("shut", "every section open"));
+        return Array.Empty<string>();
+    }
+
+    private static bool Known(string section)
+    {
+        foreach (string name in SideColumnSplit.Sections)
+        {
+            if (name == section)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static int Speed(JsonElement root, int first, List<string> notes)

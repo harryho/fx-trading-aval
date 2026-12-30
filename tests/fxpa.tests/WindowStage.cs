@@ -279,6 +279,30 @@ internal sealed class WindowStage
         return (whole, cut);
     }
 
+    /// <summary>How many of the rows given are whole in a scroller's view, and how many its edge cuts.</summary>
+    public (int Whole, int Cut) RowsIn(ScrollViewer view, IEnumerable<Control> rows)
+    {
+        double top = Top(view);
+        double bottom = top + view.Viewport.Height;
+        int whole = 0;
+        int cut = 0;
+        foreach (Control row in rows)
+        {
+            double from = Top(row);
+            double to = from + row.Bounds.Height;
+            if (from >= top - 0.5 && to <= bottom + 0.5)
+            {
+                whole++;
+            }
+            else if (to > top + 0.5 && from < bottom - 0.5)
+            {
+                cut++;
+            }
+        }
+
+        return (whole, cut);
+    }
+
     /// <summary>The headers of the columns a table shows, in their order.</summary>
     public IReadOnlyList<string> ShownHeaders(ReadingPanel panel)
         => panel.Headers.Where((_, column) => panel.ShowsColumn(column) && panel.HeaderText(column)!.IsEffectivelyVisible).ToList();

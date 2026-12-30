@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -30,6 +31,10 @@ public sealed partial class WorkspaceControl
     private Control BuildSideColumn()
     {
         _indicators.BorderThickness = new Thickness(0);
+
+        // Room above the rows would scroll with them, and cut the row
+        // at the list's top by as much.
+        _indicators.Padding = new Thickness(4, 0);
         _indicators.MaxHeight = Chrome.Em(8);
 
         // A row is as wide as the list and no wider: a long title is
@@ -72,11 +77,16 @@ public sealed partial class WorkspaceControl
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
 
-        DockPanel indicators = Headed("INDICATORS", _indicators);
+        var indicators = new DockPanel();
         DockPanel.SetDock(_noIndicators, Dock.Top);
         DockPanel.SetDock(_add, Dock.Bottom);
-        indicators.Children.Insert(1, _noIndicators);
-        indicators.Children.Insert(2, _add);
+        indicators.Children.Add(_noIndicators);
+        indicators.Children.Add(_add);
+
+        // The list makes rows only for the indicators in sight, so any
+        // one of those says how high a row is.
+        indicators.Children.Add(new WholeRows(
+            _indicators, () => _indicators.GetRealizedContainers().FirstOrDefault()?.DesiredSize.Height ?? 0));
 
         // The watchlist gives way first, then the properties, then the
         // indicators: two symbols under the headers, two indicators and
@@ -87,28 +97,16 @@ public sealed partial class WorkspaceControl
             Least = new[] { Chrome.Em(8.15), Chrome.Em(7.5), Chrome.Em(8.5) },
             GivingWay = new[] { 0, 2, 1 },
         };
-        column.Children.Add(Headed("WATCHLIST", _watchlist));
-        column.Children.Add(indicators);
-        column.Children.Add(Headed("PROPERTIES", propertiesScroll));
-
-        return new Border
+        Control[] bodies = { _watchlist, indicators, propertiesScroll };
+        for (int i = 0; i < bodies.Length; i++)
         {
-            BorderBrush = Chrome.Line,
-            BorderThickness = new Thickness(0, 0, 1, 0),
-            ClipToBounds = true,
-            Child = column,
-        };
-    }
+            var section = new SideSection(Fxpa.Core.Session.SideColumnSplit.Sections[i], bodies[i]);
+            _sections.Add(section);
+            column.Children.Add(section);
+        }
 
-    /// <summary>A section whose body takes what its heading leaves.</summary>
-    private static DockPanel Headed(string caption, Control body)
-    {
-        Border heading = Chrome.SectionHeader(caption);
-        DockPanel.SetDock(heading, Dock.Top);
-        var section = new DockPanel();
-        section.Children.Add(heading);
-        section.Children.Add(body);
-        return section;
+        // The handle beside the column draws the line between it and the chart.
+        return new Border { ClipToBounds = true, Child = column };
     }
 
     /// <summary>

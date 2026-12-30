@@ -17,6 +17,8 @@ public class SettingsFileTests
         ChartShift = false,
         LimitView = false,
         OrderRows = 6,
+        SideWidth = 340,
+        Shut = new[] { "Watchlist", "Properties" },
         ReplaySpeed = 10,
         Lots = "0.25",
     };
@@ -33,6 +35,8 @@ public class SettingsFileTests
         Assert.True(first.ChartShift);
         Assert.True(first.LimitView);
         Assert.Equal(3, first.OrderRows);
+        Assert.Equal(250, first.SideWidth);
+        Assert.Empty(first.Shut);
         Assert.Equal(1, first.ReplaySpeed);
         Assert.Equal("0.10", first.Lots);
     }
@@ -71,6 +75,11 @@ public class SettingsFileTests
               "chartShift": false,
               "limitView": false,
               "orderRows": 6,
+              "sideWidth": 340,
+              "shut": [
+                "Watchlist",
+                "Properties"
+              ],
               "replaySpeed": 10,
               "lots": "0.25"
             }
@@ -107,6 +116,12 @@ public class SettingsFileTests
     [InlineData("\"orderRows\": 2", "orderRows", "3")]
     [InlineData("\"orderRows\": 201", "orderRows", "3")]
     [InlineData("\"orderRows\": 4.5", "orderRows", "3")]
+    [InlineData("\"sideWidth\": 249", "sideWidth", "250")]
+    [InlineData("\"sideWidth\": \"wide\"", "sideWidth", "250")]
+    [InlineData("\"shut\": \"Watchlist\"", "shut", "every section open")]
+    [InlineData("\"shut\": [\"Watchlist\", \"Orders\"]", "shut", "every section open")]
+    [InlineData("\"shut\": [\"Watchlist\", \"Watchlist\"]", "shut", "every section open")]
+    [InlineData("\"shut\": [1]", "shut", "every section open")]
     [InlineData("\"replaySpeed\": 3", "replaySpeed", "1 bar/s")]
     [InlineData("\"lots\": 0.1", "lots", "0.10")]
     [InlineData("\"lots\": \"\"", "lots", "0.10")]

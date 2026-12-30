@@ -66,6 +66,11 @@ public sealed partial class WorkspaceControl : ContentControl
     private readonly WatchlistPanel _watchlist = new();
     private readonly TabsHandle _tabsHandle = new();
     private readonly OrderRowsSplit _orderRows = new();
+    private readonly SideHandle _sideHandle = new();
+    private readonly SideColumnSplit _sideWidth = new();
+    private readonly ColumnDefinition _sideColumn = new(new GridLength(SideColumnSplit.OwnWidth));
+    private readonly List<SideSection> _sections = new();
+    private int _sideWidthAtPress;
     private readonly WorkspaceEditor _editor;
     private readonly string _dataRoot;
     private readonly List<IndicatorRow> _rows = new();
@@ -106,11 +111,14 @@ public sealed partial class WorkspaceControl : ContentControl
         });
 
         var main = new Grid();
-        main.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(Chrome.Em(17))));
+        main.ColumnDefinitions.Add(_sideColumn);
+        main.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         main.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
         Control side = BuildSideColumn();
-        Grid.SetColumn(_chart, 1);
+        Grid.SetColumn(_sideHandle, 1);
+        Grid.SetColumn(_chart, 2);
         main.Children.Add(side);
+        main.Children.Add(_sideHandle);
         main.Children.Add(_chart);
 
         // The chart takes what the other bands leave. The tabs are one
@@ -144,6 +152,34 @@ public sealed partial class WorkspaceControl : ContentControl
             _orderRows.Reset();
             ShowOrderRows();
         };
+        _tabsHandle.Stepped += rows =>
+        {
+            _orderRows.Step(rows, _chartHeightAtLeastRows, ReadingPanel.RowStep);
+            ShowOrderRows();
+        };
+
+        _sideHandle.DragStarted += () => _sideWidthAtPress = SideWidthShown;
+        _sideHandle.Dragged += right =>
+        {
+            _sideWidth.DragTo(_sideWidthAtPress, right, Bounds.Width);
+            ShowSideWidth();
+        };
+        _sideHandle.Stepped += presses =>
+        {
+            _sideWidth.Step(presses, Bounds.Width);
+            ShowSideWidth();
+        };
+        _sideHandle.ResetRequested += () =>
+        {
+            _sideWidth.Reset();
+            ShowSideWidth();
+        };
+        SizeChanged += (_, _) => ShowSideWidth();
+
+        // A handle moved with the mouse leaves the keys where the trader
+        // works, so Delete and End are the chart's again.
+        _tabsHandle.LetGo += () => _chart.Focus();
+        _sideHandle.LetGo += () => _chart.Focus();
 
         // The room is read from a settled layout and the rows it showed,
         // so a step of a drag never pairs the chart's old height with
@@ -173,6 +209,38 @@ public sealed partial class WorkspaceControl : ContentControl
 
     /// <summary>The handle between the chart and the tabs: a drag on it shows more orders, or fewer.</summary>
     public TabsHandle TabsHandle => _tabsHandle;
+
+    /// <summary>The handle between the side column and the chart: a drag on it widens the column, or narrows it.</summary>
+    public SideHandle SideHandle => _sideHandle;
+
+    /// <summary>The side column's width as it is shown.</summary>
+    public int SideWidthShown { get; private set; } = SideColumnSplit.OwnWidth;
+
+    /// <summary>The side column's sections, from the top.</summary>
+    public IReadOnlyList<SideSection> Sections => _sections;
+
+    /// <summary>
+    /// Gives the side column the width the trader has asked for, as far
+    /// as the window has room, and tells the handle whether it has
+    /// anywhere to go.
+    /// </summary>
+    private void ShowSideWidth()
+    {
+        if (Bounds.Width <= 0)
+        {
+            return;
+        }
+
+        _sideHandle.CanMove = SideColumnSplit.Most(Bounds.Width) > SideColumnSplit.OwnWidth;
+        int width = _sideWidth.Shown(Bounds.Width);
+        if (width == SideWidthShown)
+        {
+            return;
+        }
+
+        SideWidthShown = width;
+        _sideColumn.Width = new GridLength(width);
+    }
 
     /// <summary>How many orders each tab shows whole; more are scrolled to.</summary>
     public int OrderRowsShown { get; private set; } = OrderRowsSplit.LeastRows;
@@ -294,6 +362,13 @@ public sealed partial class WorkspaceControl : ContentControl
         _editor.Take(settings);
         _orderRows.Wish(settings.OrderRows);
         ShowOrderRows();
+        _sideWidth.Wish(settings.SideWidth);
+        ShowSideWidth();
+        foreach (SideSection section in _sections)
+        {
+            section.IsOpen = !settings.Shut.Contains(section.Title);
+        }
+
         _lots.Text = settings.Lots;
         _chart.Refresh();
         return session;
@@ -304,6 +379,8 @@ public sealed partial class WorkspaceControl : ContentControl
         => _editor.Remembered(settings) with
         {
             OrderRows = _orderRows.Wished,
+            SideWidth = _sideWidth.Wished,
+            Shut = _sections.Where(section => !section.IsOpen).Select(section => section.Title).ToArray(),
             Lots = string.IsNullOrWhiteSpace(_lots.Text) ? WorkspaceSettings.DefaultLots : _lots.Text.Trim(),
         };
 

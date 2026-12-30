@@ -77,10 +77,12 @@ public sealed class ReadingPanel : ContentControl
         DockPanel.SetDock(_header, Dock.Top);
         DockPanel.SetDock(_emptyNote, Dock.Top);
         _rowsScroll.Content = _rows;
-        _rowsScroll.AddHandler(PointerWheelChangedEvent, OnRowsWheel, RoutingStrategies.Tunnel);
         _root.Children.Add(_header);
         _root.Children.Add(_emptyNote);
-        _root.Children.Add(new WholeRows { Child = _rowsScroll });
+
+        // Where a sideways scroll bar takes part of a row's height,
+        // that row waits below.
+        _root.Children.Add(new WholeRows(_rowsScroll, () => RowHeight));
 
         // A table wider than the window scrolls sideways with its
         // headers; down, the rows alone scroll.
@@ -91,14 +93,6 @@ public sealed class ReadingPanel : ContentControl
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
         Caption = caption;
-    }
-
-    private void OnRowsWheel(object? sender, PointerWheelEventArgs e)
-    {
-        double row = Math.Round(_rowsScroll.Offset.Y / RowHeight) - Math.Sign(e.Delta.Y);
-        double last = Math.Max(0, _rowsScroll.Extent.Height - _rowsScroll.Viewport.Height);
-        _rowsScroll.Offset = new Vector(0, Math.Clamp(row * RowHeight, 0, last));
-        e.Handled = true;
     }
 
     /// <summary>The tab's caption, the source's own.</summary>
@@ -462,22 +456,6 @@ public sealed class ReadingPanel : ContentControl
             1 => "\u25B2",
             _ => "",
         };
-    }
-
-    // Gives the rows' viewer whole rows only: where a sideways scroll
-    // bar takes part of a row's height, that row waits below.
-    private sealed class WholeRows : Decorator
-    {
-        protected override Size MeasureOverride(Size availableSize)
-            => base.MeasureOverride(availableSize.WithHeight(Whole(availableSize.Height)));
-
-        protected override Size ArrangeOverride(Size finalSize)
-        {
-            Child?.Arrange(new Rect(0, 0, finalSize.Width, Whole(finalSize.Height)));
-            return finalSize;
-        }
-
-        private static double Whole(double height) => Math.Floor(height / RowHeight) * RowHeight;
     }
 
     private sealed class Line : StackPanel

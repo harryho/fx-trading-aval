@@ -22,7 +22,8 @@ namespace Fxpa.App;
 /// falling candle. The row of the symbol on the chart is
 /// marked, and a double-click on a row asks for that symbol's chart, as
 /// the source's list does. The rows scroll under their headers when
-/// there are more than their share of the column shows.
+/// there are more than their share of the column shows, and only whole
+/// rows are shown.
 /// </summary>
 public sealed class WatchlistPanel : ContentControl
 {
@@ -58,6 +59,10 @@ public sealed class WatchlistPanel : ContentControl
         _header.Margin = new Thickness(ArrowWidth, Chrome.Em(0.2), 0, Chrome.Em(0.1));
         _scroll.Content = _rows;
 
+        // A list made shorter can leave the charted symbol's row cut
+        // or out of sight; it is the one row that must be read.
+        _scroll.SizeChanged += (_, _) => MarkedLine()?.BringIntoView();
+
         // The headers and the reason stay in sight; the rows between
         // them scroll in whatever height the panel is given.
         DockPanel.SetDock(_header, Dock.Top);
@@ -65,7 +70,7 @@ public sealed class WatchlistPanel : ContentControl
         var root = new DockPanel();
         root.Children.Add(_header);
         root.Children.Add(_reason);
-        root.Children.Add(_scroll);
+        root.Children.Add(new WholeRows(_scroll, () => _rows.Children.Count == 0 ? 0 : _rows.Children[0].DesiredSize.Height));
         Content = root;
         VerticalContentAlignment = VerticalAlignment.Stretch;
     }
@@ -190,6 +195,19 @@ public sealed class WatchlistPanel : ContentControl
                 line.BringIntoView();
             }
         }
+    }
+
+    private StackPanel? MarkedLine()
+    {
+        foreach (Control child in _rows.Children)
+        {
+            if (child is StackPanel line && SymbolCell(line)?.Text == _marked)
+            {
+                return line;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The symbol whose row is marked, or nothing.</summary>

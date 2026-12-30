@@ -924,6 +924,10 @@ public class TradingWorkflowTests
             Assert.Equal(chart - row, workspace.Chart.Bounds.Height);
             Assert.Equal(grip.Y - row, stage.Centre(handle).Y);
 
+            // Let go off the bar, it is plain again and the keys are the chart's.
+            Assert.False(handle.IsHot, "the bar stays lit after it is let go");
+            Assert.True(stage.Chart.IsFocused, "the keys did not come back to the chart");
+
             // Two rows more.
             stage.Drag(stage.Centre(handle), new Point(grip.X, stage.Centre(handle).Y - 2 * row));
             Assert.Equal(6, workspace.OrderRowsShown);

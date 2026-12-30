@@ -29,6 +29,12 @@ public sealed record WorkspaceSettings
     /// <summary>The whole orders the tabs under the chart show.</summary>
     public int OrderRows { get; init; } = OrderRowsSplit.LeastRows;
 
+    /// <summary>The side column's width.</summary>
+    public int SideWidth { get; init; } = SideColumnSplit.OwnWidth;
+
+    /// <summary>The side column's sections the trader has shut, by name.</summary>
+    public IReadOnlyList<string> Shut { get; init; } = System.Array.Empty<string>();
+
     /// <summary>The replay's speed, in bars a second.</summary>
     public int ReplaySpeed { get; init; } = SessionReplay.Speeds[0];
 
@@ -47,11 +53,13 @@ public sealed record WorkspaceSettings
            && ChartShift == other.ChartShift
            && LimitView == other.LimitView
            && OrderRows == other.OrderRows
+           && SideWidth == other.SideWidth
+           && System.Linq.Enumerable.SequenceEqual(Shut, other.Shut)
            && ReplaySpeed == other.ReplaySpeed
            && Lots == other.Lots;
 
     public override int GetHashCode()
-        => System.HashCode.Combine(Window, Symbol, Period, Scheme, OrderRows, ReplaySpeed, Lots);
+        => System.HashCode.Combine(Window, Symbol, Period, Scheme, OrderRows, SideWidth, ReplaySpeed, Lots);
 }
 
 /// <summary>

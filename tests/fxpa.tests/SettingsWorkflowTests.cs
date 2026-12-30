@@ -75,6 +75,11 @@ public class SettingsWorkflowTests : IDisposable
             Point handle = stage.Centre(workspace.TabsHandle);
             stage.Drag(handle, new Point(handle.X, handle.Y - (2 * ReadingPanel.RowStep)));
             Assert.Equal(5, workspace.OrderRowsShown);
+
+            // The side column ninety wider, and its properties shut.
+            Point side = stage.Centre(workspace.SideHandle);
+            stage.Drag(side, new Point(side.X + 90, side.Y));
+            stage.Click(workspace.Sections[2].Heading);
             stage.Shot("chosen");
         });
 
@@ -94,6 +99,8 @@ public class SettingsWorkflowTests : IDisposable
                 ChartShift = false,
                 LimitView = false,
                 OrderRows = 5,
+                SideWidth = 340,
+                Shut = new[] { "Properties" },
                 ReplaySpeed = 5,
                 Lots = "0.25",
             },
@@ -116,6 +123,9 @@ public class SettingsWorkflowTests : IDisposable
             Assert.Equal(5, workspace.ReplaySpeedChooser.SelectedItem);
             Assert.Equal("0.25", workspace.TicketLots.Text);
             Assert.Equal(5, workspace.OrderRowsShown);
+            Assert.Equal(340, workspace.SideWidthShown);
+            Assert.Equal(345, stage.Left(stage.Chart));
+            Assert.Equal(new[] { true, true, false }, workspace.Sections.Select(section => section.IsOpen));
             Assert.Equal(1100, stage.Window.Width);
             Assert.Equal(700, stage.Window.Height);
             Assert.Equal(new PixelPoint(written.Window.X!.Value, written.Window.Y!.Value), stage.Window.Position);
