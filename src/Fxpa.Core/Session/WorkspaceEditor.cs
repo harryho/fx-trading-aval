@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Fxpa.Core.Drawings;
 using Fxpa.Core.Indicators;
+using Fxpa.Core.Trading;
 
 namespace Fxpa.Core.Session;
 
@@ -16,6 +17,7 @@ public sealed class WorkspaceEditor
     private readonly SessionCatalogue _catalogue;
     private readonly Handlers<Action<WorkspaceEditor>> _changed = new();
     private readonly Handlers<Action<WorkspaceEditor>> _replayChanged = new();
+    private readonly Handlers<Action<WorkspaceEditor>> _ordersChanged = new();
     private readonly WatchlistModel _watchlist = new();
     private AnalysisSession? _session;
     private int _selected = -1;
@@ -271,6 +273,28 @@ public sealed class WorkspaceEditor
             if (value is not null)
             {
                 _replayChanged.Remove(value);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Raised when the trader's own act on an order has been answered,
+    /// met or refused. An order a tick closes is the replay's change.
+    /// </summary>
+    public event Action<WorkspaceEditor>? OrdersChanged
+    {
+        add
+        {
+            if (value is not null)
+            {
+                _ordersChanged.Add(value);
+            }
+        }
+        remove
+        {
+            if (value is not null)
+            {
+                _ordersChanged.Remove(value);
             }
         }
     }
@@ -604,11 +628,39 @@ public sealed class WorkspaceEditor
     /// <summary>The host's quarter-second pulse, passed to the bound session's replay.</summary>
     public int PulseReplay() => _session?.Replay.Pulse() ?? 0;
 
+    /// <summary>
+    /// Places the ticket's order on the bound session, as it was typed.
+    /// The answer is whether it was taken; the session's note says what
+    /// was done, or why not.
+    /// </summary>
+    public bool PlaceOrder(OrderSide side, string? volume, string? stopLoss, string? takeProfit)
+    {
+        bool placed = _session?.PlaceOrder(side, volume, stopLoss, takeProfit) is not null;
+        RaiseOrdersChanged();
+        return placed;
+    }
+
+    /// <summary>Closes as much of one of the bound session's orders as was typed, answering as the ticket does.</summary>
+    public bool CloseOrder(int ticket, string? volume)
+    {
+        bool closed = _session is not null && _session.CloseOrder(ticket, volume);
+        RaiseOrdersChanged();
+        return closed;
+    }
+
     private void OnDrawingsChanged(DrawingSet drawings) => RaiseChanged();
 
     private void OnReplayChanged(SessionReplay replay)
     {
         foreach (Action<WorkspaceEditor> handler in _replayChanged.All)
+        {
+            handler(this);
+        }
+    }
+
+    private void RaiseOrdersChanged()
+    {
+        foreach (Action<WorkspaceEditor> handler in _ordersChanged.All)
         {
             handler(this);
         }

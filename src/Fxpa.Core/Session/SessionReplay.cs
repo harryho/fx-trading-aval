@@ -207,7 +207,7 @@ public sealed class SessionReplay
         _feed.Start(_startedAt);
 
         // The orders were filled at times the replay has gone back before.
-        _session.Orders.Clear();
+        _session.ClearOrders();
         _session.ShowReplay(follow: true);
         RaiseChanged();
         return true;
@@ -224,7 +224,7 @@ public sealed class SessionReplay
             return;
         }
 
-        _session.Orders.CloseAll(_feed.Current, FillReason.ReplayStopped);
+        _session.CloseOrdersAtTheStop(_feed.Current);
         _feed = null;
         IsPlaying = false;
         _session.ShowReplay(follow: true);
@@ -244,7 +244,7 @@ public sealed class SessionReplay
 
         _feed = null;
         IsPlaying = false;
-        _session.Orders.Clear();
+        _session.ClearOrders();
         RaiseChanged();
     }
 
@@ -259,7 +259,7 @@ public sealed class SessionReplay
         {
             // A stop or a target is met by the tick that reaches it,
             // not by the last tick of a pulse.
-            _session.Orders.Sweep(_feed.Current);
+            _session.SweepOrders(_feed.Current);
             played++;
         }
 
@@ -350,7 +350,7 @@ public sealed class SessionReplay
         _startedAt = _session.ReplayStart();
         _feed = new ReplayFeed(_history, Instruments.Spread(_session.Symbol));
         _feed.Start(_startedAt);
-        _session.Orders.Clear();
+        _session.ClearOrders();
         _session.ShowReplay(follow: true, readable: true);
         return true;
     }

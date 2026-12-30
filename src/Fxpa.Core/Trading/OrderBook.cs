@@ -31,6 +31,7 @@ public sealed class OrderBook
 
     private readonly Symbol _symbol;
     private readonly List<SimulatedOrder> _orders = new();
+    private readonly List<SimulatedOrder> _swept = new();
     private int _nextTicket = 1;
 
     public OrderBook(Symbol symbol)
@@ -59,6 +60,9 @@ public sealed class OrderBook
 
     /// <summary>Why the last request was refused, or none when it was met.</summary>
     public string? Refusal { get; private set; }
+
+    /// <summary>The orders the last sweep closed on a stop or a target.</summary>
+    public IReadOnlyList<SimulatedOrder> Swept => _swept;
 
     /// <summary>
     /// Opens a market order at the quote: a buy at the ask, a sell at
@@ -119,6 +123,7 @@ public sealed class OrderBook
     public int Sweep(Quote quote)
     {
         int closed = 0;
+        _swept.Clear();
         foreach (SimulatedOrder order in _orders)
         {
             if (!order.IsOpen)
@@ -134,6 +139,7 @@ public sealed class OrderBook
             if (stopped || taken)
             {
                 order.Fill(order.CurrentVolume, quote, stopped ? FillReason.StopLoss : FillReason.TakeProfit);
+                _swept.Add(order);
                 closed++;
             }
         }
@@ -161,6 +167,7 @@ public sealed class OrderBook
     public void Clear()
     {
         _orders.Clear();
+        _swept.Clear();
         _nextTicket = 1;
         Refusal = null;
     }

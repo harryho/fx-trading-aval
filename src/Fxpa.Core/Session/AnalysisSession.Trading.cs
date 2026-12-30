@@ -1,20 +1,62 @@
+using System;
 using Fxpa.Core.Trading;
 
 namespace Fxpa.Core.Session;
 
+/// <summary>What a trade note is: guidance, an act done, or an act refused.</summary>
+public enum TradeNoteKind
+{
+    Hint,
+    Done,
+    Refused,
+}
+
+/// <summary>The one line the trading surface says to the trader.</summary>
+public readonly record struct TradeNote(string Text, TradeNoteKind Kind);
+
 /// <summary>
 /// The session's simulated orders. They fill at the replay's price and
 /// at no other, so the book lives as long as its replay: a start and a
-/// restart empty it, and a stop closes what is open.
+/// restart empty it, and a stop closes what is open. Every act on an
+/// order, the trader's or a stop's, leaves a note of what happened, or
+/// of why it did not.
 /// </summary>
 public sealed partial class AnalysisSession
 {
     public const string NoReplayRefusal = "no replay is under way: an order fills at a replay's price";
 
     private OrderBook? _orders;
+    private TradeNote? _note;
 
     /// <summary>The session's orders, open and closed, of the replay under way or the last one stopped.</summary>
     public OrderBook Orders => _orders ??= new OrderBook(Symbol);
+
+    /// <summary>
+    /// What the trading surface says now: the last act on an order and
+    /// its outcome, and before any act what a trader can do next.
+    /// </summary>
+    public TradeNote TradeNote
+    {
+        get
+        {
+            if (_note is { } note)
+            {
+                return note;
+            }
+
+            if (_sourceBars.Count == 0)
+            {
+                return new TradeNote(
+                    "No history is loaded for " + Symbol + ": there is no price to trade at.", TradeNoteKind.Hint);
+            }
+
+            return new TradeNote(
+                Replay.IsActive
+                    ? "Buy opens at the ask and Sell at the bid. A stop loss and a take profit are optional."
+                    : "Start a replay to trade (Play, F5): an order fills at the replay's price.",
+                TradeNoteKind.Hint);
+        }
+    }
 
     /// <summary>
     /// Opens a market order at the replay's price now. The answer is
@@ -22,13 +64,47 @@ public sealed partial class AnalysisSession
     /// </summary>
     public SimulatedOrder? PlaceOrder(OrderSide side, double volume, double? stopLoss = null, double? takeProfit = null)
     {
+        SimulatedOrder? order = null;
         if (!Replay.IsActive || Quote is not { } quote)
         {
             Orders.Refuse(NoReplayRefusal);
+        }
+        else
+        {
+            order = Orders.Open(side, volume, quote, stopLoss, takeProfit);
+        }
+
+        if (order is null)
+        {
+            Refused("Not placed");
             return null;
         }
 
-        return Orders.Open(side, volume, quote, stopLoss, takeProfit);
+        string levels = (order.StopLoss is { } stop ? ", stop loss " + TradeText.Price(Symbol, stop) : string.Empty)
+                        + (order.TakeProfit is { } target ? ", take profit " + TradeText.Price(Symbol, target) : string.Empty);
+        Done("Order #" + order.Ticket + ": " + (side == OrderSide.Buy ? "bought " : "sold ")
+             + TradeText.Lots(order.InitialVolume) + " at " + TradeText.Price(Symbol, order.OpenPrice) + levels + ".");
+        return order;
+    }
+
+    /// <summary>
+    /// Opens a market order from a ticket as it was typed: the volume,
+    /// and a stop loss and a take profit that may each be left empty.
+    /// </summary>
+    public SimulatedOrder? PlaceOrder(OrderSide side, string? volume, string? stopLoss, string? takeProfit)
+    {
+        double? stop = null;
+        double? target = null;
+        if (!OrderTicket.TryVolume(volume, out double lots, out string? refusal)
+            || !OrderTicket.TryLevel(stopLoss, "stop loss", out stop, out refusal)
+            || !OrderTicket.TryLevel(takeProfit, "take profit", out target, out refusal))
+        {
+            Orders.Refuse(refusal!);
+            Refused("Not placed");
+            return null;
+        }
+
+        return PlaceOrder(side, lots, stop, target);
     }
 
     /// <summary>
@@ -36,9 +112,113 @@ public sealed partial class AnalysisSession
     /// answer is whether it did; where not, the book's refusal is set.
     /// </summary>
     public bool DecreaseOrder(int ticket, double volume)
-        => Quote is { } quote ? Orders.Decrease(ticket, volume, quote) : Orders.Refuse(NoReplayRefusal);
+    {
+        if (Quote is not { } quote)
+        {
+            Orders.Refuse(NoReplayRefusal);
+            return Refused("Not closed");
+        }
+
+        double before = Realised(ticket);
+        if (!Orders.Decrease(ticket, volume, quote))
+        {
+            return Refused("Not closed");
+        }
+
+        SimulatedOrder order = Find(ticket)!;
+        OrderFill fill = order.Fills[order.Fills.Count - 1];
+        Done(order.IsOpen
+            ? "Order #" + ticket + ": closed " + TradeText.Lots(fill.Volume) + " at "
+              + TradeText.Price(Symbol, fill.Price) + " for " + Money(order.Result(ResultMode.Currency) - before)
+              + ", " + TradeText.Lots(order.CurrentVolume) + " still open."
+            : Closed(order, "closed"));
+        return true;
+    }
 
     /// <summary>Closes an open order at the session's price now, answering as a decrease does.</summary>
     public bool CloseOrder(int ticket)
-        => Quote is { } quote ? Orders.Close(ticket, quote) : Orders.Refuse(NoReplayRefusal);
+        => DecreaseOrder(ticket, Find(ticket) is { IsOpen: true } order ? order.CurrentVolume : OrderBook.MinVolume);
+
+    /// <summary>
+    /// Closes as much of an open order as was typed, which is all of it
+    /// where the figure is all that is open.
+    /// </summary>
+    public bool CloseOrder(int ticket, string? volume)
+    {
+        if (!OrderTicket.TryVolume(volume, out double lots, out string? refusal))
+        {
+            Orders.Refuse(refusal!);
+            return Refused("Not closed");
+        }
+
+        return DecreaseOrder(ticket, lots);
+    }
+
+    /// <summary>Holds the open orders against a tick of the replay, and notes any it closed.</summary>
+    internal void SweepOrders(Quote quote)
+    {
+        if (_orders is null || _orders.Sweep(quote) == 0)
+        {
+            return;
+        }
+
+        if (_orders.Swept.Count > 1)
+        {
+            Done(_orders.Swept.Count + " orders closed on their stops and targets.");
+            return;
+        }
+
+        SimulatedOrder order = _orders.Swept[0];
+        bool stopped = order.Fills[order.Fills.Count - 1].Reason == FillReason.StopLoss;
+        Done(Closed(order, stopped ? "stopped out" : "took its profit"));
+    }
+
+    /// <summary>Closes what is open at the price a stopped replay leaves, and notes how many.</summary>
+    internal void CloseOrdersAtTheStop(Quote quote)
+    {
+        int closed = Orders.CloseAll(quote, FillReason.ReplayStopped);
+        _note = closed == 0
+            ? null
+            : new TradeNote(
+                "Replay stopped: " + closed + (closed == 1 ? " open order" : " open orders") + " closed at the last price.",
+                TradeNoteKind.Done);
+    }
+
+    /// <summary>Empties the book for a replay that starts, restarts or is abandoned.</summary>
+    internal void ClearOrders()
+    {
+        Orders.Clear();
+        _note = null;
+    }
+
+    private string Closed(SimulatedOrder order, string how)
+        => "Order #" + order.Ticket + " " + how + " at " + TradeText.Price(Symbol, order.ClosePrice ?? 0d) + ": "
+           + Money(order.Result(ResultMode.Currency)) + ", " + TradeText.Pips(order.Result(ResultMode.Pips)) + " pips.";
+
+    private string Money(double amount) => TradeText.Money(amount) + " " + Instruments.QuoteCurrency(Symbol);
+
+    private double Realised(int ticket) => Find(ticket)?.Result(ResultMode.Currency) ?? 0d;
+
+    private SimulatedOrder? Find(int ticket)
+    {
+        foreach (SimulatedOrder order in Orders.Orders)
+        {
+            if (order.Ticket == ticket)
+            {
+                return order;
+            }
+        }
+
+        return null;
+    }
+
+    private void Done(string text) => _note = new TradeNote(text, TradeNoteKind.Done);
+
+    /// <summary>Notes the book's refusal as a sentence; the answer is always no.</summary>
+    private bool Refused(string what)
+    {
+        string reason = Orders.Refusal ?? string.Empty;
+        _note = new TradeNote(what + ": " + reason + ".", TradeNoteKind.Refused);
+        return false;
+    }
 }

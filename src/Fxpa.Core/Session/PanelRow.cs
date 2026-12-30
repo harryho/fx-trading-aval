@@ -27,6 +27,15 @@ public sealed class PanelRow
     public bool Loss { get; }
 
     /// <summary>
+    /// What the row is a row of, where a panel acts on its rows: an
+    /// order's number. Negative where the row is only read.
+    /// </summary>
+    public int Key { get; init; } = -1;
+
+    /// <summary>What the row says when pointed at, or nothing.</summary>
+    public string Tip { get; init; } = string.Empty;
+
+    /// <summary>
     /// Which cells carry the loss colour: all of them, the source setting
     /// the row item's own colour before its sub-item loop runs.
     /// </summary>
