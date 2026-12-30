@@ -17,9 +17,9 @@ public sealed record PanelColumn(string Header, double Ems, bool Figures = false
 /// The session's orders as the two tabs under the chart read them: the
 /// open ones under "Orders", each with its result at the price now, and
 /// the closed ones under "Statistics", each with how it ended, under a
-/// line of the run's figures. A closed loss colours its whole row, as
-/// the source's statistics list does; an open order's colours only its
-/// result, which may yet turn. The headers are the source's words where
+/// line of the run's figures. A result is toned by its sign, in money,
+/// in pips and in points: the source's lists paint a losing row's
+/// background instead. The headers are the source's words where
 /// the source has the column, but for the result in points, whose
 /// header is cut to a word so that the closed orders fit the restored
 /// window; the rows are orders, where the source's were signals a store
@@ -36,6 +36,14 @@ public static class OrderTables
 
     /// <summary>The column of the open orders that holds the result in money; the pips stand after it.</summary>
     public const int OpenProfitColumn = 7;
+
+    /// <summary>The columns of the closed orders that hold the result: in money, in pips after it, and in points.</summary>
+    public const int ClosedProfitColumn = 3;
+
+    public const int ClosedPointsColumn = 10;
+
+    /// <summary>The word before the open orders' total.</summary>
+    public const string OpenTotalLabel = "Floating";
 
     /// <summary>The source's header over an order's result in points.</summary>
     public const string PointsInTheSourcesWords = "Profit/Loss (Point)";
@@ -116,11 +124,11 @@ public static class OrderTables
                 TradeText.Money(floating),
                 TradeText.Pips(pips),
             };
-            rows.Add(new PanelRow(cells, buy ? 1 : 0, floating < 0d)
+            rows.Add(new PanelRow(cells, buy ? 1 : 0, loss: false)
             {
                 Key = order.Ticket,
                 Tip = tip,
-                LossFrom = OpenProfitColumn,
+                Tones = Toned(cells, OpenProfitColumn, OpenProfitColumn + 1),
             });
         }
 
@@ -177,7 +185,12 @@ public static class OrderTables
                 TradeText.Price(order.Symbol, order.ClosePrice ?? order.OpenPrice),
                 TradeText.Points(order.Result(ResultMode.Points)),
             };
-            rows.Add(new PanelRow(cells, buy ? 1 : 0, money < 0d) { Key = order.Ticket, Tip = tip });
+            rows.Add(new PanelRow(cells, buy ? 1 : 0, loss: false)
+            {
+                Key = order.Ticket,
+                Tip = tip,
+                Tones = Toned(cells, ClosedProfitColumn, ClosedProfitColumn + 1, ClosedPointsColumn),
+            });
         }
 
         return rows;
@@ -198,12 +211,19 @@ public static class OrderTables
     /// <summary>What closing every open order now would add to the run. Nothing while none is open.</summary>
     public static string OpenTotal(AnalysisSession session)
     {
+        string figure = OpenTotalFigure(session);
+        return figure.Length == 0 ? string.Empty : OpenTotalLabel + " " + figure;
+    }
+
+    /// <summary>That total's figure and its currency, without the word before them.</summary>
+    public static string OpenTotalFigure(AnalysisSession session)
+    {
         if (session.Orders.OpenCount == 0 || session.Quote is not { } quote)
         {
             return string.Empty;
         }
 
-        return "Floating " + TradeText.Money(session.Orders.Floating(quote)) + " " + Instruments.QuoteCurrency(session.Symbol);
+        return TradeText.Money(session.Orders.Floating(quote)) + " " + Instruments.QuoteCurrency(session.Symbol);
     }
 
     /// <summary>The first tab's caption: the source's word, with how many orders are open.</summary>
@@ -211,6 +231,18 @@ public static class OrderTables
 
     /// <summary>The second tab's caption: the source's word, with how many orders are closed.</summary>
     public static string ClosedCaption(AnalysisSession? session) => Counted("Statistics", session?.Orders.ClosedCount ?? 0);
+
+    /// <summary>A row's tones: each of the named cells by the sign it is written under, the others plain.</summary>
+    private static IReadOnlyList<FigureTone> Toned(IReadOnlyList<string> cells, params int[] results)
+    {
+        var tones = new FigureTone[cells.Count];
+        foreach (int cell in results)
+        {
+            tones[cell] = TradeText.Tone(cells[cell]);
+        }
+
+        return tones;
+    }
 
     private static string Counted(string caption, int count)
         => count == 0 ? caption : caption + " (" + count.ToString(CultureInfo.InvariantCulture) + ")";

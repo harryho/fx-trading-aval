@@ -14,6 +14,10 @@ namespace fxpa.tests;
 /// </summary>
 public class OrderTablesTests
 {
+    private const FigureTone P = FigureTone.Plain;
+    private const FigureTone G = FigureTone.Gain;
+    private const FigureTone L = FigureTone.Loss;
+
     /// <summary>A session whose replay stands at the close of 30 December: 1.5435 bid, 1.5437 ask.</summary>
     private static AnalysisSession Replaying()
     {
@@ -95,20 +99,24 @@ public class OrderTablesTests
             new[] { "#2", "Sell", "0.20", "1.5435", "1.5600", "1.5300", "1.5497", "-124.00", "-62.0" }, rows[0].Cells);
         Assert.Equal(2, rows[0].Key);
         Assert.Equal(0, rows[0].Glyph);
-        Assert.True(rows[0].Loss);
 
-        // A result that may yet turn colours itself and not the order.
-        Assert.Equal(
-            new[] { false, false, false, false, false, false, false, true, true }, rows[0].ColouredCells);
+        // A result is toned by its sign, in money and in pips, and no
+        // other cell is: not the order, and not the row.
+        Assert.Equal(new[] { P, P, P, P, P, P, P, L, L }, rows[0].Tones);
+        Assert.False(rows[0].Loss);
         Assert.Equal("Profit", OrderTables.OpenColumns[OrderTables.OpenProfitColumn].Header);
+        Assert.Equal("Pips", OrderTables.OpenColumns[OrderTables.OpenProfitColumn + 1].Header);
         Assert.Equal("Opened 30/12/2010 23:59", rows[0].Tip);
 
         Assert.Equal(new[] { "#1", "Buy", "0.10", "1.5437", "", "", "1.5495", "+58.00", "+58.0" }, rows[1].Cells);
         Assert.Equal(1, rows[1].Key);
         Assert.Equal(1, rows[1].Glyph);
-        Assert.False(rows[1].Loss);
+        Assert.Equal(new[] { P, P, P, P, P, P, P, G, G }, rows[1].Tones);
 
+        // The total is toned as its own figure reads, whatever the rows'.
         Assert.Equal("Floating -66.00 USD", OrderTables.OpenTotal(session));
+        Assert.Equal("-66.00 USD", OrderTables.OpenTotalFigure(session));
+        Assert.Equal(L, TradeText.Tone(OrderTables.OpenTotalFigure(session)));
         Assert.Equal("Orders (2)", OrderTables.OpenCaption(session));
         Assert.Equal("Statistics", OrderTables.ClosedCaption(session));
     }
@@ -125,6 +133,7 @@ public class OrderTablesTests
         Assert.Equal(new[] { "#1", "Buy", "0.06", "1.5437", "", "", "1.5495", "+34.80", "+58.0" }, row.Cells);
         Assert.Equal("Opened 30/12/2010 23:59 with 0.10 lots; 0.04 closed for +23.20 USD", row.Tip);
         Assert.Equal("Floating +34.80 USD", OrderTables.OpenTotal(session));
+        Assert.Equal(G, TradeText.Tone(OrderTables.OpenTotalFigure(session)));
         Assert.Empty(OrderTables.Closed(session));
         Assert.Equal(
             "Net +23.20 USD · Trades 0 · Wins 0 · Losses 0 · Gross profit +23.20 · Gross loss 0.00",
@@ -169,8 +178,14 @@ public class OrderTablesTests
                 "31/12/2010 10:00", "1.5497", "-620",
             },
             rows[1].Cells);
-        Assert.True(rows[1].Loss);
-        Assert.All(rows[1].ColouredCells, Assert.True);
+
+        // A closed loss tones its money, its pips and its points, and
+        // leaves the rest of its row as any other's.
+        Assert.Equal(new[] { P, P, P, L, L, P, P, P, P, P, L }, rows[1].Tones);
+        Assert.False(rows[1].Loss);
+        Assert.Equal("Profit", OrderTables.ClosedColumns[OrderTables.ClosedProfitColumn].Header);
+        Assert.Equal("Pips", OrderTables.ClosedColumns[OrderTables.ClosedProfitColumn + 1].Header);
+        Assert.Equal("Points", OrderTables.ClosedColumns[OrderTables.ClosedPointsColumn].Header);
         Assert.Equal(0, rows[1].Glyph);
         Assert.Equal(string.Empty, rows[1].Tip);
 
@@ -189,7 +204,7 @@ public class OrderTablesTests
                 "31/12/2010 10:00", "1.5495", "+580",
             },
             rows[3].Cells);
-        Assert.False(rows[3].Loss);
+        Assert.Equal(new[] { P, P, P, G, G, P, P, P, P, P, G }, rows[3].Tones);
         Assert.Equal(1, rows[3].Glyph);
         Assert.Equal("Closed in 2 parts: 0.04 at 1.5495 (trader), 0.06 at 1.5495 (trader)", rows[3].Tip);
 
@@ -238,7 +253,7 @@ public class OrderTablesTests
     }
 
     [Fact]
-    public void A_result_of_nought_is_no_loss_open_or_closed()
+    public void A_result_of_nought_is_neither_a_gain_nor_a_loss_open_or_closed()
     {
         AnalysisSession session = Replaying();
         session.Replay.Pulse();
@@ -253,15 +268,14 @@ public class OrderTablesTests
         Assert.Equal(1.5497, session.Quote!.Value.Bid);
         PanelRow open = OrderTables.Open(session).Single();
         Assert.Equal(new[] { "0.00", "0.0" }, open.Cells.Skip(7));
-        Assert.False(open.Loss);
-        Assert.DoesNotContain(true, open.ColouredCells);
+        Assert.All(open.Tones, tone => Assert.Equal(P, tone));
+        Assert.Equal(P, TradeText.Tone(OrderTables.OpenTotalFigure(session)));
 
         session.CloseOrder(1, "0.10");
         PanelRow closed = OrderTables.Closed(session).Single();
         Assert.Equal(new[] { "0.00", "0.0" }, closed.Cells.Skip(3).Take(2));
         Assert.Equal("0", closed.Cells[10]);
-        Assert.False(closed.Loss);
-        Assert.DoesNotContain(true, closed.ColouredCells);
+        Assert.All(closed.Tones, tone => Assert.Equal(P, tone));
         Assert.Equal(
             "Net 0.00 USD · Trades 1 · Wins 0 · Losses 0 · Gross profit 0.00 · Gross loss 0.00",
             OrderTables.Summary(session));

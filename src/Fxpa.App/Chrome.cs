@@ -4,6 +4,7 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Fxpa.Core.Charting;
+using Fxpa.Core.Session;
 
 namespace Fxpa.App;
 
@@ -26,13 +27,21 @@ internal static class Chrome
     public static readonly IBrush Accent = new SolidColorBrush(Color.Parse("#1565C0"));
     public static readonly IBrush Warning = new SolidColorBrush(Color.Parse("#B3261E"));
 
-    /// <summary>A rise, and a buy, as a word or a glyph on the chrome.</summary>
+    /// <summary>A rise, a buy and a gain, as a word or a glyph on the chrome.</summary>
     public static readonly IBrush Up = new SolidColorBrush(Color.Parse(DirectionColours.Up.Solid));
 
-    /// <summary>A fall, and a sell.</summary>
+    /// <summary>A fall, a sell and a loss.</summary>
     public static readonly IBrush Down = new SolidColorBrush(Color.Parse(DirectionColours.Down.Solid));
 
     public static double Em(double multiple) => FontSize * multiple;
+
+    /// <summary>The colour a result is written in: a gain's, a loss's, or none of its own.</summary>
+    public static IBrush? Toned(FigureTone tone) => tone switch
+    {
+        FigureTone.Gain => Up,
+        FigureTone.Loss => Down,
+        _ => null,
+    };
 
     /// <summary>A section's heading in the side column.</summary>
     public static Border SectionHeader(string caption, Control? aside = null)

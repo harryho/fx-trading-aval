@@ -105,12 +105,7 @@ public class StatisticsPanelModelTests
         Assert.False(rows[0].Loss);
         Assert.True(rows[1].Loss);
         Assert.True(rows[2].Loss);
-        Assert.Equal(
-            new List<bool> { true, true, true, true, true, true, true },
-            rows[2].ColouredCells);
-        Assert.Equal(
-            new List<bool> { false, false, false, false, false, false, false },
-            rows[0].ColouredCells);
+        Assert.All(rows, row => Assert.Empty(row.Tones));
     }
 
     [Fact]

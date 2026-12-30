@@ -13,9 +13,9 @@ namespace Fxpa.App;
 
 /// <summary>
 /// One of the two tables under the chart: a header row and the rows
-/// under it. It is an adapter - the cells, the glyph and the loss colour
-/// arrive decided from the core's projection, and this control only
-/// draws them. A cell lands under the header at its own index. While it
+/// under it. It is an adapter - the cells, the glyph and each result's
+/// tone arrive decided from the core's projection, and this control
+/// only draws them. A cell lands under the header at its own index. While it
 /// has no rows it says why, in a muted line, rather than show bare
 /// headers. A row that carries a key is kept while its key stays: its
 /// cells are rewritten where they stand, so a button on it is the same
@@ -34,13 +34,10 @@ public sealed class ReadingPanel : ContentControl
     private static readonly double HeaderHeight = Math.Ceiling(Chrome.Em(1.2));
     private static readonly double Edge = Math.Round(Chrome.Em(0.15));
 
-    // What parts one column's text from the next column's, and how far
-    // a loss's fill reaches into that gap: two fills side by side read
-    // as two cells, and neither as a selected row. Whole pixels, as a
-    // column's width is, so that a table is as wide as its columns add
-    // up to.
+    // What parts one column's text from the next column's. Whole
+    // pixels, as a column's width is, so that a table is as wide as its
+    // columns add up to.
     private static readonly double ColumnGap = Math.Round(Chrome.Em(0.53));
-    private static readonly double FillInset = Math.Round(Chrome.Em(0.13));
 
     private readonly DockPanel _root = new() { Margin = new Thickness(Math.Round(Chrome.Em(0.5)), Edge) };
     private readonly StackPanel _header = new() { Orientation = Orientation.Horizontal, Height = HeaderHeight };
@@ -148,8 +145,8 @@ public sealed class ReadingPanel : ContentControl
     public string EmptyNote => _emptyNote.IsVisible ? _emptyNote.Text ?? "" : "";
 
     /// <summary>
-    /// Writes the rows. A cell the loss colour covers is painted
-    /// MediumPurple. A keyed row that is still listed stays the control
+    /// Writes the rows. A result is written in the colour of its tone,
+    /// and no cell is filled. A keyed row that is still listed stays the control
     /// it was, its cells rewritten, whatever rows come and go around
     /// it; any other is made anew.
     /// </summary>
@@ -214,11 +211,12 @@ public sealed class ReadingPanel : ContentControl
         return texts;
     }
 
-    /// <summary>Whether one row's cell at an index carries the loss colour.</summary>
-    public bool CellIsColoured(int row, int index) => CellFill(row, index)?.Background is not null;
+    /// <summary>The colour one row's cell at an index is written in where it has one of its own, and otherwise nothing.</summary>
+    public IBrush? CellInk(int row, int index)
+        => CellBox(row, index)?.Child is TextBlock cell && cell.IsSet(TextBlock.ForegroundProperty) ? cell.Foreground : null;
 
-    /// <summary>What a loss paints behind one row's cell at an index: the cell's text, with a margin round it.</summary>
-    public Border? CellFill(int row, int index)
+    /// <summary>The box one row's cell at an index stands in: its column's share of the line.</summary>
+    public Border? CellBox(int row, int index)
         => LineAt(row) is { } line && index >= 0 && index < line.Cells.Count ? line.Cells[index].Parent as Border : null;
 
     /// <summary>The header drawn over a column.</summary>
@@ -268,17 +266,15 @@ public sealed class ReadingPanel : ContentControl
     };
 
     /// <summary>
-    /// A column's share of a line: the text, inset in the fill a loss
-    /// paints, and the gap before the next column. A figure that is too
-    /// long for it ends in an ellipsis, so its sign is never the part
-    /// that is cut.
+    /// A column's share of a line: the text, and half the gap to the
+    /// next column on either side of it. A figure that is too long for
+    /// it ends in an ellipsis, so its sign is never the part that is
+    /// cut.
     /// </summary>
     private static Border Seat(TextBlock text, double width, double clear) => new()
     {
-        Width = double.IsNaN(width) ? width : width - (ColumnGap - 2 * FillInset),
-        Margin = new Thickness(ColumnGap / 2 - FillInset, clear),
-        Padding = new Thickness(FillInset, 0),
-        CornerRadius = new CornerRadius(2),
+        Width = double.IsNaN(width) ? width : width - ColumnGap,
+        Margin = new Thickness(ColumnGap / 2, clear),
         Child = text,
     };
 
@@ -356,11 +352,17 @@ public sealed class ReadingPanel : ContentControl
     private void Write(Line line, PanelRow row)
     {
         line.Glyph.Text = GlyphText(row.Glyph);
-        IReadOnlyList<bool> coloured = row.ColouredCells;
         for (int i = 0; i < row.Cells.Count; i++)
         {
             line.Cells[i].Text = row.Cells[i];
-            ((Border)line.Cells[i].Parent!).Background = i < coloured.Count && coloured[i] ? Brushes.MediumPurple : null;
+            if (Chrome.Toned(i < row.Tones.Count ? row.Tones[i] : FigureTone.Plain) is { } ink)
+            {
+                line.Cells[i].Foreground = ink;
+            }
+            else
+            {
+                line.Cells[i].ClearValue(TextBlock.ForegroundProperty);
+            }
         }
 
         ToolTip.SetTip(line, row.Tip.Length == 0 ? null : row.Tip);

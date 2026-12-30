@@ -100,7 +100,7 @@ public class SignalsPanelModelTests
     }
 
     [Fact]
-    public void The_loss_colour_covers_every_cell_exactly_when_profit_price_is_zero()
+    public void A_row_is_a_loss_exactly_when_profit_price_is_zero()
     {
         IReadOnlyList<PanelRow> rows = Rows(
             Record(new DateTime(2026, 1, 2, 10, 0, 0), profitPrice: 0d),
@@ -109,24 +109,18 @@ public class SignalsPanelModelTests
         // Newest first: the profitable 11:00 row leads.
         Assert.False(rows[0].Loss);
         Assert.True(rows[1].Loss);
-        Assert.Equal(
-            new List<bool> { false, false, false, false, false, false },
-            rows[0].ColouredCells);
-        Assert.Equal(
-            new List<bool> { true, true, true, true, true, true },
-            rows[1].ColouredCells);
+
+        // The list's rows carry no tone: the loss is the row's.
+        Assert.All(rows, row => Assert.Empty(row.Tones));
     }
 
     [Fact]
-    public void A_negative_profit_price_is_not_coloured_in_the_signals_panel()
+    public void A_negative_profit_price_is_no_loss_in_the_signals_panel()
     {
         IReadOnlyList<PanelRow> rows = Rows(Record(
             new DateTime(2026, 1, 2, 10, 0, 0),
             profitPrice: -3d));
 
         Assert.False(rows[0].Loss);
-        Assert.Equal(
-            new List<bool> { false, false, false, false, false, false },
-            rows[0].ColouredCells);
     }
 }

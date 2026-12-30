@@ -3,6 +3,14 @@ using System.Collections.Generic;
 
 namespace Fxpa.Core.Session;
 
+/// <summary>How a result reads under its sign: as a gain, as a loss, or as neither.</summary>
+public enum FigureTone
+{
+    Plain,
+    Gain,
+    Loss,
+}
+
 /// <summary>
 /// One row a panel shows: the cells' texts, the glyph's index in the
 /// panels' image list, and whether the row is a loss. The panels' list
@@ -23,7 +31,11 @@ public sealed class PanelRow
     /// <summary>The glyph's index in the panels' list; negative for none.</summary>
     public int Glyph { get; }
 
-    /// <summary>Whether the row is a loss under its own panel's rule.</summary>
+    /// <summary>
+    /// Whether the row is a loss under the rule of the source's list it
+    /// is a row of. The order tables have no such rows: they tone their
+    /// figures.
+    /// </summary>
     public bool Loss { get; }
 
     /// <summary>
@@ -36,28 +48,8 @@ public sealed class PanelRow
     public string Tip { get; init; } = string.Empty;
 
     /// <summary>
-    /// The first cell a loss colours. A row that is a loss for good is
-    /// coloured from its first cell; one whose result may yet turn is
-    /// coloured from the result on.
+    /// The tone of each cell that holds a result, by the cell's place
+    /// in the row. A cell past the list's end is plain.
     /// </summary>
-    public int LossFrom { get; init; }
-
-    /// <summary>
-    /// Which cells carry the loss colour: all of them from the first a
-    /// loss colours, the source setting the row item's own colour
-    /// before its sub-item loop runs.
-    /// </summary>
-    public IReadOnlyList<bool> ColouredCells
-    {
-        get
-        {
-            var coloured = new List<bool>(Cells.Count);
-            for (int i = 0; i < Cells.Count; i++)
-            {
-                coloured.Add(Loss && i >= LossFrom);
-            }
-
-            return coloured;
-        }
-    }
+    public IReadOnlyList<FigureTone> Tones { get; init; } = Array.Empty<FigureTone>();
 }

@@ -2,8 +2,10 @@ using System.Collections.Generic;
 using System.Linq;
 using Avalonia.Controls;
 using Avalonia.LogicalTree;
+using Avalonia.Media;
 using Fxpa.App;
 using Fxpa.Core;
+using Fxpa.Core.Charting;
 using Fxpa.Core.Session;
 using Xunit;
 
@@ -11,12 +13,15 @@ namespace fxpa.tests;
 
 /// <summary>
 /// The reading panels' own wiring: the headers they declare, the rows
-/// they draw, the loss colour they paint, and the rows that are kept
+/// they draw, the colour a result is written in, and the rows that are kept
 /// from one writing to the next. Every fact runs on the headless
 /// platform's own thread, on bare controls.
 /// </summary>
 public class ReadingPanelAdapterTests
 {
+    /// <summary>The tones of a three-cell row whose last cell is its result.</summary>
+    private static FigureTone[] Result(FigureTone tone) => new[] { FigureTone.Plain, FigureTone.Plain, tone };
+
     [Fact]
     public void The_headers_hold_the_cells_positionally()
     {
@@ -51,7 +56,7 @@ public class ReadingPanelAdapterTests
     }
 
     [Fact]
-    public void The_loss_colour_covers_the_rows_cells_on_the_control()
+    public void A_result_is_written_in_its_tones_colour_and_no_cell_is_filled()
     {
         HeadlessPlatform.Ensure();
 
@@ -72,17 +77,39 @@ public class ReadingPanelAdapterTests
                 new(
                     new List<string>
                     {
-                        "GBPUSD", "1.2345", "Up", "01/02/2026 11:00:00", "01/02/2026 11:30:00", "5.5", "25",
+                        "GBPUSD", "1.2345", "Up", "01/02/2026 11:00:00", "01/02/2026 11:30:00", "5.5", "+25",
                     },
                     1,
-                    false),
+                    false)
+                {
+                    Tones = new[]
+                    {
+                        FigureTone.Plain, FigureTone.Loss, FigureTone.Plain, FigureTone.Plain, FigureTone.Plain,
+                        FigureTone.Plain, FigureTone.Gain,
+                    },
+                },
             });
 
-            Assert.True(panel.CellIsColoured(0, 1));
-            Assert.True(panel.CellIsColoured(0, 6));
-            Assert.True(panel.CellIsColoured(0, 0));
-            Assert.False(panel.CellIsColoured(1, 1));
-            Assert.False(panel.CellIsColoured(1, 6));
+            // A row that is a loss and names no tone is written as any other.
+            Assert.All(Enumerable.Range(0, 7), cell => Assert.Null(panel.CellInk(0, cell)));
+
+            Assert.Equal(Color.Parse(DirectionColours.Down.Solid), ((ISolidColorBrush)panel.CellInk(1, 1)!).Color);
+            Assert.Equal(Color.Parse(DirectionColours.Up.Solid), ((ISolidColorBrush)panel.CellInk(1, 6)!).Color);
+            Assert.All(new[] { 0, 2, 3, 4, 5 }, cell => Assert.Null(panel.CellInk(1, cell)));
+
+            Assert.DoesNotContain(panel.GetLogicalDescendants().OfType<Border>(), box => box.Background is not null);
+
+            // A result that turns is written in its new tone, and one
+            // that comes to nought in no colour of its own.
+            panel.SetRows(new List<PanelRow>
+            {
+                new(new List<string> { "GBPUSD", "1.2345", "Up", "", "", "", "0" }, 1, false)
+                {
+                    Tones = new[] { FigureTone.Plain, FigureTone.Gain },
+                },
+            });
+            Assert.Equal(Color.Parse(DirectionColours.Up.Solid), ((ISolidColorBrush)panel.CellInk(0, 1)!).Color);
+            Assert.Null(panel.CellInk(0, 6));
         });
     }
 
@@ -174,8 +201,8 @@ public class ReadingPanelAdapterTests
             panel.EnableClosing(1, (ticket, volume) => closed.Add((ticket, volume)));
             panel.SetRows(new List<PanelRow>
             {
-                new(new List<string> { "#2", "0.20", "+1.00" }, 0, false) { Key = 2, Tip = "Opened then" },
-                new(new List<string> { "#1", "0.10", "-1.00" }, 1, true) { Key = 1 },
+                new(new List<string> { "#2", "0.20", "+1.00" }, 0, false) { Key = 2, Tip = "Opened then", Tones = Result(FigureTone.Gain) },
+                new(new List<string> { "#1", "0.10", "-1.00" }, 1, false) { Key = 1, Tones = Result(FigureTone.Loss) },
             });
 
             Assert.Equal(new[] { "Order", "Lots", "Profit" }, panel.Headers);
@@ -191,21 +218,18 @@ public class ReadingPanelAdapterTests
             box.Text = "0.05";
             panel.SetRows(new List<PanelRow>
             {
-                new(new List<string> { "#2", "0.20", "-3.00" }, 0, true) { Key = 2 },
-                new(new List<string> { "#1", "0.10", "+2.00" }, 1, false) { Key = 1 },
+                new(new List<string> { "#2", "0.20", "-3.00" }, 0, false) { Key = 2, Tones = Result(FigureTone.Loss) },
+                new(new List<string> { "#1", "0.10", "+2.00" }, 1, false) { Key = 1, Tones = Result(FigureTone.Gain) },
             });
             Assert.Same(button, panel.CloseButton(0));
             Assert.Equal("0.05", panel.CloseBox(0)!.Text);
             Assert.Equal("-3.00", panel.RowCells(0)[2]);
-            Assert.True(panel.CellIsColoured(0, 2));
-            Assert.False(panel.CellIsColoured(1, 2));
-            Assert.Equal(string.Empty, panel.RowTip(0));
 
-            // The loss colour is the source's, and no other.
-            var coloured = panel.GetLogicalDescendants().OfType<Border>()
-                .Where(fill => fill.Background is not null).Select(fill => fill.Background).ToList();
-            Assert.Equal(3, coloured.Count);
-            Assert.All(coloured, brush => Assert.Same(Avalonia.Media.Brushes.MediumPurple, brush));
+            // The row that was kept wears its result's new tone.
+            Assert.Equal(Color.Parse(DirectionColours.Down.Solid), ((ISolidColorBrush)panel.CellInk(0, 2)!).Color);
+            Assert.Equal(Color.Parse(DirectionColours.Up.Solid), ((ISolidColorBrush)panel.CellInk(1, 2)!).Color);
+            Assert.Null(panel.CellInk(0, 0));
+            Assert.Equal(string.Empty, panel.RowTip(0));
 
             button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(new[] { (2, "0.05") }, closed);
@@ -213,7 +237,7 @@ public class ReadingPanelAdapterTests
             // A part closed changes the lots open, and the box follows it.
             panel.SetRows(new List<PanelRow>
             {
-                new(new List<string> { "#2", "0.15", "-2.25" }, 0, true) { Key = 2 },
+                new(new List<string> { "#2", "0.15", "-2.25" }, 0, false) { Key = 2, Tones = Result(FigureTone.Loss) },
                 new(new List<string> { "#1", "0.10", "+2.00" }, 1, false) { Key = 1 },
             });
             Assert.Same(button, panel.CloseButton(0));
@@ -298,7 +322,7 @@ public class ReadingPanelAdapterTests
             Assert.Equal(new[] { left, right, right }, Enumerable.Range(0, 3).Select(i => panel.HeaderText(i)!.TextAlignment));
             Assert.Equal(
                 new[] { left, right, right },
-                Enumerable.Range(0, 3).Select(i => ((TextBlock)panel.CellFill(0, i)!.Child!).TextAlignment));
+                Enumerable.Range(0, 3).Select(i => ((TextBlock)panel.CellBox(0, i)!.Child!).TextAlignment));
 
             Assert.Equal("Profit/Loss (Point)", ToolTip.GetTip((Control)panel.HeaderText(2)!.Parent!));
             Assert.Null(ToolTip.GetTip((Control)panel.HeaderText(1)!.Parent!));
@@ -307,14 +331,14 @@ public class ReadingPanelAdapterTests
             // never cut at its sign.
             Assert.All(
                 Enumerable.Range(0, 3),
-                i => Assert.Equal(Avalonia.Media.TextTrimming.CharacterEllipsis, ((TextBlock)panel.CellFill(0, i)!.Child!).TextTrimming));
+                i => Assert.Equal(TextTrimming.CharacterEllipsis, ((TextBlock)panel.CellBox(0, i)!.Child!).TextTrimming));
 
-            // A loss's fill stops short of its column's edges, so two
-            // side by side are two cells.
-            Border fill = panel.CellFill(0, 1)!;
-            Assert.True(fill.Margin.Left > 0 && fill.Margin.Right > 0 && fill.Margin.Top > 0, $"the fill's margin is {fill.Margin}");
-            Assert.True(fill.Padding.Left > 0, "the figure stands on the fill's edge");
-            Assert.Null(panel.CellFill(0, 3));
+            // A cell stops short of its column's edges, so two figures
+            // side by side are two.
+            Border box = panel.CellBox(0, 1)!;
+            Assert.True(box.Margin.Left > 0 && box.Margin.Right > 0 && box.Margin.Top > 0, $"the cell's margin is {box.Margin}");
+            Assert.Null(box.Background);
+            Assert.Null(panel.CellBox(0, 3));
 
             // A panel as high as three rows is its headers and three rows.
             Assert.Equal(ReadingPanel.HeightFor(3) - ReadingPanel.HeightFor(2), ReadingPanel.HeightFor(2) - ReadingPanel.HeightFor(1));

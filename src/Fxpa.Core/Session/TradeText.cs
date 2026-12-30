@@ -20,6 +20,14 @@ public static class TradeText
 
     public static string Points(double points) => points.ToString("+0;-0;0", CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// The tone of a result as it is written: under a plus a gain,
+    /// under a minus a loss, and neither where it is written as nought,
+    /// whatever it was before it was rounded.
+    /// </summary>
+    public static FigureTone Tone(string figure)
+        => figure.StartsWith('+') ? FigureTone.Gain : figure.StartsWith('-') ? FigureTone.Loss : FigureTone.Plain;
+
     public static string Price(Symbol symbol, double price)
         => price.ToString(AppConst.MessageFormatFor(symbol), CultureInfo.InvariantCulture).Trim();
 

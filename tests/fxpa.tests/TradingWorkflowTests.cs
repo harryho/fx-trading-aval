@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
@@ -9,8 +10,10 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Fxpa.App;
@@ -35,6 +38,9 @@ public class TradingWorkflowTests
 {
     private const string IdleHint = "Start a replay to trade (Play, F5): an order fills at the replay's price.";
     private const string ReplayHint = "Buy opens at the ask and Sell at the bid. A stop loss and a take profit are optional.";
+
+    private static readonly Color Gain = Color.Parse(DirectionColours.Up.Solid);
+    private static readonly Color Loss = Color.Parse(DirectionColours.Down.Solid);
 
     private sealed class Stage
     {
@@ -161,7 +167,8 @@ public class TradingWorkflowTests
         /// <summary>The one shown block of text that holds a sentence.</summary>
         public TextBlock Drawn(string sentence)
             => Workspace.GetVisualDescendants().OfType<TextBlock>()
-                .Single(block => block.Text == sentence && block.IsEffectivelyVisible);
+                .Single(block => (block.Inlines is { Count: > 0 } runs ? runs.Text : block.Text) == sentence
+                                 && block.IsEffectivelyVisible);
 
         /// <summary>A block's text as it is drawn: whole, or cut short and ending in an ellipsis.</summary>
         public string Written(TextBlock block)
@@ -186,7 +193,7 @@ public class TradingWorkflowTests
             int cut = 0;
             for (int row = 0; row < panel.RowCount; row++)
             {
-                var line = (Control)panel.CellFill(row, 0)!.Parent!;
+                var line = (Control)panel.CellBox(row, 0)!.Parent!;
                 double from = line.TranslatePoint(new Point(0, 0), Window)!.Value.Y;
                 double to = from + line.Bounds.Height;
                 if (from >= top - 0.5 && to <= bottom + 0.5)
@@ -208,7 +215,7 @@ public class TradingWorkflowTests
             for (int column = 0; column < panel.Headers.Count; column++)
             {
                 yield return (panel.Headers[column], Written(panel.HeaderText(column)!));
-                var cell = (TextBlock)panel.CellFill(row, column)!.Child!;
+                var cell = (TextBlock)panel.CellBox(row, column)!.Child!;
                 yield return (cell.Text ?? string.Empty, Written(cell));
             }
         }
@@ -230,6 +237,49 @@ public class TradingWorkflowTests
 
         /// <summary>The colour of the chrome's plain words.</summary>
         public Color PlainInk => ((ISolidColorBrush)Workspace.Foreground!).Color;
+
+        /// <summary>The colour a table's cell is written in where it has one of its own.</summary>
+        public Color? CellInk(ReadingPanel panel, int row, int column) => (panel.CellInk(row, column) as ISolidColorBrush)?.Color;
+
+        /// <summary>The colour the open orders' total is written in where it has one of its own.</summary>
+        public Color? TotalInk => (Workspace.OpenTotalInk as ISolidColorBrush)?.Color;
+
+        /// <summary>Whether a table paints nothing behind any of its cells.</summary>
+        public bool FillsNoCell(ReadingPanel panel)
+            => !panel.GetLogicalDescendants().OfType<Border>().Any(box => box.Background is not null);
+
+        /// <summary>
+        /// How many of a control's pixels the window draws in a colour.
+        /// A letter's edge is blended with what is behind it, and its
+        /// stems are the colour itself, so the count is of the stems.
+        /// </summary>
+        public int Inked(Control control, Color colour)
+        {
+            Dispatcher.UIThread.RunJobs();
+            using WriteableBitmap frame = Window.CaptureRenderedFrame()!;
+            using ILockedFramebuffer pixels = frame.Lock();
+            bool blueFirst = pixels.Format == PixelFormat.Bgra8888;
+            int top = (int)Math.Ceiling(Bottom(control) - control.Bounds.Height);
+            int inked = 0;
+            for (int y = top; y < (int)Math.Floor(Bottom(control)); y++)
+            {
+                for (int x = (int)Math.Ceiling(Left(control)); x < (int)Math.Floor(Right(control)); x++)
+                {
+                    int at = y * pixels.RowBytes + x * 4;
+                    byte first = Marshal.ReadByte(pixels.Address, at);
+                    byte green = Marshal.ReadByte(pixels.Address, at + 1);
+                    byte third = Marshal.ReadByte(pixels.Address, at + 2);
+                    if (Math.Abs((blueFirst ? third : first) - colour.R) <= 4
+                        && Math.Abs(green - colour.G) <= 4
+                        && Math.Abs((blueFirst ? first : third) - colour.B) <= 4)
+                    {
+                        inked++;
+                    }
+                }
+            }
+
+            return inked;
+        }
 
         /// <summary>The colour of the ticket's labels: the chrome's muted text.</summary>
         public Color MutedInk
@@ -373,9 +423,16 @@ public class TradingWorkflowTests
             Assert.Equal("Orders (1)", workspace.OrdersTabCaption);
             Assert.Equal(new[] { "#1", "Buy", "0.10", "1.5437", "", "", "1.5435", "-2.00", "-2.0" }, stage.Open.RowCells(0));
             Assert.Equal("\u25B2", stage.Open.RowGlyph(0));
-            Assert.True(stage.Open.CellIsColoured(0, 7), "a result that is a loss is not in the loss colour");
-            Assert.False(stage.Open.CellIsColoured(0, 0), "an open order is coloured as if it had closed at a loss");
+
+            // A loss is written in the colour of a fall, in money and in
+            // pips and in the total; the order's other cells are plain,
+            // and nothing is painted behind any of them.
+            Assert.Equal(Loss, stage.CellInk(stage.Open, 0, 7));
+            Assert.Equal(Loss, stage.CellInk(stage.Open, 0, 8));
+            Assert.All(Enumerable.Range(0, 7), cell => Assert.Null(stage.CellInk(stage.Open, 0, cell)));
+            Assert.True(stage.FillsNoCell(stage.Open), "a cell of the open orders is filled");
             Assert.Equal("Floating -2.00 USD", workspace.OpenTotalText);
+            Assert.Equal(Loss, stage.TotalInk);
             Assert.Equal("0.10", stage.Open.CloseBox(0)!.Text);
 
             // The chart marks the buy: an arrow up, whole inside the plot, at the newest bar.
@@ -402,8 +459,10 @@ public class TradingWorkflowTests
             Assert.Equal("1.5495", workspace.SellPriceText);
             Assert.Equal("1.5497", workspace.BuyPriceText);
             Assert.Equal(new[] { "#1", "Buy", "0.10", "1.5437", "", "", "1.5495", "+58.00", "+58.0" }, stage.Open.RowCells(0));
-            Assert.False(stage.Open.CellIsColoured(0, 7));
+            Assert.Equal(Gain, stage.CellInk(stage.Open, 0, 7));
+            Assert.Equal(Gain, stage.CellInk(stage.Open, 0, 8));
             Assert.Equal("Floating +58.00 USD", workspace.OpenTotalText);
+            Assert.Equal(Gain, stage.TotalInk);
 
             stage.Type(workspace.TicketLots, "0,2");
             stage.Type(workspace.TicketStopLoss, "1.5600");
@@ -423,13 +482,17 @@ public class TradingWorkflowTests
             Assert.True(string.IsNullOrEmpty(workspace.TicketTakeProfit.Text));
             Assert.Equal("0,2", workspace.TicketLots.Text);
 
-            // A loss's two fills are two cells, clear of each other and of the box.
-            Border profit = stage.Open.CellFill(0, 7)!;
-            Border pips = stage.Open.CellFill(0, 8)!;
-            Assert.Same(Brushes.MediumPurple, profit.Background);
-            Assert.True(stage.Right(profit) + 2 <= stage.Left(pips), "the loss's two fills run into one band");
-            Assert.True(stage.Right(pips) + 4 <= stage.Left(stage.Open.CloseBox(0)!), "the loss's fill runs into the box");
-            Assert.True(profit.Bounds.Height < ((Control)profit.Parent!).Bounds.Height, "the fill is as tall as its row");
+            // One order at a loss under one at a gain: each row's result
+            // is in its own colour, and the total in its own.
+            Assert.Equal(Loss, stage.CellInk(stage.Open, 0, 7));
+            Assert.Equal(Gain, stage.CellInk(stage.Open, 1, 7));
+            Assert.Equal(Gain, stage.TotalInk);
+
+            // The two results are two figures, clear of each other and of the box.
+            Border profit = stage.Open.CellBox(0, 7)!;
+            Border pips = stage.Open.CellBox(0, 8)!;
+            Assert.True(stage.Right(profit) + 4 <= stage.Left(pips), "the result's two figures run into one");
+            Assert.True(stage.Right(pips) + 4 <= stage.Left(stage.Open.CloseBox(0)!), "the result runs into the box");
 
             // Buy is in the colour of a rise and Sell of a fall, as the chart draws them.
             Assert.Equal(Color.Parse(DirectionColours.Up.Solid), GlyphColour(workspace.BuyButton));
@@ -494,7 +557,11 @@ public class TradingWorkflowTests
             Assert.Equal("Statistics (2)", workspace.StatisticsTabCaption);
             Assert.Equal("#2", stage.Closed.RowCells(0)[0]);
             Assert.Equal("replay stop", stage.Closed.RowCells(0)[5]);
-            Assert.True(stage.Closed.CellIsColoured(0, 3), "a closed loss is not in the loss colour");
+            Assert.Equal("-4.00", stage.Closed.RowCells(0)[3]);
+            Assert.All(new[] { 3, 4, 10 }, cell => Assert.Equal(Loss, stage.CellInk(stage.Closed, 0, cell)));
+            Assert.All(new[] { 0, 1, 2, 5, 6, 7, 8, 9 }, cell => Assert.Null(stage.CellInk(stage.Closed, 0, cell)));
+            Assert.All(new[] { 3, 4, 10 }, cell => Assert.Equal(Gain, stage.CellInk(stage.Closed, 1, cell)));
+            Assert.True(stage.FillsNoCell(stage.Closed), "a cell of the closed orders is filled");
             Assert.Equal(
                 "Net +54.00 USD · Trades 2 · Wins 1 · Losses 1 · Gross profit +58.00 · Gross loss -4.00",
                 workspace.RunSummaryText);
@@ -665,8 +732,10 @@ public class TradingWorkflowTests
             Assert.Equal("take profit", stage.Closed.RowCells(0)[5]);
             Assert.Equal("stop loss", stage.Closed.RowCells(1)[5]);
             Assert.Equal("-62.00", stage.Closed.RowCells(1)[3]);
-            Assert.True(stage.Closed.CellIsColoured(1, 0));
-            Assert.False(stage.Closed.CellIsColoured(0, 0));
+            Assert.Equal(Loss, stage.CellInk(stage.Closed, 1, 3));
+            Assert.Equal(Gain, stage.CellInk(stage.Closed, 0, 3));
+            Assert.Null(stage.CellInk(stage.Closed, 1, 0));
+            Assert.True(stage.FillsNoCell(stage.Closed), "a cell of the closed orders is filled");
             stage.Shot("statistics");
         });
     }
@@ -844,7 +913,7 @@ public class TradingWorkflowTests
             stage.Shot("five-open");
 
             double headers = stage.Bottom(stage.Open.HeaderText(0)!);
-            Point overTheRows = stage.Centre(stage.Open.CellFill(1, 3)!);
+            Point overTheRows = stage.Centre(stage.Open.CellBox(1, 3)!);
             stage.Window.MouseWheel(overTheRows, new Vector(0, -1));
             stage.Settle();
 
@@ -915,6 +984,58 @@ public class TradingWorkflowTests
             stage.Click(stage.Open.CloseButton(0)!);
             Assert.Equal("Order #1: closed 0.04 at 1.5495 for +23.20 USD, 0.06 still open.", stage.Note);
             Assert.Equal("0.06", stage.Open.CloseBox(0)!.Text);
+        });
+    }
+
+    [Fact]
+    public void A_result_is_drawn_in_its_signs_colour_tick_by_tick_and_one_of_nought_in_the_chromes_own()
+    {
+        OnThePlatform("toned", stage =>
+        {
+            WorkspaceControl workspace = stage.Workspace;
+            stage.Click(workspace.ReplayPlayButton);
+            Assert.Equal(1, stage.Pulse());
+            stage.Click(workspace.BuyButton);
+
+            // Bought at the ask, 1.5497, two pips over the bid; fourteen
+            // ticks on the bid stands there, and later it is over it.
+            var seen = new HashSet<FigureTone>();
+            for (int tick = 0; tick <= 120 && seen.Count < 3; tick++)
+            {
+                if (tick > 0)
+                {
+                    Assert.Equal(1, stage.Pulse());
+                }
+
+                string money = stage.Open.RowCells(0)[7];
+                FigureTone tone = money[0] == '+' ? FigureTone.Gain : money[0] == '-' ? FigureTone.Loss : FigureTone.Plain;
+                Color? ink = tone == FigureTone.Gain ? Gain : tone == FigureTone.Loss ? Loss : null;
+                if (seen.Add(tone))
+                {
+                    stage.Shot(tone.ToString().ToLowerInvariant());
+                }
+
+                Assert.Equal(ink, stage.CellInk(stage.Open, 0, 7));
+                Assert.Equal(ink, stage.CellInk(stage.Open, 0, 8));
+                Assert.Equal(ink, stage.TotalInk);
+
+                // A plain figure is written as the order's other cells are.
+                var profit = (TextBlock)stage.Open.CellBox(0, 7)!.Child!;
+                Assert.Equal(ink ?? stage.Ink((TextBlock)stage.Open.CellBox(0, 0)!.Child!), stage.Ink(profit));
+                Assert.Equal("Floating " + money + " USD", workspace.OpenTotalText);
+
+                // What the window draws, and not only what the cell was told.
+                foreach (Control drawn in new Control[] { stage.Open.CellBox(0, 7)!, stage.Drawn(workspace.OpenTotalText) })
+                {
+                    int red = stage.Inked(drawn, Loss);
+                    int green = stage.Inked(drawn, Gain);
+                    Assert.True(tone == FigureTone.Loss ? red > 0 : red == 0, $"{money}: {red} pixels in a loss's colour");
+                    Assert.True(tone == FigureTone.Gain ? green > 0 : green == 0, $"{money}: {green} pixels in a gain's colour");
+                }
+            }
+
+            Assert.Equal(new[] { FigureTone.Plain, FigureTone.Gain, FigureTone.Loss }, seen.OrderBy(tone => tone));
+            Assert.True(stage.FillsNoCell(stage.Open));
         });
     }
 

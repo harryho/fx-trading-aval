@@ -1,6 +1,7 @@
 using System;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
@@ -40,6 +41,8 @@ public sealed partial class WorkspaceControl
     private readonly TextBlock _sellPrice = new() { FontWeight = FontWeight.SemiBold };
     private readonly TextBlock _buyPrice = new() { FontWeight = FontWeight.SemiBold };
     private readonly TextBlock _openTotal = new();
+    private readonly Run _openTotalLabel = new();
+    private readonly Run _openTotalFigure = new();
     private readonly TextBlock _tradeNote = new();
     private readonly TextBlock _runSummary = new();
     private TabItem? _ordersTab;
@@ -71,7 +74,11 @@ public sealed partial class WorkspaceControl
     public bool TradeNoteIsARefusal => ReferenceEquals(_tradeNote.Foreground, Chrome.Warning);
 
     /// <summary>What the open orders would add if closed now, at the ticket's end; nothing while none is open.</summary>
-    public string OpenTotalText => _openTotal.Text ?? string.Empty;
+    public string OpenTotalText => _openTotal.Inlines?.Text ?? string.Empty;
+
+    /// <summary>The colour that total's figure is written in where it has one of its own, and otherwise nothing.</summary>
+    public IBrush? OpenTotalInk
+        => _openTotalFigure.IsSet(TextElement.ForegroundProperty) ? _openTotalFigure.Foreground : null;
 
     /// <summary>The run's figures over the closed orders, or nothing while the run has no order.</summary>
     public string RunSummaryText => _runSummary.IsVisible ? _runSummary.Text ?? string.Empty : string.Empty;
@@ -156,6 +163,7 @@ public sealed partial class WorkspaceControl
         ticket.Children.Add(_sell);
         ticket.Children.Add(_buy);
 
+        _openTotal.Inlines = new InlineCollection { _openTotalLabel, _openTotalFigure };
         _openTotal.VerticalAlignment = VerticalAlignment.Center;
         _openTotal.TextTrimming = TextTrimming.CharacterEllipsis;
         _openTotal.Margin = new Thickness(Chrome.Em(0.9), 0, 0, 0);
@@ -304,8 +312,19 @@ public sealed partial class WorkspaceControl
         _statisticsPanel.SetRows(OrderTables.Closed(session));
         _ordersTab.Header = OrderTables.OpenCaption(session);
         _statisticsTab.Header = OrderTables.ClosedCaption(session);
-        _openTotal.Text = OrderTables.OpenTotal(session);
-        ToolTip.SetTip(_openTotal, _openTotal.Text.Length == 0 ? null : "What closing every open order now would add to the run.");
+        string total = OrderTables.OpenTotalFigure(session);
+        _openTotalLabel.Text = total.Length == 0 ? string.Empty : OrderTables.OpenTotalLabel + " ";
+        _openTotalFigure.Text = total;
+        if (Chrome.Toned(TradeText.Tone(total)) is { } ink)
+        {
+            _openTotalFigure.Foreground = ink;
+        }
+        else
+        {
+            _openTotalFigure.ClearValue(TextElement.ForegroundProperty);
+        }
+
+        ToolTip.SetTip(_openTotal, total.Length == 0 ? null : "What closing every open order now would add to the run.");
         _runSummary.IsVisible = session.Orders.Orders.Count > 0;
         _runSummary.Text = OrderTables.Summary(session);
 
