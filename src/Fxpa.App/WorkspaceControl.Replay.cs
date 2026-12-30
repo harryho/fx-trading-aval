@@ -20,8 +20,8 @@ namespace Fxpa.App;
 public sealed partial class WorkspaceControl
 {
     private const string PlayTip =
-        "Play replay (F5): the history plays again bar by bar, as if live. It starts at the chart's right edge - "
-        + "scroll the chart back first to choose where - or at the start of the last day when the chart shows the newest bar.";
+        "Play replay (F5): the history plays again bar by bar, as if live. It starts at the first bar of the last day. "
+        + "To start elsewhere, scroll the chart back first: it then starts at the chart's right edge.";
 
     private const string PauseTip = "Pause replay (F5)";
 

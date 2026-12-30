@@ -321,7 +321,7 @@ public class SessionReplayTests
     }
 
     [Fact]
-    public void Stop_leaves_the_view_where_the_replay_stood_and_the_next_replay_starts_from_it()
+    public void Stop_leaves_the_view_where_the_replay_stood_and_the_next_replay_starts_the_last_day_again()
     {
         AnalysisSession session = Fitted(out ChartHostBinding host);
         session.Replay.Play();
@@ -352,11 +352,135 @@ public class SessionReplayTests
         Assert.False(view.EndsAtTheLimit);
         Assert.Equal(0f, view.EndRoom);
 
-        // The plot shows six bars more than the replay had reached, and
-        // a replay started now shows those and plays the ones after.
+        // The view is the replay's leaving and no start the trader
+        // chose: a replay started now is the last day's again.
         session.Replay.Play();
-        Assert.Equal(reached + 6, session.Bars.Count);
+        Assert.Equal(LastDayStart, session.Bars.Count);
+        Assert.Equal(LastDayStart, session.Replay.Position);
         Assert.Empty(session.Orders.Orders);
+    }
+
+    public enum ViewMove
+    {
+        Drag,
+        FreeDrag,
+        WheelPan,
+        WheelZoomAcross,
+        WheelZoomPrices,
+        WheelZoomBoth,
+        MenuZoom,
+    }
+
+    [Theory]
+    [InlineData(ViewMove.Drag)]
+    [InlineData(ViewMove.FreeDrag)]
+    [InlineData(ViewMove.WheelPan)]
+    [InlineData(ViewMove.WheelZoomAcross)]
+    [InlineData(ViewMove.WheelZoomPrices)]
+    [InlineData(ViewMove.WheelZoomBoth)]
+    [InlineData(ViewMove.MenuZoom)]
+    public void A_view_the_trader_moves_after_a_stop_is_his_choice_of_a_start(ViewMove move)
+    {
+        AnalysisSession session = Fitted(out ChartHostBinding host);
+        session.Replay.Play();
+        Painted(session, host);
+        session.Replay.SetSpeed(10);
+        session.Replay.Pulse();
+        Painted(session, host);
+        session.Replay.Stop();
+        Painted(session, host);
+
+        ChartViewState view = session.View;
+        var inThePlot = new Pt(view.PlotArea.X + view.PlotArea.Width / 2f, view.PlotArea.Y + view.PlotArea.Height / 2f);
+        switch (move)
+        {
+            case ViewMove.Drag:
+                session.DragView(new Pt(200f, 0f), free: false);
+                break;
+            case ViewMove.FreeDrag:
+                session.DragView(new Pt(200f, 0f), free: true);
+                break;
+            case ViewMove.WheelPan:
+                Assert.True(session.WheelView(1f, new GestureModifiers(false, false), inThePlot));
+                break;
+            case ViewMove.WheelZoomAcross:
+                Assert.True(session.WheelView(1f, new GestureModifiers(true, false), inThePlot));
+                break;
+            case ViewMove.WheelZoomPrices:
+                Assert.True(session.WheelView(1f, new GestureModifiers(false, true), inThePlot));
+                break;
+            case ViewMove.WheelZoomBoth:
+                Assert.True(session.WheelView(1f, new GestureModifiers(true, true), inThePlot));
+                break;
+            case ViewMove.MenuZoom:
+                session.ZoomView(inThePlot, 2f);
+                break;
+        }
+
+        Painted(session, host);
+        Assert.False(view.EndsAtTheLimit);
+        int atTheEdge = (int)(view.DrawingSpaceWindow().Right / view.Pitch);
+        Assert.NotEqual(LastDayStart, atTheEdge);
+
+        // The replay shows the bars up to the plot's right edge, by
+        // the rule of a view scrolled back.
+        session.Replay.Play();
+        Assert.Equal(atTheEdge, session.Bars.Count);
+    }
+
+    [Fact]
+    public void After_a_stop_a_drag_of_no_length_a_wheel_step_off_the_plot_and_a_new_plot_size_choose_no_start()
+    {
+        AnalysisSession session = Fitted(out ChartHostBinding host);
+        session.Replay.Play();
+        Painted(session, host);
+        session.Replay.Pulse();
+        session.Replay.Stop();
+        Painted(session, host);
+
+        session.DragView(default, free: false);
+        Assert.False(session.WheelView(1f, new GestureModifiers(false, false), new Pt(-5f, -5f)));
+        DrawingFixture.Paint(session, out _, ChartWidth - 80, ChartHeight).Dispose();
+        session.ApplyFit(host.Binding!);
+        Assert.False(session.View.EndsAtTheLimit);
+
+        session.Replay.Play();
+        Assert.Equal(LastDayStart, session.Bars.Count);
+    }
+
+    [Fact]
+    public void After_a_stop_a_fit_shows_the_newest_bar_and_the_next_replay_starts_the_last_day()
+    {
+        AnalysisSession session = Fitted(out ChartHostBinding host);
+        session.Replay.Play();
+        Painted(session, host);
+        session.Replay.Pulse();
+        session.Replay.Stop();
+        Painted(session, host);
+
+        session.FitView();
+        Painted(session, host);
+        Assert.True(session.View.EndsAtTheLimit);
+
+        session.Replay.Play();
+        Assert.Equal(LastDayStart, session.Bars.Count);
+    }
+
+    [Fact]
+    public void A_view_scrolled_back_while_the_replay_ran_is_the_replays_leaving_once_it_stops()
+    {
+        AnalysisSession session = Fitted(out ChartHostBinding host);
+        session.Replay.Play();
+        Painted(session, host);
+        session.DragView(new Pt(400f, 0f), free: false);
+        Painted(session, host);
+        session.Replay.Stop();
+        Painted(session, host);
+        Assert.False(session.View.EndsAtTheLimit);
+
+        // The trader has not moved the chart since the stop.
+        session.Replay.Play();
+        Assert.Equal(LastDayStart, session.Bars.Count);
     }
 
     [Fact]

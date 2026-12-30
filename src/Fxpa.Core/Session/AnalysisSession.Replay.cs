@@ -23,6 +23,10 @@ public sealed partial class AnalysisSession
     private bool _readableOwed;
     private bool _settleOwed;
 
+    // The view a stopped replay left is the replay's and not the
+    // trader's, until he moves it.
+    private bool _viewIsAsStopLeftIt;
+
     /// <summary>
     /// Whether a replay's chart keeps room right of its newest bar, so
     /// the bar being formed and the marks at it are not at the plot's
@@ -73,16 +77,17 @@ public sealed partial class AnalysisSession
 
     /// <summary>
     /// How many of the history's bars a new replay shows before it plays
-    /// anything. A view scrolled back from the newest bar is the
-    /// trader's choice of a start: the replay shows the bars up to the
+    /// anything. A view the trader has scrolled back from the newest bar
+    /// is his choice of a start: the replay shows the bars up to the
     /// plot's right edge and plays the ones that were ahead of it. A
-    /// view that shows the newest bar has nothing ahead of it, and the
-    /// replay starts at the first bar of the history's last day - half
-    /// way through a history of a single day.
+    /// view that shows the newest bar has nothing ahead of it, and a
+    /// view that stands where a stopped replay left it was not chosen:
+    /// from either the replay starts at the first bar of the history's
+    /// last day - half way through a history of a single day.
     /// </summary>
     internal int ReplayStart()
     {
-        if (!View.EndsAtTheLimit)
+        if (!View.EndsAtTheLimit && !_viewIsAsStopLeftIt)
         {
             RectF window = View.DrawingSpaceWindow();
             int shown = (int)(Math.Min(window.Right, View.DisplayLimit.Right) / View.Pitch);
@@ -149,13 +154,15 @@ public sealed partial class AnalysisSession
     /// watching and the marks of the orders just made stay in sight,
     /// and the bars the replay had not reached come in at their right.
     /// The room the chart shift kept is given up, and the next paint
-    /// settles the view as a drag of no length would.
+    /// settles the view as a drag of no length would. The view is the
+    /// replay's leaving and not a start the trader chose.
     /// </summary>
     internal void ShowTheHistoryWhereTheReplayStood()
     {
         _followOwed = false;
         _readableOwed = false;
         _settleOwed = true;
+        _viewIsAsStopLeftIt = true;
         View.EndRoom = 0f;
         _bars = IntervalBucketer.Bucket(Feedstock, Period);
         RecomputeIndicators();

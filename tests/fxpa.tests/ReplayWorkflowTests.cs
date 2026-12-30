@@ -508,12 +508,12 @@ public class ReplayWorkflowTests
             Stopped("the menu's Stop", stoodAt);
             stage.Shot("stopped-from-the-menu");
 
-            // The next replay shows the bars the plot shows: the six
-            // that came in where the room was are no longer to play.
+            // The next replay is the last day's again, as the first
+            // was: the trader has not moved the chart since the stop.
             stage.Click(stage.Workspace.ReplayPlayButton);
-            Assert.Equal(LastDayStart + 6, stage.Session.Bars.Count);
+            Assert.Equal(LastDayStart, stage.Session.Bars.Count);
             stage.Pulse(4);
-            Assert.Equal(LastDayStart + 7, stage.Session.Bars.Count);
+            Assert.Equal(LastDayStart + 1, stage.Session.Bars.Count);
             stoodAt = stage.Session.View.ViewPan;
             stage.Click(stage.Workspace.ReplayStopButton);
             Stopped("the tool row's Stop", stoodAt);
@@ -580,6 +580,99 @@ public class ReplayWorkflowTests
             stage.ChoosePeriod(Interval.MIN5);
             stage.ChoosePeriod(Interval.MIN1);
             Assert.Equal(1f, stage.BarWidth, 2);
+        });
+    }
+
+    [Fact]
+    public void After_a_stop_play_starts_the_last_day_again_until_the_trader_moves_the_chart()
+    {
+        OnThePlatform("play-after-stop", stage =>
+        {
+            Assert.Contains("It starts at the first bar of the last day.", stage.PlayTip);
+            Assert.Contains("scroll the chart back first", stage.PlayTip);
+
+            void PlayedAndStopped()
+            {
+                stage.Pulse(8);
+                Assert.Equal(LastDayStart + 2, stage.Session.Bars.Count);
+                stage.Click(stage.Workspace.ReplayStopButton);
+                Assert.Equal(3300, stage.Session.Bars.Count);
+                Assert.False(stage.Session.View.EndsAtTheLimit);
+            }
+
+            int AtTheEdge()
+            {
+                Fxpa.Core.Charting.RectF window = stage.Session.View.DrawingSpaceWindow();
+                return (int)(window.Right / stage.Session.View.Pitch);
+            }
+
+            void PlaysFromTheEdge(string after)
+            {
+                int atTheEdge = AtTheEdge();
+                Assert.False(stage.Session.View.EndsAtTheLimit, $"{after}, the chart shows the newest bar");
+                Assert.NotEqual(LastDayStart, atTheEdge);
+                stage.Click(stage.Workspace.ReplayPlayButton);
+                Assert.True(atTheEdge == stage.Session.Bars.Count, $"{after}, play showed {stage.Session.Bars.Count} bars and the plot {atTheEdge}");
+                stage.Pulse(4);
+                Assert.Equal(atTheEdge + 1, stage.Session.Bars.Count);
+                stage.Click(stage.Workspace.ReplayStopButton);
+            }
+
+            // Stop and Play, and nothing between them.
+            stage.Click(stage.Workspace.ReplayPlayButton);
+            PlayedAndStopped();
+            stage.Shot("stopped");
+            stage.Click(stage.Workspace.ReplayPlayButton);
+            Assert.Equal(LastDayStart, stage.Session.Bars.Count);
+            Assert.Equal(LastDayStart, stage.Replay.Position);
+            Assert.True(stage.Session.View.EndsAtTheLimit, "the view does not end at the bar the replay starts from");
+            stage.Shot("the-last-day-again");
+
+            // A click in the plot moves nothing, and chooses no start.
+            PlayedAndStopped();
+            stage.Click(stage.InPlot(0.5, 0.5));
+            stage.Click(stage.Workspace.ReplayPlayButton);
+            Assert.Equal(LastDayStart, stage.Session.Bars.Count);
+
+            // A drag: the chart is the trader's, and Play starts at its right edge.
+            PlayedAndStopped();
+            Point from = stage.InPlot(0.3, 0.5);
+            var to = new Point(from.X + 400, from.Y);
+            stage.Window.MouseDown(from, MouseButton.Left);
+            stage.Window.MouseMove(new Point((from.X + to.X) / 2, from.Y));
+            stage.Window.MouseMove(to);
+            stage.Window.MouseUp(to, MouseButton.Left);
+            stage.Settle();
+            Assert.InRange(AtTheEdge(), LastDayStart - 60, LastDayStart - 30);
+            stage.Shot("dragged-back-after-the-stop");
+            PlaysFromTheEdge("after a drag");
+
+            // That replay's own stop leaves the view the replay's again.
+            stage.Click(stage.Workspace.ReplayPlayButton);
+            Assert.Equal(LastDayStart, stage.Session.Bars.Count);
+
+            // A turn of the wheel.
+            PlayedAndStopped();
+            stage.Window.MouseWheel(stage.InPlot(0.5, 0.5), new Vector(0, 1));
+            stage.Settle();
+            PlaysFromTheEdge("after a turn of the wheel");
+
+            // The menu's zoom.
+            stage.Click(stage.Workspace.ReplayPlayButton);
+            PlayedAndStopped();
+            stage.ChooseFromMenu("Chart", "Zoom Out");
+            stage.Settle();
+            PlaysFromTheEdge("after the menu's zoom");
+
+            // Fit screen shows the newest bar, and nothing is ahead of it.
+            stage.Click(stage.Workspace.ReplayPlayButton);
+            PlayedAndStopped();
+            stage.ChooseFromMenu("Chart", "Fit screen");
+            stage.Settle();
+            Assert.True(stage.Session.View.EndsAtTheLimit);
+            stage.Click(stage.Workspace.ReplayPlayButton);
+            Assert.Equal(LastDayStart, stage.Session.Bars.Count);
+            stage.Shot("the-last-day-after-a-fit");
         });
     }
 

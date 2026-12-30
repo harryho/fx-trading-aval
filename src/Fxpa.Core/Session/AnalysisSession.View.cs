@@ -8,7 +8,10 @@ namespace Fxpa.Core.Session;
 /// menu zoom and a new plot size onto these and decides nothing itself:
 /// every move that changes the bars in view ends on the prices of the bars
 /// then in view, and none the display limit applies to leaves plot area
-/// empty right of the newest bar.
+/// empty right of the newest bar. A drag, a wheel step and a menu zoom
+/// are the trader's own, and make the view his. A fit is not marked
+/// so: it shows the newest bar, and a replay has nothing ahead of that
+/// to start from.
 /// </summary>
 public sealed partial class AnalysisSession
 {
@@ -18,6 +21,12 @@ public sealed partial class AnalysisSession
     /// </summary>
     public void DragView(Pt dragVector, bool free)
     {
+        // A pointer that is held and has not moved has dragged nothing.
+        if (dragVector.X != 0f || dragVector.Y != 0f)
+        {
+            _viewIsAsStopLeftIt = false;
+        }
+
         View.PanAcross(dragVector, View.LimitedView && !free);
         FitPrices();
     }
@@ -36,6 +45,7 @@ public sealed partial class AnalysisSession
             case WheelAction.ZoomVertical:
                 // The prices alone, by the trader's own hand: they stay as
                 // he set them until the bars in view next change.
+                _viewIsAsStopLeftIt = false;
                 View.ZoomVertical(decision.Anchor, decision.Scale);
                 return true;
             case WheelAction.Pan:
@@ -52,6 +62,7 @@ public sealed partial class AnalysisSession
                 break;
         }
 
+        _viewIsAsStopLeftIt = false;
         FitPrices();
         return true;
     }
@@ -62,6 +73,7 @@ public sealed partial class AnalysisSession
     /// </summary>
     public void ZoomView(Pt centre, float factor)
     {
+        _viewIsAsStopLeftIt = false;
         View.ZoomAcross(centre, factor, endKept: true);
         FitPrices();
     }

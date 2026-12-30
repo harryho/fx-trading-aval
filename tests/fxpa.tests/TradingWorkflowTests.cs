@@ -584,10 +584,10 @@ public class TradingWorkflowTests
             stage.Click(workspace.OrdersTab);
             stage.Shot("stopped-orders");
 
-            // The next replay is a new run, from the bars the plot
-            // shows: the one the last had reached and the six after it.
+            // The next replay is a new run from the last day, as the
+            // first was: the chart has not been moved since the stop.
             stage.Click(workspace.ReplayPlayButton);
-            Assert.Equal(2647, stage.Session.Bars.Count);
+            Assert.Equal(2640, stage.Session.Bars.Count);
             Assert.Empty(stage.Marks);
             Assert.Equal(ReplayHint, stage.Note);
             Assert.Equal("Statistics", workspace.StatisticsTabCaption);
