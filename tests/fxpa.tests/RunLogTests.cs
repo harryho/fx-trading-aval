@@ -1,0 +1,151 @@
+using Fxpa.Core.Logging;
+using Xunit;
+
+namespace fxpa.tests;
+
+public class RunLogTests : IDisposable
+{
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "fxpa-logs-" + Guid.NewGuid().ToString("N"));
+
+    private static readonly DateTime Started = new(2026, 12, 31, 20, 59, 7, 45);
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_folder))
+        {
+            Directory.Delete(_folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_runs_file_is_named_by_the_moment_it_started_and_names_sort_by_time()
+    {
+        Assert.Equal("fxpa-2026-12-31_20-59-07-045.log", RunLog.FileName(Started));
+        Assert.True(
+            string.CompareOrdinal(RunLog.FileName(Started), RunLog.FileName(Started.AddMilliseconds(1))) < 0,
+            "a later run's name does not sort after an earlier one's");
+        Assert.True(
+            string.CompareOrdinal(RunLog.FileName(new DateTime(2026, 9, 30)), RunLog.FileName(new DateTime(2026, 10, 1))) < 0,
+            "October does not sort after September");
+    }
+
+    [Fact]
+    public void An_entry_is_one_line_of_the_time_the_level_and_what_happened()
+    {
+        Assert.Equal(
+            "2026-12-31 20:59:07.045: INFO, Opened GBPUSD with 3,300 bars.",
+            RunLog.Entry(Started, "INFO", "Opened GBPUSD with 3,300 bars."));
+
+        // A fault's own lines stand under its entry, indented.
+        Assert.Equal(
+            "2026-12-31 20:59:07.045: ERROR, Unexpected error: boom\n    at A.B()\n    at C.D()",
+            RunLog.Entry(Started, "ERROR", "Unexpected error: boom\r\n   at A.B()\n   at C.D()"));
+    }
+
+    [Fact]
+    public void Each_entry_is_in_the_file_as_soon_as_it_is_made()
+    {
+        DateTime now = Started;
+        using RunLog log = RunLog.Open(_folder, () => now);
+        Assert.Equal(Path.Combine(_folder, "fxpa-2026-12-31_20-59-07-045.log"), log.FilePath);
+        Assert.Null(log.Failure);
+        Assert.Equal(log.FilePath, log.Whereabouts);
+
+        log.Info("FXPA started.");
+        now = now.AddSeconds(2);
+        log.Error("Failed data load for EURUSD: the history file is missing.");
+        now = now.AddSeconds(1);
+        try
+        {
+            throw new InvalidOperationException("boom");
+        }
+        catch (InvalidOperationException fault)
+        {
+            log.Error("Unexpected error", fault);
+        }
+
+        string[] lines = ReadWhileOpen(log.FilePath!);
+        Assert.Equal("2026-12-31 20:59:07.045: INFO, FXPA started.", lines[0]);
+        Assert.Equal("2026-12-31 20:59:09.045: ERROR, Failed data load for EURUSD: the history file is missing.", lines[1]);
+        Assert.Equal("2026-12-31 20:59:10.045: ERROR, Unexpected error: System.InvalidOperationException: boom", lines[2]);
+        Assert.StartsWith("    at fxpa.tests.RunLogTests.", lines[3]);
+    }
+
+    [Fact]
+    public void The_folder_keeps_the_ten_newest_runs()
+    {
+        Directory.CreateDirectory(_folder);
+        for (int day = 1; day <= 14; day++)
+        {
+            File.WriteAllText(Path.Combine(_folder, RunLog.FileName(new DateTime(2026, 12, day))), "an older run");
+        }
+
+        File.WriteAllText(Path.Combine(_folder, "notes.txt"), "not a log");
+
+        using (RunLog.Open(_folder, () => Started))
+        {
+        }
+
+        string[] kept = Directory.GetFiles(_folder, "fxpa-*.log").Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray()!;
+        Assert.Equal(RunLog.FilesKept, kept.Length);
+        Assert.Equal("fxpa-2026-12-06_00-00-00-000.log", kept[0]);
+        Assert.Equal("fxpa-2026-12-31_20-59-07-045.log", kept[^1]);
+        Assert.True(File.Exists(Path.Combine(_folder, "notes.txt")), "a file that is no log was removed");
+    }
+
+    [Fact]
+    public void A_folder_that_cannot_be_written_leaves_a_log_that_says_why_and_stops_nothing()
+    {
+        string file = Path.Combine(Path.GetTempPath(), "fxpa-logs-" + Guid.NewGuid().ToString("N"));
+        File.WriteAllText(file, "in the way");
+        try
+        {
+            using RunLog log = RunLog.Open(Path.Combine(file, "logs"), () => Started);
+            Assert.Null(log.FilePath);
+            Assert.StartsWith("No log is kept: " + Path.Combine(file, "logs") + " could not be written (", log.Failure);
+            Assert.Equal(log.Failure, log.Whereabouts);
+            log.Info("nobody reads this");
+            log.Error("nor this", new InvalidOperationException("boom"));
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
+    public void The_log_that_writes_nowhere_takes_entries_and_has_no_file()
+    {
+        RunLog.None.Info("nothing");
+        RunLog.None.Error("nothing", new InvalidOperationException("boom"));
+        Assert.Null(RunLog.None.FilePath);
+        Assert.Null(RunLog.None.Failure);
+        Assert.Equal("no log is kept", RunLog.None.Whereabouts);
+    }
+
+    [Fact]
+    public void A_fault_is_told_in_a_sentence_that_says_the_program_goes_on_and_where_the_details_are()
+    {
+        using RunLog log = RunLog.Open(_folder, () => Started);
+        Assert.Equal("unexpected error", FaultReport.Kind);
+        Assert.Equal(
+            "boom. FXPA is still running. The details are in the log: " + log.FilePath,
+            FaultReport.Detail(new InvalidOperationException("boom"), log));
+        Assert.Equal(
+            "The value was not a number. FXPA is still running. The details are in the log: " + log.FilePath,
+            FaultReport.Detail(new FormatException("The value was\r\nnot a number."), log));
+        Assert.Equal(
+            "boom. FXPA is still running. The details are in the log: no log is kept",
+            FaultReport.Detail(new InvalidOperationException("boom"), RunLog.None));
+        Assert.Equal(
+            "A fault with no message. FXPA is still running. The details are in the log: no log is kept",
+            FaultReport.Detail(new InvalidOperationException(string.Empty), RunLog.None));
+    }
+
+    private static string[] ReadWhileOpen(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd().ReplaceLineEndings("\n").TrimEnd('\n').Split('\n');
+    }
+}

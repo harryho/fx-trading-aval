@@ -10,6 +10,7 @@ using Fxpa.Core;
 using Fxpa.Core.Data;
 using Fxpa.Core.Drawings;
 using Fxpa.Core.Indicators;
+using Fxpa.Core.Logging;
 using Fxpa.Core.Session;
 using Fxpa.Core.Settings;
 
@@ -435,6 +436,19 @@ public sealed partial class WorkspaceControl : ContentControl
     /// </summary>
     public List<KeyValuePair<string, string>> HostFacts { get; } = new();
 
+    /// <summary>The run's log. The workspace writes what it opened and what failed; it reads nothing back.</summary>
+    public RunLog Log { get; set; } = RunLog.None;
+
+    /// <summary>
+    /// Tells the trader of a fault nobody caught, as the charted
+    /// session's last failure: in the status bar and in the diagnostics.
+    /// </summary>
+    public void ShowFault(string kind, string detail)
+    {
+        _editor.Session?.RecordFailure(kind, detail);
+        Refresh();
+    }
+
     public DiagnosticsDialog? ShowDiagnostics()
     {
         if (DiagnosticsBox is null && _editor.Session is { } session)
@@ -472,6 +486,14 @@ public sealed partial class WorkspaceControl : ContentControl
         {
             session.LoadBars(Array.Empty<Bar>());
             session.RecordFailure("failed data load", detail);
+            Log.Error($"Failed data load for {session.Symbol}: {detail}");
+        }
+
+        if (session.Bars.Count > 0)
+        {
+            Log.Info(string.Create(
+                CultureInfo.InvariantCulture,
+                $"Opened {session.Symbol} with {session.Bars.Count:N0} bars, the last at {session.Bars[session.Bars.Count - 1].Time:yyyy-MM-dd HH:mm}."));
         }
 
         _chart.Refresh();

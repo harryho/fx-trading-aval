@@ -12,6 +12,7 @@ using Fxpa.Core;
 using Fxpa.Core.Charting;
 using Fxpa.Core.Data;
 using Fxpa.Core.Indicators;
+using Fxpa.Core.Logging;
 using Fxpa.Core.Session;
 using Fxpa.Core.Settings;
 using SkiaSharp;
@@ -275,15 +276,16 @@ internal static class Program
         // interval table the bucketer reads lives there.
         AppConst.InitAppSettings();
 
-        var store = new SettingsStore(AppFolders.Settings());
-        WorkspaceSettings settings = store.Load();
-        var workspace = new WorkspaceControl();
-        workspace.Open(settings);
-        lifetime.MainWindow = new TraderWindow(workspace, store, settings);
+        using RunLog log = RunLog.Open(AppFolders.Logs(), () => DateTime.Now);
+        log.Info($"FXPA {AboutDialog.VersionLine.ToLowerInvariant()} started on {Environment.OSVersion}, .NET {Environment.Version}.");
+        using var startup = new Startup(new SettingsStore(AppFolders.Settings()), log);
+        startup.Opened += window => lifetime.MainWindow = window;
+        startup.GaveUp += code => lifetime.Shutdown(code);
+        startup.Watch();
+        startup.Begin();
 
         Console.WriteLine("fxpa interactive: close the window to exit");
-        lifetime.Start(Array.Empty<string>());
-        return 0;
+        return lifetime.Start(Array.Empty<string>());
     }
 
     private static bool IsNonBlank(string pngPath)
