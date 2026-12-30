@@ -144,6 +144,24 @@ internal sealed class WindowStage
         return found;
     }
 
+    /// <summary>The pixels of an area of the window's frame as it is drawn now, row after row.</summary>
+    public int[] Snapshot(Rect area)
+    {
+        Dispatcher.UIThread.RunJobs();
+        using WriteableBitmap frame = Window.CaptureRenderedFrame()!;
+        using ILockedFramebuffer pixels = frame.Lock();
+        var taken = new List<int>();
+        for (int y = (int)Math.Ceiling(area.Y); y < (int)Math.Floor(area.Bottom); y++)
+        {
+            for (int x = (int)Math.Ceiling(area.X); x < (int)Math.Floor(area.Right); x++)
+            {
+                taken.Add(Marshal.ReadInt32(pixels.Address, (y * pixels.RowBytes) + (x * 4)));
+            }
+        }
+
+        return taken.ToArray();
+    }
+
     /// <summary>Charts a symbol by a click on its row of the tool row's drop-down.</summary>
     public void ChooseSymbol(Symbol symbol)
     {

@@ -79,7 +79,11 @@ public sealed record PaneSurface(
 }
 
 /// <summary>What a chart draws: its panes and the price pane's drawing-space display limit.</summary>
-public sealed record ChartSurface(IReadOnlyList<PaneSurface> Panes, RectF DrawingSpaceDisplayLimit);
+public sealed record ChartSurface(IReadOnlyList<PaneSurface> Panes, RectF DrawingSpaceDisplayLimit)
+{
+    /// <summary>The crosshair as it was drawn over the panes, or none while it is switched off.</summary>
+    public CrosshairSurface? Crosshair { get; init; }
+}
 
 /// <summary>What a chart is asked to draw.</summary>
 public sealed record ChartSurfaceRequest

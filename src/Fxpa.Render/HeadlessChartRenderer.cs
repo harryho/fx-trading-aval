@@ -187,10 +187,24 @@ public static class HeadlessChartRenderer
 
         if (options.CrosshairVisible)
         {
-            DrawCrosshair(canvas, surface.Panes[0], options.CrosshairPosition, Colour(palette.AxisLabelColour));
+            CrosshairSurface crosshair = CrosshairLayout.Build(
+                new CrosshairRequest(surface, bars, options.BarWidth + options.ItemMargin, options.CrosshairPosition)
+                {
+                    PriceFormat = options.PriceFormat,
+                    AxisFontSize = options.FontSize,
+                    Measure = MeasureText,
+                });
+            DrawCrosshair(canvas, crosshair, palette, options.FontSize);
+            surface = surface with { Crosshair = crosshair };
         }
 
         return surface;
+    }
+
+    private static float MeasureText(string text, float size)
+    {
+        using var font = new SKFont(SKTypeface.Default, size);
+        return font.MeasureText(text);
     }
 
     private static void DrawGrid(SKCanvas canvas, PaneSurface pane, SKPaint gridPaint)
@@ -540,20 +554,31 @@ public static class HeadlessChartRenderer
         canvas.Restore();
     }
 
-    private static void DrawCrosshair(SKCanvas canvas, PaneSurface pane, Pt position, SKColor colour)
+    private static void DrawCrosshair(SKCanvas canvas, CrosshairSurface crosshair, SchemePalette palette, float axisFontSize)
     {
-        // The crosshair is drawn from the view state through the same
-        // transform the bars take, so it can never disagree with them.
-        Pt pixel = DrawingSpace.ToPixels(pane.Transform, position);
-        using var crosshairPaint = new SKPaint
+        SKColor ink = Colour(palette.AxisLabelColour);
+        using var linePaint = new SKPaint { Color = ink, StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
+        foreach (PixelLine line in crosshair.Lines)
         {
-            Color = colour,
-            StrokeWidth = 1f,
-            IsAntialias = false,
-            Style = SKPaintStyle.Stroke,
-        };
-        canvas.DrawLine(pane.PlotArea.X, pixel.Y, pane.PlotArea.Right, pixel.Y, crosshairPaint);
-        canvas.DrawLine(pixel.X, pane.PlotArea.Y, pixel.X, pane.PlotArea.Bottom, crosshairPaint);
+            canvas.DrawLine(line.X1, line.Y1, line.X2, line.Y2, linePaint);
+        }
+
+        // A tag's plate is the colour the titles are written in, and
+        // its value the colour the axis stands on. The axis's own ink
+        // is too pale a plate on the two palest schemes.
+        using var platePaint = new SKPaint { Color = Colour(palette.TitleColour), IsAntialias = false, Style = SKPaintStyle.Fill };
+        using var tagPaint = new SKPaint { Color = Colour(palette.SeriesFill), IsAntialias = true };
+        using var axisFont = new SKFont(SKTypeface.Default, axisFontSize);
+        foreach (CrosshairTag? tag in new[] { crosshair.ValueTag, crosshair.TimeTag })
+        {
+            if (tag is null)
+            {
+                continue;
+            }
+
+            canvas.DrawRect(new SKRect(tag.Plate.X, tag.Plate.Y, tag.Plate.Right, tag.Plate.Bottom), platePaint);
+            canvas.DrawText(tag.Text, tag.TextX, tag.TextY - axisFont.Metrics.Ascent, SKTextAlign.Left, axisFont, tagPaint);
+        }
     }
 
     /// <summary>

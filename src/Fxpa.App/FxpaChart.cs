@@ -333,11 +333,11 @@ public sealed class FxpaChart : Control
             _dragLast = position;
             InvalidateVisual();
         }
-        else if (view.CrosshairVisible && InsidePlotArea(position))
+        else if (view.CrosshairVisible && InsideAPlot(position))
         {
-            // The crosshair follows the pointer: the core's inverse rule
-            // turns the pointer's pixel into the drawing point the painter
-            // draws at.
+            // The crosshair follows the pointer over every pane: the
+            // core's inverse rule turns the pointer's pixel into the
+            // drawing point the painter draws at.
             view.CrosshairPosition = view.DrawingPointAt(ToPt(position));
             InvalidateVisual();
         }
@@ -538,8 +538,13 @@ public sealed class FxpaChart : Control
                 ViewPan = view.ViewPan,
                 ViewZoomY = view.ViewZoomY,
                 ViewPanY = view.ViewPanY,
-                CrosshairVisible = view.CrosshairVisible,
+                // The crosshair is where the pointer is: off the chart there is none.
+                CrosshairVisible = view.CrosshairVisible && _pointerAt is not null,
                 CrosshairPosition = view.CrosshairPosition,
+
+                // One price is read to one number of places: the tag
+                // writes what the title's four prices are written to.
+                PriceFormat = Fxpa.Core.AppConst.MessageFormatFor(session.Symbol),
                 Drawings = session.Drawings.Placements(),
                 OrderMarks = session.OrderMarks(),
                 Titles = session.PaneTitles(),
@@ -742,6 +747,23 @@ public sealed class FxpaChart : Control
     private static Pt ToPt(Vector vector) => new((float)vector.X, (float)vector.Y);
 
     private static Pt ToPt(Point point) => new((float)point.X, (float)point.Y);
+
+    /// <summary>Whether a point is over the plot of the prices or of an indicator.</summary>
+    private bool InsideAPlot(Point position)
+    {
+        if (InsidePlotArea(position))
+        {
+            return true;
+        }
+
+        if (View is not { } view || _surface is not { } surface
+            || position.X < view.PlotArea.X || position.X >= view.PlotArea.Right)
+        {
+            return false;
+        }
+
+        return CrosshairLayout.PaneAt(surface, (float)position.Y) >= 0;
+    }
 
     private bool InsidePlotArea(Point position)
     {

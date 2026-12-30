@@ -36,6 +36,9 @@ public record RenderOptions(
 
     public Pt CrosshairPosition { get; init; }
 
+    /// <summary>How the crosshair's tag writes a price on the price pane's axis.</summary>
+    public string PriceFormat { get; init; } = "0.0000";
+
     public IReadOnlyList<DrawingPlacement> Drawings { get; init; } = Array.Empty<DrawingPlacement>();
 
     public IReadOnlyList<OrderMark> OrderMarks { get; init; } = Array.Empty<OrderMark>();
