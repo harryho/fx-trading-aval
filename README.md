@@ -1,37 +1,77 @@
-# FXPA — fx-trading-avalonia
+# FXPA — fx-trading-aval
 
 *The cross-platform FXPA. A rewrite of [fx-trading-dotnet](https://github.com/harryho/fx-trading-dotnet)
 (WinForms on .NET 10, Windows-only) onto **Avalonia 12 with a SkiaSharp-rendered chart control on .NET 10**.*
 
-> **Status: pre-M0 scaffold.** Repository scaffold and source analysis are in
-> place; implementation has not started. Current state and next action live in
-> the maintainer's local working notes (on disk, not in git).
+![The price pane with an EMA pane beneath it](tests/golden/M4-golden-workspace.png)
+
+## Status
+
+Active development. The charting surface, the indicator catalogue, drawing
+objects, the session workspace and simulated order execution are implemented and
+covered by a 1191-test suite; the Windows sibling remains the shipped product
+while this rewrite catches up.
+
+## What it does
+
+- **Charting** — candlesticks over multiple panes, zoom, pan, a crosshair that
+  reads price and time on the axes, and drawing objects: segments, trend lines,
+  horizontal and vertical lines, Fibonacci retracements and text.
+- **Indicators** — the full TA-Lib catalogue (96 indicators) plus FXPA's own ATR,
+  EMA, MACD, MFI and STO, each in its own pane with a colour key.
+- **Workspace** — a watchlist, an order ticket, open orders and closed orders
+  under the *Orders* and *Statistics* tabs, and a run log.
+- **Replay** — the bundled history plays back tick by tick, and the view follows
+  the newest bar.
+- **Simulated execution** — open, decrease and close at the replay's price, with
+  stops and targets met tick by tick, and a result in money, pips and points.
+  There is no live broker, no server and no telemetry.
+- **Appearance** — dark and light schemes, a custom colour picker, and a
+  per-indicator colour key that reads on every scheme.
+
+![Drawing objects on the chart](tests/golden/M6-golden-drawings.png)
 
 ## Lineage
 
 FXPA began as a 2008 WinForms prototype (`fx-trading-platform-prototype`), was
 revived in place on .NET 10 as `fx-trading-dotnet` (published, Windows-first),
-and this repository carries the same product to Windows, macOS and Linux. The
-Windows sibling remains the shipped product while this rewrite catches up.
+and this repository carries the same product to Windows, macOS and Linux.
 
 | Family member | Stack | Role |
 |---|---|---|
 | `fx-trading-platform-prototype` | WinForms / .NET FX 3.5 (2008) | archived origin |
 | `fx-trading-dotnet` | WinForms / .NET 10 | **shipped product** (Windows) |
-| `fx-trading-avalonia` | Avalonia 12 + SkiaSharp / .NET 10 | this repo — cross-platform rewrite |
-| `fx-trading-rust` | Rust + Tauri 2 + React | sibling rewrite (paused) |
+| `fx-trading-aval` | Avalonia 12 + SkiaSharp / .NET 10 | this repo — cross-platform rewrite |
+| `fx-trading-tauri2` | Rust + Tauri 2 | sibling rewrite (paused) |
 
-## Scope
+## Build and run
 
-The source contract is fx-trading-dotnet's live behaviour: offline bundled
-historical data (`.cdl`), the full TA-Lib indicator catalogue, candlestick
-charting with panes / zoom / pan / drawing objects, a session workspace with
-orders and statistics panels, and simulated order execution only. No live
-broker, no server, no telemetry. Scope is governed by the source contract: capabilities are `port / NEW / drop /
-defer`, never invented.
+Requires the .NET 10 SDK.
+
+```bash
+dotnet build Fxpa.sln -c Release
+dotnet test  tests/fxpa.tests/fxpa.tests.csproj -c Release
+dotnet run   --project src/Fxpa.App -c Release -- --interactive
+```
+
+Without `--interactive` the app runs its headless self-check and reports the
+result on the console.
+
+The chart reads bundled historical data (`.cdl`) from
+`src/Fxpa.App/fxd/GBPUSD/MIN1/local/`.
+
+## Layout
+
+| Path | What it holds |
+|---|---|
+| `src/Fxpa.Core` | charting, indicators, the session and the order engine — no UI dependency |
+| `src/Fxpa.Render` | the SkiaSharp chart renderer, usable headless |
+| `src/Fxpa.App` | the Avalonia shell: window, tool row, side column, watchlist |
+| `tests/fxpa.tests` | the xunit suite, including the golden-image checks |
+| `tests/golden` | golden fixtures and the images they pin |
 
 ## License
 
-MIT — Copyright (c) 2005-2026 Harry Ho. Third-party components carried over from
-the source (TA-Lib, SharpZipLib) keep their own licences; see the source repo's
-[THIRD-PARTY-NOTICES.md](https://github.com/harryho/fx-trading-dotnet/blob/main/THIRD-PARTY-NOTICES.md).
+MIT — Copyright (c) 2005-2026 Harry Ho. The bundled third-party components
+(TA-Lib) keep their own licences; see
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
