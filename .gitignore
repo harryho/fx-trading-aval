@@ -1,4 +1,6 @@
 # fx-trading-aval — .gitignore
+#
+# The .NET build artefacts and the OS noise are the only things ignored here.
 
 # .NET build artefacts
 bin/
