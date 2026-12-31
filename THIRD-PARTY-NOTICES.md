@@ -1,8 +1,8 @@
 # Third-party notices
 
-FXPA itself is licensed under the MIT License (see [LICENSE](LICENSE)). The
-following third-party components are redistributed with, or used by, this
-project.
+FXPA itself is licensed under the MIT + No Claude License (MITNC-1.0) (see
+[LICENSE](LICENSE)). The following third-party components are redistributed
+with, or used by, this project.
 
 ---
 

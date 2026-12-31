@@ -13,7 +13,7 @@ namespace Fxpa.App;
 public sealed class AboutDialog : Window
 {
     public const string ProductName = "Forex Professional Analyzer";
-    public const string LicenceLine = "Copyright (c) 2005-2026 Harry Ho - MIT License";
+    public const string LicenceLine = "Copyright (c) 2005-2026 Harry Ho - MIT + No Claude License (MITNC-1.0)";
 
     private readonly Button _ok = new() { Content = "OK", IsDefault = true, IsCancel = true, MinWidth = Chrome.Em(5) };
 

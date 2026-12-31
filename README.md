@@ -72,6 +72,6 @@ The chart reads bundled historical data (`.cdl`) from
 
 ## License
 
-MIT — Copyright (c) 2005-2026 Harry Ho. The bundled third-party components
-(TA-Lib) keep their own licences; see
+MIT + No Claude License (MITNC-1.0) — Copyright (c) 2005-2026 Harry Ho. The
+bundled third-party components (TA-Lib) keep their own licences; see
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
