@@ -8,6 +8,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Fxpa.App;
 using Fxpa.Core;
 using Fxpa.Core.Drawings;
@@ -528,6 +529,35 @@ public class DrawingWorkflowTests
             Fxpa.Core.Charting.Pt pixel = stage.Session.View.PixelAt(placement.Points[0]);
             Assert.Equal(at.X - origin.X, pixel.X, 0);
             Assert.Equal(at.Y - origin.Y, pixel.Y, 0);
+        });
+    }
+
+    [Fact]
+    public void A_note_typed_over_in_the_properties_reads_the_new_words_on_the_chart()
+    {
+        OnThePlatform("text-edited", stage =>
+        {
+            stage.ClickTool(DrawingKind.Text);
+            Point at = stage.InPlot(0.40, 0.30);
+            stage.Click(at);
+            stage.Type("Break");
+            stage.Key(PhysicalKey.Enter);
+            Drawing note = Assert.Single(stage.Drawings.Items);
+
+            stage.Click(at + new Vector(4, 4));
+            Assert.True(note.Selected);
+            TextBox row = Assert.Single(
+                stage.Workspace.PropertyRows.GetVisualDescendants().OfType<TextBox>(),
+                box => box.Text == "Break");
+
+            stage.Click(stage.Centre(row));
+            Assert.True(row.IsFocused, "the click did not put the caret in the row");
+            stage.Window.KeyPressQwerty(PhysicalKey.A, RawInputModifiers.Control);
+            stage.Window.KeyReleaseQwerty(PhysicalKey.A, RawInputModifiers.Control);
+            stage.Type("Breakout");
+
+            Assert.Equal("Breakout", note.Text);
+            stage.Shot("typed-over");
         });
     }
 
