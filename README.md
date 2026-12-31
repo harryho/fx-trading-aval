@@ -3,7 +3,7 @@
 *The cross-platform FXPA. A rewrite of [fx-trading-dotnet](https://github.com/harryho/fx-trading-dotnet)
 (WinForms on .NET 10, Windows-only) onto **Avalonia 12 with a SkiaSharp-rendered chart control on .NET 10**.*
 
-![The FXPA workspace: the watchlist and indicator properties on the left, the price chart with three indicator panes, and the orders table below](docs/fxpa-workspace.png)
+![The FXPA workspace: the watchlist and indicator properties on the left, the price chart with three indicator panes, and the orders table below](shots/shot-trade-fast-01.png)
 
 ## Status
 
@@ -26,10 +26,11 @@ while this rewrite catches up.
 - **Simulated execution** — open, decrease and close at the replay's price, with
   stops and targets met tick by tick, and a result in money, pips and points.
   There is no live broker, no server and no telemetry.
-- **Appearance** — dark and light schemes, a custom colour picker, and a
-  per-indicator colour key that reads on every scheme.
+- **Appearance** — eleven schemes on the *View ▸ Scheme* menu, remembered
+  between sessions, with a custom colour picker and a per-indicator colour key
+  that reads on every scheme.
 
-![Drawing objects on the chart: a Fibonacci retracement, trend lines, a horizontal and a vertical line, and a text note](docs/fxpa-drawings.png)
+![The light scheme: the same chart in the light natural theme, with a Fibonacci retracement and a rising trend line drawn on it](shots/shot-light-natual-01.png)
 
 ## Lineage
 
@@ -69,7 +70,7 @@ The chart reads bundled historical data (`.cdl`) from
 | `src/Fxpa.App` | the Avalonia shell: window, tool row, side column, watchlist |
 | `tests/fxpa.tests` | the xunit suite, including the golden-image checks |
 | `tests/golden` | golden fixtures and the images they pin |
-| `docs` | the images this README shows |
+| `shots` | the screenshots this README shows |
 
 ## License
 
