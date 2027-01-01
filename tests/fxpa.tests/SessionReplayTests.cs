@@ -4,6 +4,7 @@ using System.Linq;
 using Fxpa.Core;
 using Fxpa.Core.Charting;
 using Fxpa.Core.Data;
+using Fxpa.Core.Drawings;
 using Fxpa.Core.Indicators;
 using Fxpa.Core.Session;
 using Fxpa.Core.Trading;
@@ -565,6 +566,60 @@ public class SessionReplayTests
             Assert.True(view.PixelAt(new Pt(x, (float)session.Bars[bar].High)).Y >= view.PlotArea.Y - 0.5f, $"bar {bar} runs over the plot's top");
             Assert.True(view.PixelAt(new Pt(x, (float)session.Bars[bar].Low)).Y <= view.PlotArea.Bottom + 0.5f, $"bar {bar} runs under the plot's bottom");
         }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_line_that_ends_among_bars_a_replay_has_yet_to_play_has_no_room_made_for_that_end(bool shift)
+    {
+        AnalysisSession session = Fitted(out ChartHostBinding host);
+        session.SetChartShift(shift);
+        Painted(session, host);
+        ChartViewState view = session.View;
+
+        // On the whole history, scrolled back to the day before and with
+        // every price on the plot: a line from that day's last bar, under
+        // the highest price of the days before, up into the last day and
+        // over them.
+        session.DragView(new Pt(200f, 0f), free: false);
+        RectF back = view.DrawingSpaceWindow();
+        view.ZoomVertical(new Pt(0f, back.Y + back.Height / 2f), 0.2f);
+        DrawingFixture.Build(
+            session,
+            DrawingKind.Segment,
+            view.PixelAt(new Pt((LastDayStart - 1) * view.Pitch, 1.5520f)),
+            view.PixelAt(new Pt((LastDayStart + 400) * view.Pitch, 1.5700f)));
+        IReadOnlyList<Pt> ends = session.Drawings.Placements()[0].Points;
+        Pt from = ends[0].X < ends[1].X ? ends[0] : ends[1];
+        Pt to = ends[0].X < ends[1].X ? ends[1] : ends[0];
+        session.GoToTheNewestBar();
+        Painted(session, host);
+
+        for (int step = 0; step < 20; step++)
+        {
+            Assert.True(session.Replay.StepBar());
+            Painted(session, host);
+
+            RectF limit = view.DisplayLimit;
+            RectF window = view.DrawingSpaceWindow();
+            Assert.True(from.Y < limit.Top && to.Y > limit.Top && to.X > window.Right, "the line's end is among the bars played");
+
+            // The prices in view are the bars' own and the line's as far
+            // as the plot's right side: none the chart has no bar for.
+            int first = (int)(window.X / view.Pitch);
+            Assert.True(ChartScale.TryPriceRange(session.Bars, first, session.Bars.Count, out float low, out float high));
+            float atTheSide = from.Y + (to.Y - from.Y) * (window.Right - from.X) / (to.X - from.X);
+            Assert.Equal(Math.Max(high, atTheSide), window.Top, 4);
+            Assert.Equal(low, window.Y, 4);
+            Assert.True(window.Top <= limit.Top, $"step {step}: the plot shows prices over the highest the chart has a bar for");
+            AssertTheBarsInViewAreWhole(session);
+        }
+
+        // Stopped, the whole history is back, the line's end with it.
+        session.Replay.Stop();
+        Painted(session, host);
+        Assert.True(to.Y < view.DisplayLimit.Top);
     }
 
     [Theory]

@@ -162,8 +162,9 @@ public sealed partial class AnalysisSession
 
     /// <summary>
     /// Scales the prices to the bars the plot shows: their range by the
-    /// rule the display limit is built with, widened to take in a segment,
-    /// a retracement or a text that stands among them. With no bar in view
+    /// rule the display limit is built with, widened to take in a
+    /// retracement or a text that stands among them, and a segment as
+    /// far as the plot shows it across. With no bar in view
     /// the vertical scale stays as it is. The fit ends with this, and so
     /// does each of the session's moves that changes the bars in view, as
     /// the source ends each step of its wheel and of a drag.
@@ -211,6 +212,15 @@ public sealed partial class AnalysisSession
                 toY = Math.Max(toY, point.Y);
             }
 
+            if (placement.Kind == DrawingKind.Segment && placement.Points.Count == 2)
+            {
+                // The source takes the segment's whole rectangle. An end
+                // beyond the plot's side is not in view, and one among
+                // bars a replay has yet to play can lie at prices the
+                // chart has no bar for: room made for it is empty plot.
+                (fromY, toY) = PricesAcross(placement.Points[0], placement.Points[1], window.X, window.Right);
+            }
+
             bool among = left < toX && fromX < right && limit.Y < toY && fromY < limit.Top;
             if (among)
             {
@@ -220,6 +230,26 @@ public sealed partial class AnalysisSession
         }
 
         View.FitToScreen(horizontal: false, vertical: true, new RectF(left, low, right - left, high - low));
+    }
+
+    /// <summary>
+    /// The lowest and the highest price a segment has between two places
+    /// across.
+    /// </summary>
+    private static (float Low, float High) PricesAcross(Pt one, Pt other, float from, float to)
+    {
+        float run = other.X - one.X;
+        if (run == 0f)
+        {
+            return (Math.Min(one.Y, other.Y), Math.Max(one.Y, other.Y));
+        }
+
+        float start = Math.Min(one.X, other.X);
+        float end = Math.Max(one.X, other.X);
+        float PriceAt(float across) => one.Y + (other.Y - one.Y) * (Math.Clamp(across, start, end) - one.X) / run;
+        float first = PriceAt(from);
+        float last = PriceAt(to);
+        return (Math.Min(first, last), Math.Max(first, last));
     }
 
     /// <summary>
