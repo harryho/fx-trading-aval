@@ -110,8 +110,25 @@ public class WorkspaceDiagnosticsTests
     }
 
     [Theory]
-    [InlineData("failed data load")]
     [InlineData("indicator computation")]
+    [InlineData(WorkspaceFailure.FileOpen)]
+    [InlineData(WorkspaceFailure.FileWrite)]
+    public void A_failure_that_happened_is_told_no_longer_once_it_is_read(string kind)
+    {
+        AnalysisSession session = Session();
+        session.RecordFailure(kind, "no file");
+
+        Assert.True(session.AcknowledgeFailure());
+        Assert.False(session.AcknowledgeFailure());
+
+        WorkspaceSnapshot snapshot = session.Snapshot();
+        Assert.True(snapshot.FailureRead);
+        Assert.Null(snapshot.ToldFailure);
+        Assert.Equal(kind, snapshot.LastFailure!.Kind);
+    }
+
+    [Theory]
+    [InlineData(WorkspaceFailure.DataLoad)]
     public void A_failure_that_is_the_sessions_state_stays_told_after_it_is_read(string kind)
     {
         AnalysisSession session = Session();

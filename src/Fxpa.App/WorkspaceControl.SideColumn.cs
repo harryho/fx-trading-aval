@@ -69,16 +69,21 @@ public sealed partial class WorkspaceControl
         _subject.FontWeight = FontWeight.SemiBold;
         _subject.TextWrapping = TextWrapping.Wrap;
         _subject.Margin = new Thickness(Chrome.Em(0.5), Chrome.Em(0.3), Chrome.Em(0.5), Chrome.Em(0.1));
-        _properties.Margin = new Thickness(Chrome.Em(0.5), 0, Chrome.Em(0.5), Chrome.Em(0.4));
-        var propertiesBody = new StackPanel();
-        propertiesBody.Children.Add(_subject);
-        propertiesBody.Children.Add(_properties);
-        var propertiesScroll = new ScrollViewer
-        {
-            Content = propertiesBody,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-        };
+        _properties.Margin = new Thickness(Chrome.Em(0.5), 0);
+
+        // The subject stays above the rows, and the rows scroll whole:
+        // every one is one height, so none is cut at the section's foot.
+        var propertiesScroll = new DockPanel();
+        DockPanel.SetDock(_subject, Dock.Top);
+        propertiesScroll.Children.Add(_subject);
+        propertiesScroll.Children.Add(new WholeRows(
+            new ScrollViewer
+            {
+                Content = _properties,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            },
+            () => _properties.Children.Count == 0 ? 0 : _properties.Children[0].DesiredSize.Height));
 
         var indicators = new DockPanel();
         DockPanel.SetDock(_noIndicators, Dock.Top);
@@ -178,7 +183,9 @@ public sealed partial class WorkspaceControl
     /// selection, so the list reports nothing for it. It is the trader's
     /// choice of that indicator all the same, and takes the property
     /// surface back from a selected drawing. A press on the row's remove
-    /// mark is the mark's own.
+    /// mark is the mark's own. A shut section stays shut on a press, the
+    /// trader having shut it; a double-click asks for the properties, and
+    /// opens their section.
     /// </summary>
     private void OnIndicatorRowPressed(object? sender, PointerPressedEventArgs e)
     {
@@ -194,6 +201,11 @@ public sealed partial class WorkspaceControl
         if (pressed >= 0 && pressed == _editor.SelectedIndex)
         {
             _editor.Select(pressed);
+        }
+
+        if (e.ClickCount == 2)
+        {
+            _sections[2].IsOpen = true;
         }
     }
 
@@ -299,17 +311,19 @@ public sealed partial class WorkspaceControl
             IndicatorProperty property = properties[index];
             int captured = index;
 
-            var row = new Grid { Margin = new Thickness(0, 1) };
+            var row = new Grid { Margin = new Thickness(0, 1), Height = PropertyRowHeight };
             row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(Chrome.Em(7.2))));
             row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-            row.Children.Add(new TextBlock
+            var label = new TextBlock
             {
                 Text = _editor.PropertyLabel(index),
                 Foreground = Chrome.Muted,
                 VerticalAlignment = VerticalAlignment.Center,
-                TextWrapping = TextWrapping.Wrap,
+                TextTrimming = TextTrimming.CharacterEllipsis,
                 Margin = new Thickness(0, 0, Chrome.Em(0.3), 0),
-            });
+            };
+            ToolTip.SetTip(label, label.Text);
+            row.Children.Add(label);
 
             Control editor;
             if (property.Kind == IndicatorPropertyKind.ReadOnly)
@@ -365,6 +379,7 @@ public sealed partial class WorkspaceControl
                 editor = box;
             }
 
+            editor.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(editor, 1);
             row.Children.Add(editor);
             _properties.Children.Add(row);
@@ -387,6 +402,9 @@ public sealed partial class WorkspaceControl
 
         _editor.WriteProperty(index, value);
     }
+
+    /// <summary>A property's row: as high as its tallest field, the colour's.</summary>
+    public static double PropertyRowHeight => Chrome.Em(2);
 
     private static decimal? ToDecimal(object? value)
     {

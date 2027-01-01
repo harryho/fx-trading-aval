@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -8,6 +11,8 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using Fxpa.Core;
 using Fxpa.Core.Charting;
 using Fxpa.Core.Drawings;
@@ -187,14 +192,37 @@ public sealed partial class WorkspaceControl
 
         var about = new MenuItem { Header = "_About FXPA" };
         about.Click += (_, _) => ShowAbout();
+        _logFolderItem.Click += (_, _) => _ = ShowLogFolderAsync();
+        ToolTip.SetTip(_logFolderItem, "Opens the folder that holds this run's log and the runs' before it.");
         var help = new MenuItem { Header = "_Help" };
+        help.Items.Add(_logFolderItem);
+        help.Items.Add(new Separator());
         help.Items.Add(about);
+        help.SubmenuOpened += (_, _) => _logFolderItem.IsEnabled = Log.FilePath is not null;
 
         _menu.Items.Add(file);
         _menu.Items.Add(view);
         _menu.Items.Add(chart);
         _menu.Items.Add(tools);
         _menu.Items.Add(help);
+        // As in desktop programs, the menu bar is reached by Alt and F10
+        // and not by Tab, and the keys it took go back to the chart when
+        // it closes, so no heading is left marked.
+        KeyboardNavigation.SetTabNavigation(_menu, KeyboardNavigationMode.None);
+        foreach (MenuItem top in _menu.Items.OfType<MenuItem>())
+        {
+            KeyboardNavigation.SetIsTabStop(top, false);
+        }
+
+        _menu.Closed += (_, _) =>
+        {
+            if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Visual focused
+                && (ReferenceEquals(focused, _menu) || focused.FindAncestorOfType<Menu>() is not null))
+            {
+                _chart.Focus();
+            }
+        };
+
         return new Border
         {
             Background = Chrome.Bar,
@@ -202,12 +230,71 @@ public sealed partial class WorkspaceControl
         };
     }
 
+    /// <summary>F10 takes the keys to the menu bar, on File, as Alt does.</summary>
+    private void OpenTheMenuBar()
+    {
+        if (_menu.Items.OfType<MenuItem>().FirstOrDefault() is not { } file)
+        {
+            return;
+        }
+
+        file.Focus(NavigationMethod.Directional);
+        _menu.Open();
+        file.IsSelected = true;
+    }
+
+    /// <summary>
+    /// Opens the folder the run's log is in, in the platform's file
+    /// browser. Where it cannot, the diagnostics say where the log is.
+    /// </summary>
+    public async Task ShowLogFolderAsync()
+    {
+        if (Log.FilePath is not { } file || Path.GetDirectoryName(file) is not { } folder)
+        {
+            return;
+        }
+
+        bool shown;
+        try
+        {
+            shown = await ShowFolder(folder);
+        }
+        catch (Exception failure) when (failure is InvalidOperationException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            Log.Error("The log folder could not be opened: " + failure.Message);
+            shown = false;
+        }
+
+        if (!shown)
+        {
+            ShowDiagnostics();
+        }
+    }
+
+    /// <summary>
+    /// Shows a folder in the platform's file browser; the answer is
+    /// whether it could. The platform's own launcher, unless something
+    /// else is given.
+    /// </summary>
+    public Func<string, Task<bool>> ShowFolder { get; set; }
+
+    private async Task<bool> ShowFolderOnThePlatform(string folder)
+        => TopLevel.GetTopLevel(this)?.Launcher is { } launcher && await launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(folder));
+
     /// <summary>
     /// Ctrl+Tab and Ctrl+Shift+Tab show the next chart and the one
-    /// before; Ctrl+F4 closes the one shown, and Ctrl+O opens a CSV file.
+    /// before; Ctrl+F4 closes the one shown, Ctrl+O opens a CSV file,
+    /// and F10 takes the keys to the menu bar.
     /// </summary>
     private void OnChartKeys(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.F10 && e.KeyModifiers == KeyModifiers.None && !_menu.IsOpen)
+        {
+            OpenTheMenuBar();
+            e.Handled = true;
+            return;
+        }
+
         if (!e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Alt))
         {
             return;

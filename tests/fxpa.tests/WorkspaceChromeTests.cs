@@ -428,7 +428,7 @@ public class WorkspaceChromeTests
                 stage.Painted();
                 Rect watchlist = stage.Placed(workspace.Watchlist);
                 Rect add = stage.Placed(workspace.AddButton);
-                var scroller = (ScrollViewer)workspace.PropertyRows.Parent!.Parent!;
+                var scroller = (ScrollViewer)workspace.PropertyRows.Parent!;
                 Rect properties = stage.Placed(scroller);
                 Assert.True(watchlist.Bottom <= add.Y, $"{when}: the watchlist runs under the indicators");
                 Assert.True(add.Bottom <= properties.Y, $"{when}: the indicators run under the properties");
@@ -438,9 +438,11 @@ public class WorkspaceChromeTests
                 // The properties show all they hold, or scroll it in a
                 // height that still shows two of them.
                 double shown = column.Bottom - properties.Y;
+                Control? first = workspace.PropertyRows.Children.FirstOrDefault();
+                double row = first is null ? 0 : first.Bounds.Height + first.Margin.Top + first.Margin.Bottom;
                 Assert.True(
-                    shown >= Math.Min(80, scroller.Extent.Height),
-                    $"{when}: the properties are left {shown} high for {scroller.Extent.Height}");
+                    shown >= Math.Min(2 * row, scroller.Extent.Height),
+                    $"{when}: the properties are left {shown} high for {scroller.Extent.Height}, in rows of {row}");
 
                 // Each control is the one a click on it lands on.
                 var hit = (Visual)stage.Window.InputHitTest(add.Center)!;

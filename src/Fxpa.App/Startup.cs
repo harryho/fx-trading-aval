@@ -158,7 +158,11 @@ public sealed class Startup : IDisposable
         e.SetObserved();
         foreach (Exception fault in e.Exception.Flatten().InnerExceptions)
         {
-            Count("A task failed and nobody waited for it", fault);
+            if (Count("A task failed and nobody waited for it", fault))
+            {
+                // The collector's thread is not the window's.
+                Dispatcher.UIThread.Post(() => Tell(fault));
+            }
         }
     }
 
@@ -174,7 +178,15 @@ public sealed class Startup : IDisposable
     /// </summary>
     public void Report(Exception fault)
     {
-        if (Count("Unexpected error", fault) && Window?.Content is WorkspaceControl workspace)
+        if (Count("Unexpected error", fault))
+        {
+            Tell(fault);
+        }
+    }
+
+    private void Tell(Exception fault)
+    {
+        if (Window?.Content is WorkspaceControl workspace)
         {
             workspace.ShowFault(FaultReport.Kind, FaultReport.Said(fault));
         }

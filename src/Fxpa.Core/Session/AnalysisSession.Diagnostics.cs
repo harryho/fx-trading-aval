@@ -60,15 +60,16 @@ public sealed partial class AnalysisSession
     }
 
     /// <summary>
-    /// The trader has read the last failure. A fault nobody caught is a
-    /// thing that happened, and once read it is told no longer; a
-    /// failure that is the session's state - a history that could not
-    /// be loaded - stays told while it is true. The diagnostics keep
-    /// both. The answer is whether anything changed.
+    /// The trader has read the last failure. A failure that happened -
+    /// a fault nobody caught, a computation, a file that could not be
+    /// opened or written - is told no longer once read; a failure that
+    /// is the session's state - a history that could not be loaded -
+    /// stays told while it is true. The diagnostics keep both. The
+    /// answer is whether anything changed.
     /// </summary>
     public bool AcknowledgeFailure()
     {
-        if (_failure is null || _failureRead || _failure.Kind != FaultReport.Kind)
+        if (_failure is null || _failureRead || _failure.Kind == WorkspaceFailure.DataLoad)
         {
             return false;
         }

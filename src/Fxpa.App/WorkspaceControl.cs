@@ -56,6 +56,7 @@ public sealed partial class WorkspaceControl : ContentControl
     private readonly MenuItem _newestBarItem = new() { Header = "Go to _newest bar" };
     private readonly MenuItem _closeChartItem = new() { Header = "_Close chart", IsEnabled = false };
     private readonly MenuItem _exportItem = new() { Header = "_Export CSV…" };
+    private readonly MenuItem _logFolderItem = new() { Header = "Show _log folder" };
     private readonly MenuItem _deleteItem = new() { Header = "_Delete selected" };
     private readonly MenuItem _indicatorsItem = new() { Header = "_Indicators…" };
     private readonly MenuItem _indicatorsStandIn = new() { Header = "_Indicators…" };
@@ -98,6 +99,7 @@ public sealed partial class WorkspaceControl : ContentControl
         _dataRoot = dataRoot ?? AppContext.BaseDirectory;
         PickBarsFile = PickBarsFileOnThePlatform;
         PickExportFile = PickExportFileOnThePlatform;
+        ShowFolder = ShowFolderOnThePlatform;
         _editor = new WorkspaceEditor(SessionCatalogue.Default());
         _editor.Changed += OnEditorChanged;
         _statusBar = new StatusRow(_failure, _hint, _replayStatus, _summary);

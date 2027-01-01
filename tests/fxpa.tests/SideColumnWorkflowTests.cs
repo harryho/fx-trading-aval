@@ -258,7 +258,7 @@ public class SideColumnWorkflowTests
             // MACDEXT is selected, the last added: its settings scroll in
             // what the column has left. With the watchlist shut they
             // have its room as well.
-            var scroller = (ScrollViewer)workspace.PropertyRows.Parent!.Parent!;
+            var scroller = (ScrollViewer)workspace.PropertyRows.Parent!;
             double before = scroller.Viewport.Height;
             Assert.True(scroller.Extent.Height > before + 1, "the settings already fit: the fact has nothing to show");
 

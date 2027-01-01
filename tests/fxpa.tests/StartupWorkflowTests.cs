@@ -378,8 +378,9 @@ public class StartupWorkflowTests : IDisposable
                 Count(text, ": ERROR, A task failed and nobody waited for it: System.InvalidOperationException: lost while the cap was far"));
             Assert.True(startup.Faults >= 1);
 
-            // It is off the window's thread, so the status bar is not written from there.
-            Assert.Equal(string.Empty, workspace.FailureText);
+            // It is off the window's thread, so the status bar is written on the window's.
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("FXPA is still running — an error was logged", workspace.FailureText);
 
             // The cap is one cap: with fifty written, a lost task is counted and not written.
             for (int i = startup.Faults; i < Startup.FaultsWritten; i++)
