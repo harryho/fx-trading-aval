@@ -20,6 +20,7 @@ public sealed class WorkspaceEditor
     private readonly Handlers<Action<WorkspaceEditor>> _replayChanged = new();
     private readonly Handlers<Action<WorkspaceEditor>> _ordersChanged = new();
     private readonly WatchlistModel _watchlist = new();
+    private readonly List<Symbol> _tabs = new();
     private AnalysisSession? _session;
     private int _selected = -1;
     private string? _chosenType;
@@ -313,10 +314,111 @@ public sealed class WorkspaceEditor
     public IReadOnlyList<PanelRow> Watchlist => _watchlist.Rows(_catalogue.Sessions);
 
     /// <summary>
+    /// The open charts, one a symbol, in the order they were opened: the
+    /// tabs under the chart.
+    /// </summary>
+    public IReadOnlyList<Symbol> Tabs => _tabs;
+
+    /// <summary>The place of the chart shown among the tabs, or -1 with none.</summary>
+    public int ActiveTab => _session is null ? -1 : _tabs.IndexOf(_session.Symbol);
+
+    /// <summary>Whether a chart can be closed: the last one open cannot.</summary>
+    public bool CanCloseTab => _tabs.Count > 1;
+
+    /// <summary>A tab's title: the symbol and the period its chart shows - "GBPUSD · M1".</summary>
+    public string TabTitle(int index)
+    {
+        AnalysisSession session = _catalogue.For(_tabs[index]);
+        return session.Symbol + " · " + Intervals.Label(session.Period);
+    }
+
+    /// <summary>
+    /// Shows the symbol's chart in a tab of its own: the tab it has, or a
+    /// new one after the others.
+    /// </summary>
+    public AnalysisSession OpenTab(Symbol symbol)
+    {
+        if (!_tabs.Contains(symbol))
+        {
+            _tabs.Add(symbol);
+        }
+
+        return Show(symbol);
+    }
+
+    /// <summary>Shows the chart of a tab.</summary>
+    public AnalysisSession? ShowTab(int index)
+        => index < 0 || index >= _tabs.Count ? null : Show(_tabs[index]);
+
+    /// <summary>
+    /// Shows the chart of the tab so many places after the one shown,
+    /// round from the last to the first: one for the next, minus one for
+    /// the one before.
+    /// </summary>
+    public AnalysisSession? ShowNextTab(int step)
+    {
+        if (_tabs.Count < 2 || ActiveTab < 0)
+        {
+            return _session;
+        }
+
+        int next = ((ActiveTab + step) % _tabs.Count + _tabs.Count) % _tabs.Count;
+        return Show(_tabs[next]);
+    }
+
+    /// <summary>
+    /// Closes a tab, unless it is the last. Closing the chart shown shows
+    /// the one to its right, or to its left where it was the last. The
+    /// chart closed keeps what it holds for the run - its indicators, its
+    /// drawings and its orders - and its replay is paused; opened again
+    /// it is as it was. The answer is whether the tab closed.
+    /// </summary>
+    public bool CloseTab(int index)
+    {
+        if (!CanCloseTab || index < 0 || index >= _tabs.Count)
+        {
+            return false;
+        }
+
+        Symbol closing = _tabs[index];
+        if (_session?.Symbol == closing)
+        {
+            Show(_tabs[index + 1 < _tabs.Count ? index + 1 : index - 1]);
+        }
+
+        _tabs.RemoveAt(index);
+        RaiseChanged();
+        return true;
+    }
+
+    /// <summary>
+    /// The symbol box's choice: the chart shown takes the symbol in its
+    /// tab. A symbol that has a tab of its own is shown in that tab, so
+    /// no symbol is in two. With no tab open the symbol opens the first.
+    /// </summary>
+    public AnalysisSession Bind(Symbol symbol)
+    {
+        int active = ActiveTab;
+        if (!_tabs.Contains(symbol))
+        {
+            if (active < 0)
+            {
+                _tabs.Add(symbol);
+            }
+            else
+            {
+                _tabs[active] = symbol;
+            }
+        }
+
+        return Show(symbol);
+    }
+
+    /// <summary>
     /// Binds the catalogue's session for the symbol and selects nothing:
     /// the new session's indicators are not the old session's.
     /// </summary>
-    public AnalysisSession Bind(Symbol symbol)
+    private AnalysisSession Show(Symbol symbol)
     {
         AnalysisSession? left = _session;
         if (_session is not null)

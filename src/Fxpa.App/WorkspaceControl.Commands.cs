@@ -52,11 +52,16 @@ public sealed partial class WorkspaceControl
         // be, and with nothing focused at all.
         _keys = TopLevel.GetTopLevel(this);
         _keys?.AddHandler(KeyDownEvent, OnKeyDownAnywhere, RoutingStrategies.Bubble);
+
+        // Tab with Control moves between the charts before the keyboard's
+        // own navigation takes it as a move between controls.
+        _keys?.AddHandler(KeyDownEvent, OnChartKeys, RoutingStrategies.Tunnel);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _keys?.RemoveHandler(KeyDownEvent, OnKeyDownAnywhere);
+        _keys?.RemoveHandler(KeyDownEvent, OnChartKeys);
         _keys = null;
 
         // A window that has gone has no one watching its replay, and its
@@ -67,9 +72,23 @@ public sealed partial class WorkspaceControl
 
     private Control BuildMenu()
     {
+        var newChart = new MenuItem { Header = "_New chart" };
+        foreach (Symbol symbol in _editor.Symbols)
+        {
+            var item = new MenuItem { Header = symbol.ToString() };
+            item.Click += (_, _) => OpenChart(symbol);
+            newChart.Items.Add(item);
+        }
+
+        ToolTip.SetTip(newChart, "Opens a symbol's chart in a tab of its own, or shows the tab it has. A double-click on a watchlist row does the same.");
+        _closeChartItem.InputGesture = new KeyGesture(Key.F4, KeyModifiers.Control);
+        _closeChartItem.Click += (_, _) => CloseChart();
         var exit = new MenuItem { Header = "E_xit" };
         exit.Click += (_, _) => (TopLevel.GetTopLevel(this) as Window)?.Close();
         var file = new MenuItem { Header = "_File" };
+        file.Items.Add(newChart);
+        file.Items.Add(_closeChartItem);
+        file.Items.Add(new Separator());
         file.Items.Add(exit);
 
         // The no-op member is left to the chart's own menu, where the
@@ -173,6 +192,34 @@ public sealed partial class WorkspaceControl
             Background = Chrome.Bar,
             Child = _menu,
         };
+    }
+
+    /// <summary>Ctrl+Tab and Ctrl+Shift+Tab show the next chart and the one before; Ctrl+F4 closes the one shown.</summary>
+    private void OnChartKeys(object? sender, KeyEventArgs e)
+    {
+        if (!e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Alt))
+        {
+            return;
+        }
+
+        if (e.Key == Key.Tab)
+        {
+            ShowChart(_editor.ShowNextTab(e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? -1 : 1));
+            e.Handled = true;
+        }
+        else if (e.Key == Key.F4 && !e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        {
+            CloseChart();
+            e.Handled = true;
+        }
+    }
+
+    private void CloseChart()
+    {
+        if (_editor.ActiveTab >= 0)
+        {
+            _editor.CloseTab(_editor.ActiveTab);
+        }
     }
 
     private MenuItem ChartItem(string header, string command, KeyGesture gesture)

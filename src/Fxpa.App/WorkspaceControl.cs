@@ -31,6 +31,7 @@ public sealed partial class WorkspaceControl : ContentControl
     private const string EmptyColumnsReason = "No live feed: prices are from history.";
 
     private readonly FxpaChart _chart = new();
+    private readonly ChartTabs _chartTabs = new();
     private readonly Menu _menu = new();
     private readonly ComboBox _sessions = new();
     private readonly ComboBox _periods = new();
@@ -53,6 +54,7 @@ public sealed partial class WorkspaceControl : ContentControl
     private readonly MenuItem _autoFitItem = new() { Header = "_Auto-fit prices", ToggleType = MenuItemToggleType.CheckBox, IsChecked = true };
     private bool _summaryHeld;
     private readonly MenuItem _newestBarItem = new() { Header = "Go to _newest bar" };
+    private readonly MenuItem _closeChartItem = new() { Header = "_Close chart", IsEnabled = false };
     private readonly MenuItem _deleteItem = new() { Header = "_Delete selected" };
     private readonly MenuItem _indicatorsItem = new() { Header = "_Indicators…" };
     private readonly MenuItem _indicatorsStandIn = new() { Header = "_Indicators…" };
@@ -113,16 +115,29 @@ public sealed partial class WorkspaceControl : ContentControl
             },
         });
 
+        // The open charts' tabs are under the chart, where the source's
+        // session buttons are; one chart alone has nothing to switch to,
+        // and keeps their height.
+        var charts = new Grid();
+        charts.RowDefinitions.Add(new RowDefinition(GridLength.Star));
+        charts.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        Grid.SetRow(_chartTabs, 1);
+        charts.Children.Add(_chart);
+        charts.Children.Add(_chartTabs);
+        _chartTabs.IsVisible = false;
+        _chartTabs.Chosen += index => ShowChart(_editor.ShowTab(index));
+        _chartTabs.CloseRequested += index => _editor.CloseTab(index);
+
         var main = new Grid();
         main.ColumnDefinitions.Add(_sideColumn);
         main.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         main.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
         Control side = BuildSideColumn();
         Grid.SetColumn(_sideHandle, 1);
-        Grid.SetColumn(_chart, 2);
+        Grid.SetColumn(charts, 2);
         main.Children.Add(side);
         main.Children.Add(_sideHandle);
-        main.Children.Add(_chart);
+        main.Children.Add(charts);
 
         // The chart takes what the other bands leave. The tabs are one
         // height whatever they hold, so the chart does not jump when an
@@ -209,6 +224,9 @@ public sealed partial class WorkspaceControl : ContentControl
 
     /// <summary>The watchlist, the left panel beside the chart.</summary>
     public WatchlistPanel Watchlist => _watchlist;
+
+    /// <summary>The open charts' tabs under the chart.</summary>
+    public ChartTabs ChartTabs => _chartTabs;
 
     /// <summary>The handle between the chart and the tabs: a drag on it shows more orders, or fewer.</summary>
     public TabsHandle TabsHandle => _tabsHandle;
@@ -576,8 +594,9 @@ public sealed partial class WorkspaceControl : ContentControl
     }
 
     /// <summary>
-    /// A double-click on a watchlist row shows that symbol's session, as
-    /// the tool row's picker does.
+    /// A double-click on a watchlist row opens that symbol's chart in a
+    /// tab of its own, or shows the tab it has, as a double-click on the
+    /// source's price list does.
     /// </summary>
     private void OnWatchlistSymbolChosen(string name)
     {
@@ -585,10 +604,44 @@ public sealed partial class WorkspaceControl : ContentControl
         {
             if (symbol.ToString() == name)
             {
-                _sessions.SelectedItem = symbol;
+                OpenChart(symbol);
                 return;
             }
         }
+    }
+
+    /// <summary>Opens a symbol's chart in a tab of its own, or shows the tab it has.</summary>
+    public AnalysisSession OpenChart(Symbol symbol)
+    {
+        AnalysisSession session = _editor.OpenTab(symbol);
+        ShowChart(session);
+        return session;
+    }
+
+    /// <summary>A chart shown that holds no bars is loaded, so a symbol with no history says so.</summary>
+    private void ShowChart(AnalysisSession? session)
+    {
+        if (session is { Bars.Count: 0 })
+        {
+            Load(session);
+        }
+    }
+
+    /// <summary>The tabs as the workspace has them, and the commands that close one.</summary>
+    private void ShowTabs()
+    {
+        int count = _editor.Tabs.Count;
+        var titles = new string[count];
+        var tips = new string[count];
+        for (int i = 0; i < count; i++)
+        {
+            titles[i] = _editor.TabTitle(i);
+            tips[i] = titles[i] + ": the bundled history.\nCtrl+Tab shows the next chart, and Ctrl+F4 closes the one shown.";
+        }
+
+        _chartTabs.Show(titles, tips, _editor.ActiveTab);
+        _chartTabs.IsVisible = count > 1;
+        _closeChartItem.IsEnabled = _editor.CanCloseTab;
     }
 
     private void OnPeriodChosen()
@@ -617,6 +670,7 @@ public sealed partial class WorkspaceControl : ContentControl
         WorkspaceSnapshot snapshot = new WorkspaceDiagnostics(session).Publish();
 
         WriteSummary(snapshot);
+        ShowTabs();
 
         WriteFailure(snapshot.ToldFailure);
 
