@@ -32,6 +32,28 @@ public static class IndicatorPicker
         return new CatalogueIndicator(IndicatorCatalog.Get(name));
     }
 
+    /// <summary>Whether the picker offers an indicator of the name.</summary>
+    public static bool Offers(string? name) => name is not null && Array.IndexOf(All, name) >= 0;
+
+    /// <summary>The name the picker offers an indicator it made by.</summary>
+    public static string NameOf(Indicator indicator) => indicator switch
+    {
+        CatalogueIndicator catalogue => catalogue.Entry.Function,
+        ATR => "ATR",
+        EMA => "EMA",
+        MACD => "MACD",
+        MFI => "MFI",
+        STO => "STO",
+        _ => indicator.Name,
+    };
+
+    /// <summary>
+    /// The properties an indicator the picker made offers before it is
+    /// computed: its settings, written straight into it.
+    /// </summary>
+    public static IReadOnlyList<IndicatorProperty> SettingsOf(Indicator indicator)
+        => indicator is CatalogueIndicator entry ? IndicatorProperties.ForEntry(entry) : IndicatorProperties.ForEnhanced(indicator);
+
     /// <summary>The display name of an offered indicator.</summary>
     public static string DisplayNameFor(string name)
     {

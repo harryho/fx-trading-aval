@@ -6,9 +6,10 @@ namespace Fxpa.Core.Settings;
 
 /// <summary>
 /// What the workspace remembers from one run to the next: where its
-/// window stood, what it charted and how the trader had the chart and
-/// the panels set. A value here is the one a first run starts with.
-/// Orders, replays, indicators and drawings are not remembered.
+/// window stood, the charts open in its tabs with what the trader put on
+/// them, and how the trader had the chart and the panels set. A value
+/// here is the one a first run starts with. Orders and replays are not
+/// remembered.
 /// </summary>
 public sealed record WorkspaceSettings
 {
@@ -42,6 +43,15 @@ public sealed record WorkspaceSettings
 
     public const string DefaultLots = "0.10";
 
+    /// <summary>
+    /// The charts open, in their tabs' order; none in a file from before
+    /// the tabs, whose symbol and period are then the one chart.
+    /// </summary>
+    public IReadOnlyList<ChartSettings> Charts { get; init; } = System.Array.Empty<ChartSettings>();
+
+    /// <summary>Which of the charts is shown, from nought.</summary>
+    public int ActiveChart { get; init; }
+
     public bool Equals(WorkspaceSettings? other)
         => other is not null
            && Window == other.Window
@@ -55,10 +65,87 @@ public sealed record WorkspaceSettings
            && SideWidth == other.SideWidth
            && System.Linq.Enumerable.SequenceEqual(Shut, other.Shut)
            && ReplaySpeed == other.ReplaySpeed
-           && Lots == other.Lots;
+           && Lots == other.Lots
+           && System.Linq.Enumerable.SequenceEqual(Charts, other.Charts)
+           && ActiveChart == other.ActiveChart;
 
     public override int GetHashCode()
         => System.HashCode.Combine(Window, Symbol, Period, Scheme, OrderRows, SideWidth, ReplaySpeed, Lots);
+}
+
+/// <summary>
+/// One chart as the trader left it: its symbol and period, the file its
+/// bars were read from, if any, the indicators on it with their settings,
+/// colours and pane heights, and the drawings on it.
+/// </summary>
+public sealed record ChartSettings(Symbol Symbol, Interval Period)
+{
+    /// <summary>The file the bars were read from; none for the bundled history.</summary>
+    public string? File { get; init; }
+
+    /// <summary>The period of the file's bars.</summary>
+    public Interval FilePeriod { get; init; } = Interval.MIN1;
+
+    public IReadOnlyList<IndicatorSettings> Indicators { get; init; } = System.Array.Empty<IndicatorSettings>();
+
+    public IReadOnlyList<DrawingSettings> Drawings { get; init; } = System.Array.Empty<DrawingSettings>();
+
+    public bool Equals(ChartSettings? other)
+        => other is not null
+           && Symbol == other.Symbol
+           && Period == other.Period
+           && File == other.File
+           && FilePeriod == other.FilePeriod
+           && System.Linq.Enumerable.SequenceEqual(Indicators, other.Indicators)
+           && System.Linq.Enumerable.SequenceEqual(Drawings, other.Drawings);
+
+    public override int GetHashCode() => System.HashCode.Combine(Symbol, Period, File, Indicators.Count, Drawings.Count);
+}
+
+/// <summary>
+/// One indicator on a chart: the name the picker offers it by, each
+/// setting by its label - a number, or a moving average's type by name -
+/// each line's colour by the line's name, and the share of the chart its
+/// pane was given by hand, if it was.
+/// </summary>
+public sealed record IndicatorSettings(string Name)
+{
+    public IReadOnlyList<KeyValuePair<string, IndicatorSetting>> Settings { get; init; }
+        = System.Array.Empty<KeyValuePair<string, IndicatorSetting>>();
+
+    public IReadOnlyList<KeyValuePair<string, string>> Colours { get; init; } = System.Array.Empty<KeyValuePair<string, string>>();
+
+    public double? PaneShare { get; init; }
+
+    public bool Equals(IndicatorSettings? other)
+        => other is not null
+           && Name == other.Name
+           && System.Linq.Enumerable.SequenceEqual(Settings, other.Settings)
+           && System.Linq.Enumerable.SequenceEqual(Colours, other.Colours)
+           && PaneShare == other.PaneShare;
+
+    public override int GetHashCode() => System.HashCode.Combine(Name, Settings.Count, Colours.Count, PaneShare);
+}
+
+/// <summary>A setting's value: a number, or the name of a choice.</summary>
+public readonly record struct IndicatorSetting(double? Number, string? Choice)
+{
+    public static IndicatorSetting Of(double number) => new(number, null);
+
+    public static IndicatorSetting Named(string choice) => new(null, choice);
+}
+
+/// <summary>One drawing on a chart: its kind, its colour, its wording and its points.</summary>
+public sealed record DrawingSettings(Drawings.DrawingKind Kind, string Colour, string Text, IReadOnlyList<Drawings.DrawingAnchor> Points)
+{
+    public bool Equals(DrawingSettings? other)
+        => other is not null
+           && Kind == other.Kind
+           && Colour == other.Colour
+           && Text == other.Text
+           && System.Linq.Enumerable.SequenceEqual(Points, other.Points);
+
+    public override int GetHashCode() => System.HashCode.Combine(Kind, Colour, Text, Points.Count);
 }
 
 /// <summary>

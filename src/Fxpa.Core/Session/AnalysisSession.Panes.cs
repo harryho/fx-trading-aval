@@ -94,6 +94,46 @@ public sealed partial class AnalysisSession
     }
 
     /// <summary>
+    /// The share of the host an indicator's pane was given by hand, where
+    /// the indicator is the first in its pane and the pane was given one.
+    /// </summary>
+    public double? PaneShareOf(SessionIndicator indicator)
+    {
+        foreach (SessionPane pane in _panes)
+        {
+            if (pane.Indicators.Count > 0 && ReferenceEquals(pane.Indicators[0], indicator))
+            {
+                return pane.Share;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Gives an indicator's pane a share of the host, as a drag left it
+    /// in an earlier run. A share that leaves no room is not taken.
+    /// </summary>
+    public bool SetPaneShare(SessionIndicator indicator, double share)
+    {
+        if (!(share > 0 && share < 1))
+        {
+            return false;
+        }
+
+        foreach (SessionPane pane in _panes)
+        {
+            if (pane.Indicators.Count > 0 && ReferenceEquals(pane.Indicators[0], indicator))
+            {
+                pane.Share = share;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Gives every pane its own quarter again, as before any drag.
     /// Returns whether any pane had been given a share.
     /// </summary>

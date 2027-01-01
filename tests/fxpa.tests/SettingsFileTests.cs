@@ -61,7 +61,7 @@ public class SettingsFileTests
         Assert.Equal(
             """
             {
-              "version": 1,
+              "version": 2,
               "window": {
                 "maximised": false,
                 "width": 1100,
@@ -82,7 +82,9 @@ public class SettingsFileTests
                 "Properties"
               ],
               "replaySpeed": 10,
-              "lots": "0.25"
+              "lots": "0.25",
+              "activeChart": 0,
+              "charts": []
             }
 
             """.ReplaceLineEndings("\n"),
@@ -117,7 +119,7 @@ public class SettingsFileTests
     [Fact]
     public void A_file_a_newer_version_wrote_is_read_value_by_value_and_said_to_be_newer()
     {
-        const string Newer = """{ "version": 2, "period": "DAY1", "layouts": [ { "name": "scalp" } ], "scheme": "Solarised", "lots": "0.50" }""";
+        const string Newer = """{ "version": 3, "period": "DAY1", "layouts": [ { "name": "scalp" } ], "scheme": "Solarised", "lots": "0.50" }""";
         WorkspaceSettings read = SettingsFile.Read(Newer, out IReadOnlyList<string> notes);
 
         // What this version knows is read; a value it cannot read takes its first-run one, as in any file.
@@ -125,7 +127,7 @@ public class SettingsFileTests
         Assert.Equal(
             new[]
             {
-                "The settings file was written by a newer FXPA (version 2; this one writes version 1): what this one knows was read, and the file is left as it is.",
+                "The settings file was written by a newer FXPA (version 3; this one writes version 2): what this one knows was read, and the file is left as it is.",
                 "The settings file's \"scheme\" could not be read, so DarkNatural was taken.",
             },
             notes);
@@ -133,7 +135,7 @@ public class SettingsFileTests
         Assert.False(SettingsFile.IsNewer(SettingsFile.Write(Changed)));
         Assert.False(SettingsFile.IsNewer("not json"));
         Assert.False(SettingsFile.IsNewer("[2]"));
-        Assert.Equal(1, SettingsFile.Version);
+        Assert.Equal(2, SettingsFile.Version);
     }
 
     [Fact]
@@ -142,14 +144,14 @@ public class SettingsFileTests
         string folder = Path.Combine(Path.GetTempPath(), "fxpa-settings-" + Guid.NewGuid().ToString("N"));
         try
         {
-            const string Newer = """{ "version": 2, "period": "DAY1", "layouts": [ { "name": "scalp" } ] }""";
+            const string Newer = """{ "version": 3, "period": "DAY1", "layouts": [ { "name": "scalp" } ] }""";
             Directory.CreateDirectory(folder);
             var store = new SettingsStore(folder);
             File.WriteAllText(store.FilePath, Newer);
 
             Assert.Equal(Interval.DAY1, store.Load().Period);
             Assert.Single(store.Notes);
-            Assert.StartsWith("The settings file was written by a newer FXPA (version 2;", store.Notes[0]);
+            Assert.StartsWith("The settings file was written by a newer FXPA (version 3;", store.Notes[0]);
 
             // A save is no fault, writes nothing and says it left the file.
             Assert.Null(store.Save(Changed));

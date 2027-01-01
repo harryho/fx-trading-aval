@@ -548,7 +548,7 @@ public class StartupWorkflowTests : IDisposable
             Dispatcher.UIThread.RunJobs();
             var workspace = (WorkspaceControl)window.Content!;
             Assert.Contains(
-                ": INFO, The settings file was written by a newer FXPA (version 3; this one writes version 1): "
+                ": INFO, The settings file was written by a newer FXPA (version 3; this one writes version 2): "
                 + "what this one knows was read, and the file is left as it is.\n",
                 LogText(log));
             Assert.Equal("0.25", workspace.TicketLots.Text);

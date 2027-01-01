@@ -62,6 +62,7 @@ public sealed partial class WorkspaceControl : ContentControl
     private readonly StatusRow _statusBar;
     private readonly TextBlock _hint = new();
     private readonly TextBlock _failure = new();
+    private string? _settingsNotice;
     private readonly TextBlock _summary = new();
     private readonly ListBox _indicators = new();
     private readonly TextBlock _noIndicators = new();
@@ -129,7 +130,7 @@ public sealed partial class WorkspaceControl : ContentControl
         charts.Children.Add(_chartTabs);
         _chartTabs.IsVisible = false;
         _chartTabs.Chosen += index => ShowChart(_editor.ShowTab(index));
-        _chartTabs.CloseRequested += index => _editor.CloseTab(index);
+        _chartTabs.CloseRequested += CloseTab;
 
         var main = new Grid();
         main.ColumnDefinitions.Add(_sideColumn);
@@ -376,13 +377,15 @@ public sealed partial class WorkspaceControl : ContentControl
     }
 
     /// <summary>
-    /// Opens the workspace as a settings file left it: the symbol it
-    /// charted, and the choices the trader had made for the chart, the
-    /// tabs and the ticket.
+    /// Opens the workspace as a settings file left it: the charts open in
+    /// their tabs, the one shown with what the trader put on it, and the
+    /// choices the trader had made for the chart, the tabs and the ticket.
+    /// A file from before the tabs charts its symbol alone.
     /// </summary>
     public AnalysisSession Open(WorkspaceSettings settings)
     {
-        AnalysisSession session = Open(settings.Symbol);
+        AnalysisSession session = _editor.Reopen(settings) ?? _editor.Bind(settings.Symbol);
+        ShowChart(session);
         _editor.Take(settings);
         _orderRows.Wish(settings.OrderRows);
         ShowOrderRows();
@@ -482,14 +485,32 @@ public sealed partial class WorkspaceControl : ContentControl
         }
     }
 
+    /// <summary>
+    /// Why the trader's choices are not being kept, in a sentence; none
+    /// while they are. The status bar tells it where no failure of the
+    /// chart's is told.
+    /// </summary>
+    public string? SettingsNotice
+    {
+        get => _settingsNotice;
+        set
+        {
+            if (_settingsNotice != value)
+            {
+                _settingsNotice = value;
+                WriteFailure(_editor.Session?.Snapshot().ToldFailure);
+            }
+        }
+    }
+
     private void WriteFailure(WorkspaceFailure? failure)
     {
         bool fault = failure?.Kind == FaultReport.Kind;
-        string line = failure is null ? string.Empty : fault ? FaultReport.Line(Log) : failure.Sentence;
-        string whole = failure is null ? string.Empty : fault ? FaultReport.Tip(failure.Detail, Log) : failure.Sentence;
-        _failure.IsVisible = failure is not null;
-        _failure.Text = line;
-        ToolTip.SetTip(_failure, failure is null ? null : whole + "\nClick for the diagnostics.");
+        string? line = failure is null ? _settingsNotice : fault ? FaultReport.Line(Log) : failure.Sentence;
+        string? whole = failure is null ? _settingsNotice : fault ? FaultReport.Tip(failure.Detail, Log) : failure.Sentence;
+        _failure.IsVisible = line is not null;
+        _failure.Text = line ?? string.Empty;
+        ToolTip.SetTip(_failure, whole is null ? null : whole + "\nClick for the diagnostics.");
     }
 
     private void OpenDiagnosticsFromTheFailure()
@@ -619,13 +640,49 @@ public sealed partial class WorkspaceControl : ContentControl
 
     /// <summary>
     /// A chart shown that holds no bars, or is owed its history, is
-    /// loaded, so a symbol with no history says so.
+    /// loaded, so a symbol with no history says so. A chart a settings
+    /// file left is loaded from its file or its history, and then takes
+    /// what the trader had put on it.
     /// </summary>
     private void ShowChart(AnalysisSession? session)
     {
-        if (session is { Bars.Count: 0 } or { HistoryOwed: true })
+        if (session is null)
+        {
+            return;
+        }
+
+        if (_editor.Held(session.Symbol) is { } held)
+        {
+            if (held.File is { } file)
+            {
+                LoadFile(session, file, held.FilePeriod);
+            }
+            else
+            {
+                Load(session);
+            }
+
+            foreach (string note in _editor.Unpack(session))
+            {
+                Log.Info(note);
+                HostFacts.Add(new KeyValuePair<string, string>("settings", note));
+            }
+
+            _chart.Refresh();
+            Refresh();
+        }
+        else if (session is { Bars.Count: 0 } or { HistoryOwed: true })
         {
             Load(session);
+        }
+    }
+
+    /// <summary>Closes a tab, and shows the chart that takes its place.</summary>
+    private void CloseTab(int index)
+    {
+        if (_editor.CloseTab(index))
+        {
+            ShowChart(_editor.Session);
         }
     }
 

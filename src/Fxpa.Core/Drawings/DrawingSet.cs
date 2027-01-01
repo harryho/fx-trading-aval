@@ -242,6 +242,27 @@ public sealed class DrawingSet
     }
 
     /// <summary>
+    /// Puts back a drawing made in an earlier run, as it was. The answer
+    /// is the drawing, or none for one its points, its colour or its
+    /// wording do not make whole.
+    /// </summary>
+    public Drawing? Restore(DrawingKind kind, string colour, string text, IReadOnlyList<DrawingAnchor> points)
+    {
+        if (points.Count != DrawingKinds.PointsNeeded(kind)
+            || Charting.ColourCode.Read(colour) is not { } code
+            || (kind == DrawingKind.Text) == string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        var drawing = new Drawing(kind, code) { Text = text };
+        drawing.AnchorList.AddRange(points);
+        _items.Add(drawing);
+        RaiseChanged();
+        return drawing;
+    }
+
+    /// <summary>
     /// Returns to the cursor, abandoning the build; the answer is whether
     /// a tool was armed.
     /// </summary>

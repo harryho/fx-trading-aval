@@ -14,7 +14,7 @@ namespace Fxpa.Core.Session;
 /// selected in it and the writes the trader makes. The Avalonia control is
 /// an adapter over this surface; it holds no session state of its own.
 /// </summary>
-public sealed class WorkspaceEditor
+public sealed partial class WorkspaceEditor
 {
     private readonly SessionCatalogue _catalogue;
     private readonly Handlers<Action<WorkspaceEditor>> _changed = new();
@@ -523,7 +523,7 @@ public sealed class WorkspaceEditor
         LimitView = settings.LimitView;
         if (_session is { } session)
         {
-            if (session.Period != settings.Period)
+            if (settings.Charts.Count == 0 && session.Period != settings.Period)
             {
                 session.SetPeriod(settings.Period);
             }
@@ -538,20 +538,33 @@ public sealed class WorkspaceEditor
         RaiseChanged();
     }
 
-    /// <summary>The settings with the workspace's choices as they stand now.</summary>
+    /// <summary>
+    /// The settings with the workspace's choices as they stand now: the
+    /// charts in their tabs, and the chart shown as the symbol and the
+    /// period an older version reads.
+    /// </summary>
     public WorkspaceSettings Remembered(WorkspaceSettings settings)
-        => _session is not { } session
-            ? settings with { ChartShift = ChartShift, LimitView = LimitView }
-            : settings with
-            {
-                Symbol = session.Symbol,
-                Period = session.Period,
-                Scheme = session.View.Scheme,
-                Crosshair = session.View.CrosshairVisible,
-                ChartShift = ChartShift,
-                LimitView = LimitView,
-                ReplaySpeed = session.Replay.Speed,
-            };
+    {
+        if (_session is not { } session)
+        {
+            return settings with { ChartShift = ChartShift, LimitView = LimitView };
+        }
+
+        ChartSettings[] charts = RememberedCharts();
+        int active = Math.Max(0, ActiveTab);
+        return settings with
+        {
+            Symbol = charts[active].Symbol,
+            Period = charts[active].Period,
+            Scheme = session.View.Scheme,
+            Crosshair = session.View.CrosshairVisible,
+            ChartShift = ChartShift,
+            LimitView = LimitView,
+            ReplaySpeed = session.Replay.Speed,
+            Charts = charts,
+            ActiveChart = active,
+        };
+    }
 
     /// <summary>
     /// Whether the chart's prices follow the bars in view, or stand where

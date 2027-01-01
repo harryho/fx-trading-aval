@@ -13,7 +13,8 @@ namespace Fxpa.App;
 /// source's main form does, and centred when restored; after that it
 /// opens where it was closed. It cannot be made smaller than the tool
 /// row and the chart can be read in. Given a settings store, it writes
-/// the workspace's choices and its own placement there as it closes.
+/// the workspace's choices and its own placement there as they change,
+/// a few seconds after, and as it closes, so a run cut short keeps them.
 /// </summary>
 public sealed class TraderWindow : Window
 {
@@ -30,6 +31,15 @@ public sealed class TraderWindow : Window
     private Size? _sizeSeen;
     private PixelPoint? _placeSeen;
     private bool _keepOwed;
+    private readonly DispatcherTimer? _saver;
+    private string? _written;
+    private string? _told;
+    private string? _copyTold;
+
+    /// <summary>How long after a change the choices are saved, at the latest.</summary>
+    public static readonly TimeSpan SaveDelay = TimeSpan.FromSeconds(2);
+
+    public const string NewerNotice = "Choices not saved: the settings file was written by a newer FXPA and is left as it is";
 
     public TraderWindow(WorkspaceControl workspace)
         : this(workspace, null, new WorkspaceSettings())
@@ -49,6 +59,23 @@ public sealed class TraderWindow : Window
             {
                 workspace.HostFacts.Add(new KeyValuePair<string, string>("settings", note));
             }
+
+            if (store.LeftANewerFile)
+            {
+                workspace.SettingsNotice = NewerNotice;
+            }
+
+            // What the window opens with is not a change: nothing is
+            // written until the trader changes something, or it closes.
+            _saver = new DispatcherTimer { Interval = SaveDelay };
+            _saver.Tick += (_, _) => SaveIfChanged();
+            Opened += (_, _) => Dispatcher.UIThread.Post(
+                () =>
+                {
+                    _written ??= SettingsFile.Write(Current());
+                    _saver.Start();
+                },
+                DispatcherPriority.Background);
         }
 
         Title = "FXPA";
@@ -88,7 +115,70 @@ public sealed class TraderWindow : Window
             _placeSeen = e.Point;
             KeepLater();
         };
-        Closing += (_, _) => SaveFailure = Save();
+        Closing += (_, _) =>
+        {
+            _saver?.Stop();
+            SaveFailure = Save();
+        };
+    }
+
+    /// <summary>
+    /// Saves the choices where they changed since they were last saved;
+    /// the answer is whether they were written. A save that fails, or a
+    /// file left alone, is told in the status bar while it lasts, and
+    /// once in the log.
+    /// </summary>
+    public bool SaveIfChanged()
+    {
+        if (_store is null)
+        {
+            return false;
+        }
+
+        WorkspaceSettings settings = Current();
+        string text = SettingsFile.Write(settings);
+        if (text == _written)
+        {
+            return false;
+        }
+
+        _written = text;
+        _settings = settings;
+        string? failure = _store.Save(settings);
+        Tell(failure);
+        return failure is null && !_store.LeftANewerFile;
+    }
+
+    private WorkspaceSettings Current() => _workspace.Remembered(_settings, out _) with { Window = Placement };
+
+    private void Tell(string? failure)
+    {
+        string? notice = failure ?? (_store is { LeftANewerFile: true } ? NewerNotice : null);
+        if (notice != _told && failure is not null)
+        {
+            _workspace.Log.Error(failure);
+            _workspace.HostFacts.Add(new KeyValuePair<string, string>("settings", failure));
+        }
+
+        _told = notice;
+        _workspace.SettingsNotice = notice;
+        if (CopyNote() is { } note)
+        {
+            _workspace.Log.Info(note);
+            _workspace.HostFacts.Add(new KeyValuePair<string, string>("settings", note));
+        }
+    }
+
+    /// <summary>Where the file an older version wrote was kept, said once.</summary>
+    private string? CopyNote()
+    {
+        if (_store?.KeptCopy is not { } copy || copy == _copyTold)
+        {
+            return null;
+        }
+
+        _copyTold = copy;
+        return $"The settings file an older FXPA wrote was copied to {copy} before it was written over.";
     }
 
     /// <summary>What the last save could not do, in the trader's words; nothing after a clean one.</summary>
@@ -145,6 +235,11 @@ public sealed class TraderWindow : Window
         if (_store is { LeftANewerFile: true })
         {
             notes.Add($"The settings were not saved: {_store.FilePath} was written by a newer FXPA and is left as it is.");
+        }
+
+        if (CopyNote() is { } copied)
+        {
+            notes.Add(copied);
         }
 
         SaveNotes = notes;

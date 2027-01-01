@@ -9,7 +9,9 @@ namespace Fxpa.Core.Settings;
 /// first run and no fault. A save writes beside the file and then
 /// takes its place, so a run that is cut short leaves the old file
 /// whole. A file a newer version wrote is never written over: it may
-/// hold what this version would lose.
+/// hold what this version would lose. A file an older version wrote,
+/// or one that cannot be read, is copied beside it before it is first
+/// written over, and is not written over where it cannot be copied.
 /// </summary>
 public sealed class SettingsStore
 {
@@ -37,6 +39,7 @@ public sealed class SettingsStore
             }
 
             text = File.ReadAllText(FilePath);
+            LeftANewerFile = SettingsFile.IsNewer(text);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
@@ -49,7 +52,11 @@ public sealed class SettingsStore
         return read;
     }
 
+    /// <summary>Whether the file there was written by a newer version, and so is left as it is.</summary>
     public bool LeftANewerFile { get; private set; }
+
+    /// <summary>Where the file an older version wrote was copied before it was written over; none until it was.</summary>
+    public string? KeptCopy { get; private set; }
 
     /// <summary>Writes the settings. The answer is what went wrong, in the trader's words, or nothing.</summary>
     public string? Save(WorkspaceSettings settings)
@@ -57,10 +64,16 @@ public sealed class SettingsStore
         string beside = FilePath + ".new";
         try
         {
-            LeftANewerFile = File.Exists(FilePath) && SettingsFile.IsNewer(File.ReadAllText(FilePath));
+            string? there = File.Exists(FilePath) ? File.ReadAllText(FilePath) : null;
+            LeftANewerFile = there is not null && SettingsFile.IsNewer(there);
             if (LeftANewerFile)
             {
                 return null;
+            }
+
+            if (there is not null && SettingsFile.CopyName(there) is { } name)
+            {
+                KeptCopy = Keep(there, name);
             }
 
             Directory.CreateDirectory(Folder);
@@ -68,10 +81,59 @@ public sealed class SettingsStore
             File.Move(beside, FilePath, overwrite: true);
             return null;
         }
+        catch (KeepFailed failure)
+        {
+            return $"The settings were not saved: {FilePath} could not be copied to {failure.Copy} first ({failure.InnerException!.Message}), so it is left as it is.";
+        }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
             return $"The settings could not be saved to {FilePath}: {failure.Message}";
         }
+    }
+
+    /// <summary>
+    /// Copies the file's text beside it under the first name no other
+    /// file has, unless a copy of the same text is there already: a
+    /// copy is never written over, and a save tried again makes no
+    /// second one.
+    /// </summary>
+    private string Keep(string text, string name)
+    {
+        string stem = Path.GetFileNameWithoutExtension(name);
+        string extension = Path.GetExtension(name);
+        for (int n = 1; ; n++)
+        {
+            string copy = Path.Combine(Folder, n == 1 ? name : $"{stem} ({n}){extension}");
+            try
+            {
+                if (File.Exists(copy))
+                {
+                    if (File.ReadAllText(copy) == text)
+                    {
+                        return copy;
+                    }
+
+                    continue;
+                }
+
+                using (var stream = new FileStream(copy, FileMode.CreateNew, FileAccess.Write))
+                using (var writer = new StreamWriter(stream))
+                {
+                    writer.Write(text);
+                }
+
+                return copy;
+            }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+            {
+                throw new KeepFailed(copy, failure);
+            }
+        }
+    }
+
+    private sealed class KeepFailed(string copy, Exception inner) : Exception(inner.Message, inner)
+    {
+        public string Copy { get; } = copy;
     }
 }
 

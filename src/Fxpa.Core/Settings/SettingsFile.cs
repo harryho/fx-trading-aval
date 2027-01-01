@@ -5,6 +5,8 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using Fxpa.Core.Charting;
+using Fxpa.Core.Drawings;
+using Fxpa.Core.Indicators;
 using Fxpa.Core.Session;
 using Fxpa.Core.Trading;
 
@@ -23,7 +25,7 @@ public static class SettingsFile
 {
     public const string Name = "settings.json";
 
-    public const int Version = 1;
+    public const int Version = 2;
 
     public static string Write(WorkspaceSettings settings)
     {
@@ -60,6 +62,14 @@ public static class SettingsFile
             json.WriteEndArray();
             json.WriteNumber("replaySpeed", settings.ReplaySpeed);
             json.WriteString("lots", settings.Lots);
+            json.WriteNumber("activeChart", settings.ActiveChart);
+            json.WriteStartArray("charts");
+            foreach (ChartSettings chart in settings.Charts)
+            {
+                WriteChart(json, chart);
+            }
+
+            json.WriteEndArray();
             json.WriteEndObject();
         }
 
@@ -105,8 +115,11 @@ public static class SettingsFile
                     $"The settings file was written by a newer FXPA (version {version}; this one writes version {Version}): what this one knows was read, and the file is left as it is."));
             }
 
+            IReadOnlyList<ChartSettings> charts = Charts(root, found);
             return new WorkspaceSettings
             {
+                Charts = charts,
+                ActiveChart = ActiveChart(root, charts.Count, found),
                 Window = Window(root, found),
                 Symbol = Named(root, "symbol", first.Symbol, found),
                 Period = Named(root, "period", first.Period, found),
@@ -136,6 +149,37 @@ public static class SettingsFile
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// The name a file is copied to before this version first writes
+    /// over it: "settings.v1.json" for a file an older version wrote,
+    /// "settings.old.json" for one whose version cannot be read or that
+    /// is no settings file at all; none for a file of this version or a
+    /// newer one.
+    /// </summary>
+    public static string? CopyName(string text)
+    {
+        int? version = null;
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(
+                text, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
+            if (document.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                version = VersionOf(document.RootElement);
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        return version switch
+        {
+            >= Version => null,
+            >= 1 => string.Create(CultureInfo.InvariantCulture, $"settings.v{version}.json"),
+            _ => "settings.old.json",
+        };
     }
 
     private static int? VersionOf(JsonElement root)
@@ -244,7 +288,7 @@ public static class SettingsFile
         return first;
     }
 
-    private static T Named<T>(JsonElement owner, string name, T first, List<string> notes, Func<T, bool>? offered = null)
+    private static T Named<T>(JsonElement owner, string name, T first, List<string> notes, Func<T, bool>? offered = null, string prefix = "")
         where T : struct, Enum
     {
         if (!Has(owner, name, out JsonElement value))
@@ -252,17 +296,12 @@ public static class SettingsFile
             return first;
         }
 
-        // A name and nothing else: the parser would also take a number, and a list of names.
-        if (value.ValueKind == JsonValueKind.String
-            && value.GetString() is { } written
-            && Array.IndexOf(Enum.GetNames<T>(), written) >= 0
-            && Enum.TryParse(written, ignoreCase: false, out T read)
-            && (offered is null || offered(read)))
+        if (IsName(value, out T read) && (offered is null || offered(read)))
         {
             return read;
         }
 
-        notes.Add(Taken(name, first.ToString()));
+        notes.Add(Taken(prefix + name, first.ToString()));
         return first;
     }
 
@@ -371,4 +410,355 @@ public static class SettingsFile
 
     private static string Taken(string name, string instead)
         => $"The settings file's \"{name}\" could not be read, so {instead} was taken.";
+
+    private static string LeftOut(string name)
+        => $"The settings file's \"{name}\" could not be read, so it was left out.";
+
+    private static void WriteChart(Utf8JsonWriter json, ChartSettings chart)
+    {
+        json.WriteStartObject();
+        json.WriteString("symbol", chart.Symbol.ToString());
+        json.WriteString("period", chart.Period.ToString());
+        if (chart.File is { } file)
+        {
+            json.WriteString("file", file);
+            json.WriteString("filePeriod", chart.FilePeriod.ToString());
+        }
+
+        json.WriteStartArray("indicators");
+        foreach (IndicatorSettings indicator in chart.Indicators)
+        {
+            json.WriteStartObject();
+            json.WriteString("name", indicator.Name);
+            json.WriteStartObject("settings");
+            foreach (KeyValuePair<string, IndicatorSetting> setting in indicator.Settings)
+            {
+                if (setting.Value.Number is { } number)
+                {
+                    json.WriteNumber(setting.Key, number);
+                }
+                else
+                {
+                    json.WriteString(setting.Key, setting.Value.Choice);
+                }
+            }
+
+            json.WriteEndObject();
+            json.WriteStartObject("colours");
+            foreach (KeyValuePair<string, string> colour in indicator.Colours)
+            {
+                json.WriteString(colour.Key, colour.Value);
+            }
+
+            json.WriteEndObject();
+            if (indicator.PaneShare is { } share)
+            {
+                json.WriteNumber("paneShare", share);
+            }
+
+            json.WriteEndObject();
+        }
+
+        json.WriteEndArray();
+        json.WriteStartArray("drawings");
+        foreach (DrawingSettings drawing in chart.Drawings)
+        {
+            json.WriteStartObject();
+            json.WriteString("kind", drawing.Kind.ToString());
+            json.WriteString("colour", drawing.Colour);
+            if (drawing.Text.Length > 0)
+            {
+                json.WriteString("text", drawing.Text);
+            }
+
+            json.WriteStartArray("points");
+            foreach (DrawingAnchor point in drawing.Points)
+            {
+                json.WriteStartObject();
+                json.WriteString("time", point.Time.ToString(TimeFormat, CultureInfo.InvariantCulture));
+                json.WriteNumber("price", point.Price);
+                json.WriteEndObject();
+            }
+
+            json.WriteEndArray();
+            json.WriteEndObject();
+        }
+
+        json.WriteEndArray();
+        json.WriteEndObject();
+    }
+
+    private const string TimeFormat = "yyyy-MM-ddTHH:mm:ss.FFFFFFF";
+
+    /// <summary>
+    /// The charts a file holds. A chart whose symbol cannot be read, or
+    /// that charts a symbol a chart before it charts, is left out; in a
+    /// chart, an indicator, a setting, a colour or a drawing that cannot
+    /// be read is left out and the rest are kept.
+    /// </summary>
+    private static IReadOnlyList<ChartSettings> Charts(JsonElement root, List<string> notes)
+    {
+        if (!Has(root, "charts", out JsonElement value))
+        {
+            return Array.Empty<ChartSettings>();
+        }
+
+        if (value.ValueKind != JsonValueKind.Array)
+        {
+            notes.Add(LeftOut("charts"));
+            return Array.Empty<ChartSettings>();
+        }
+
+        var charts = new List<ChartSettings>();
+        int index = 0;
+        foreach (JsonElement entry in value.EnumerateArray())
+        {
+            string name = string.Create(CultureInfo.InvariantCulture, $"charts[{index}]");
+            index++;
+            if (entry.ValueKind != JsonValueKind.Object
+                || !Has(entry, "symbol", out JsonElement symbolValue)
+                || !IsName(symbolValue, out Symbol symbol)
+                || symbol == Symbol.UNKNOWN
+                || charts.Exists(chart => chart.Symbol == symbol))
+            {
+                notes.Add(LeftOut(name));
+                continue;
+            }
+
+            Interval period = Named(entry, "period", Interval.MIN1, notes, prefix: name + ".");
+            string? file = null;
+            Interval filePeriod = Interval.MIN1;
+            if (Has(entry, "file", out JsonElement fileValue))
+            {
+                if (fileValue.ValueKind == JsonValueKind.String && fileValue.GetString() is { Length: > 0 } path)
+                {
+                    file = path;
+                    filePeriod = Named(entry, "filePeriod", Interval.MIN1, notes, prefix: name + ".");
+                }
+                else
+                {
+                    notes.Add(Taken(name + ".file", "the bundled history"));
+                }
+            }
+
+            charts.Add(new ChartSettings(symbol, period)
+            {
+                File = file,
+                FilePeriod = filePeriod,
+                Indicators = Indicators(entry, name, notes),
+                Drawings = Drawings(entry, name, notes),
+            });
+        }
+
+        return charts;
+    }
+
+    private static int ActiveChart(JsonElement root, int charts, List<string> notes)
+    {
+        if (!Has(root, "activeChart", out JsonElement value) || charts == 0)
+        {
+            return 0;
+        }
+
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int read) && read >= 0 && read < charts)
+        {
+            return read;
+        }
+
+        notes.Add(Taken("activeChart", "the first chart"));
+        return 0;
+    }
+
+    private static IReadOnlyList<IndicatorSettings> Indicators(JsonElement chart, string owner, List<string> notes)
+    {
+        var indicators = new List<IndicatorSettings>();
+        if (!Has(chart, "indicators", out JsonElement value))
+        {
+            return indicators;
+        }
+
+        if (value.ValueKind != JsonValueKind.Array)
+        {
+            notes.Add(LeftOut(owner + ".indicators"));
+            return indicators;
+        }
+
+        int index = 0;
+        foreach (JsonElement entry in value.EnumerateArray())
+        {
+            string name = string.Create(CultureInfo.InvariantCulture, $"{owner}.indicators[{index}]");
+            index++;
+            if (entry.ValueKind != JsonValueKind.Object
+                || !Has(entry, "name", out JsonElement nameValue)
+                || nameValue.ValueKind != JsonValueKind.String
+                || !IndicatorPicker.Offers(nameValue.GetString()))
+            {
+                notes.Add(LeftOut(name));
+                continue;
+            }
+
+            var settings = new List<KeyValuePair<string, IndicatorSetting>>();
+            if (Has(entry, "settings", out JsonElement settingsValue))
+            {
+                if (settingsValue.ValueKind != JsonValueKind.Object)
+                {
+                    notes.Add(Taken(name + ".settings", "its first settings"));
+                }
+                else
+                {
+                    foreach (JsonProperty setting in settingsValue.EnumerateObject())
+                    {
+                        if (setting.Value.ValueKind == JsonValueKind.Number && setting.Value.TryGetDouble(out double number) && double.IsFinite(number))
+                        {
+                            settings.Add(new(setting.Name, IndicatorSetting.Of(number)));
+                        }
+                        else if (setting.Value.ValueKind == JsonValueKind.String && setting.Value.GetString() is { Length: > 0 } choice)
+                        {
+                            settings.Add(new(setting.Name, IndicatorSetting.Named(choice)));
+                        }
+                        else
+                        {
+                            notes.Add(Taken(name + ".settings." + setting.Name, "its first value"));
+                        }
+                    }
+                }
+            }
+
+            var colours = new List<KeyValuePair<string, string>>();
+            if (Has(entry, "colours", out JsonElement coloursValue))
+            {
+                if (coloursValue.ValueKind != JsonValueKind.Object)
+                {
+                    notes.Add(Taken(name + ".colours", "its first colours"));
+                }
+                else
+                {
+                    foreach (JsonProperty colour in coloursValue.EnumerateObject())
+                    {
+                        if (colour.Value.ValueKind == JsonValueKind.String && ColourCode.Read(colour.Value.GetString()) is { } code)
+                        {
+                            colours.Add(new(colour.Name, code));
+                        }
+                        else
+                        {
+                            notes.Add(Taken(name + ".colours." + colour.Name, "its first colour"));
+                        }
+                    }
+                }
+            }
+
+            double? share = null;
+            if (Has(entry, "paneShare", out JsonElement shareValue))
+            {
+                if (shareValue.ValueKind == JsonValueKind.Number && shareValue.TryGetDouble(out double read) && read > 0 && read < 1)
+                {
+                    share = read;
+                }
+                else
+                {
+                    notes.Add(Taken(name + ".paneShare", "its first height"));
+                }
+            }
+
+            indicators.Add(new IndicatorSettings(nameValue.GetString()!) { Settings = settings, Colours = colours, PaneShare = share });
+        }
+
+        return indicators;
+    }
+
+    private static IReadOnlyList<DrawingSettings> Drawings(JsonElement chart, string owner, List<string> notes)
+    {
+        var drawings = new List<DrawingSettings>();
+        if (!Has(chart, "drawings", out JsonElement value))
+        {
+            return drawings;
+        }
+
+        if (value.ValueKind != JsonValueKind.Array)
+        {
+            notes.Add(LeftOut(owner + ".drawings"));
+            return drawings;
+        }
+
+        int index = 0;
+        foreach (JsonElement entry in value.EnumerateArray())
+        {
+            string name = string.Create(CultureInfo.InvariantCulture, $"{owner}.drawings[{index}]");
+            index++;
+            if (Drawing(entry) is { } drawing)
+            {
+                drawings.Add(drawing);
+            }
+            else
+            {
+                notes.Add(LeftOut(name));
+            }
+        }
+
+        return drawings;
+    }
+
+    /// <summary>A drawing read whole, or none: a drawing missing a point or its colour is not the trader's.</summary>
+    private static DrawingSettings? Drawing(JsonElement entry)
+    {
+        if (entry.ValueKind != JsonValueKind.Object
+            || !Has(entry, "kind", out JsonElement kindValue)
+            || !IsName(kindValue, out DrawingKind kind)
+            || !Has(entry, "colour", out JsonElement colourValue)
+            || colourValue.ValueKind != JsonValueKind.String
+            || ColourCode.Read(colourValue.GetString()) is not { } colour
+            || !Has(entry, "points", out JsonElement pointsValue)
+            || pointsValue.ValueKind != JsonValueKind.Array
+            || pointsValue.GetArrayLength() != DrawingKinds.PointsNeeded(kind))
+        {
+            return null;
+        }
+
+        string text = string.Empty;
+        if (Has(entry, "text", out JsonElement textValue))
+        {
+            if (textValue.ValueKind != JsonValueKind.String)
+            {
+                return null;
+            }
+
+            text = textValue.GetString()!;
+        }
+
+        if ((kind == DrawingKind.Text) == string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        var points = new List<DrawingAnchor>();
+        foreach (JsonElement point in pointsValue.EnumerateArray())
+        {
+            if (point.ValueKind != JsonValueKind.Object
+                || !Has(point, "time", out JsonElement timeValue)
+                || timeValue.ValueKind != JsonValueKind.String
+                || !DateTime.TryParseExact(timeValue.GetString(), TimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime time)
+                || !Has(point, "price", out JsonElement priceValue)
+                || priceValue.ValueKind != JsonValueKind.Number
+                || !priceValue.TryGetDouble(out double price)
+                || !double.IsFinite(price))
+            {
+                return null;
+            }
+
+            points.Add(new DrawingAnchor(time, price));
+        }
+
+        return new DrawingSettings(kind, colour, text, points);
+    }
+
+    /// <summary>An enum's name and nothing else: the parser would also take a number, and a list of names.</summary>
+    private static bool IsName<T>(JsonElement value, out T read)
+        where T : struct, Enum
+    {
+        read = default;
+        return value.ValueKind == JsonValueKind.String
+               && value.GetString() is { } written
+               && Array.IndexOf(Enum.GetNames<T>(), written) >= 0
+               && Enum.TryParse(written, ignoreCase: false, out read);
+    }
 }

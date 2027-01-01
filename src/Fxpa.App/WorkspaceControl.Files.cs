@@ -101,6 +101,8 @@ public sealed partial class WorkspaceControl
             OpenBarsBox = null;
             if (dialog.Chosen is { } chosen)
             {
+                // What the trader had put on the symbol's chart stays on it.
+                ShowChart(_editor.OpenTab(chosen.Symbol));
                 AnalysisSession session = _editor.OpenFile(chosen.Symbol, bars, path, chosen.Period);
                 Log.Info(string.Create(
                     CultureInfo.InvariantCulture,
@@ -143,6 +145,28 @@ public sealed partial class WorkspaceControl
         Log.Error("Failed file write: " + detail);
         session.RecordFailure(WorkspaceFailure.FileWrite, detail);
         Refresh();
+    }
+
+    /// <summary>
+    /// Charts a file's bars again, as a settings file asks. A file that
+    /// cannot be read now is told, and the symbol's own history is
+    /// charted in its place.
+    /// </summary>
+    private void LoadFile(AnalysisSession session, string path, Interval period)
+    {
+        if (CsvFeed.TryRead(path, out List<Bar> bars, out string detail))
+        {
+            session.LoadFile(bars, path, period);
+            Log.Info(string.Create(
+                CultureInfo.InvariantCulture,
+                $"Opened {session.Symbol} from {path} with {bars.Count:N0} bars at {Intervals.Label(period)}, the last at {bars[^1].Time:yyyy-MM-dd HH:mm}."));
+            return;
+        }
+
+        Load(session);
+        detail += ", so " + session.Symbol + "'s own history is charted";
+        Log.Error("Failed file open: " + detail);
+        session.RecordFailure(WorkspaceFailure.FileOpen, detail);
     }
 
     /// <summary>The tab's tooltip: where its chart's bars come from, and the keys that move between tabs.</summary>

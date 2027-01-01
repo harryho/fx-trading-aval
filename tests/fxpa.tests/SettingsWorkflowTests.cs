@@ -45,7 +45,7 @@ public class SettingsWorkflowTests : IDisposable
 
         Assert.True(File.Exists(Path.Combine(_folder, "settings.json")));
         var store = new SettingsStore(_folder);
-        Assert.Equal(new WorkspaceSettings(), store.Load());
+        Assert.Equal(new WorkspaceSettings { Charts = new[] { new ChartSettings(Symbol.GBPUSD, Interval.MIN1) } }, store.Load());
         Assert.Empty(store.Notes);
     }
 
@@ -103,6 +103,7 @@ public class SettingsWorkflowTests : IDisposable
                 Shut = new[] { "Properties" },
                 ReplaySpeed = 5,
                 Lots = "0.25",
+                Charts = new[] { new ChartSettings(Symbol.GBPUSD, Interval.MIN60) },
             },
             written);
 
@@ -383,7 +384,7 @@ public class SettingsWorkflowTests : IDisposable
     [Fact]
     public void A_settings_file_of_a_newer_version_opens_the_workspace_is_said_in_the_diagnostics_and_is_left_as_it_is()
     {
-        const string Newer = "{ \"version\": 2, \"window\": { \"maximised\": false, \"width\": 1100, \"height\": 700 }, "
+        const string Newer = "{ \"version\": 3, \"window\": { \"maximised\": false, \"width\": 1100, \"height\": 700 }, "
                              + "\"period\": \"MIN60\", \"layouts\": [ { \"name\": \"scalp\" } ] }";
         Directory.CreateDirectory(_folder);
         string file = Path.Combine(_folder, "settings.json");
@@ -400,7 +401,7 @@ public class SettingsWorkflowTests : IDisposable
             stage.ChooseFromMenu("View", "Diagnostics…");
             DiagnosticsDialog dialog = stage.Workspace.DiagnosticsBox!;
             Assert.Contains(
-                "settings: The settings file was written by a newer FXPA (version 2; this one writes version 1): what this one knows was read, and the file is left as it is.",
+                "settings: The settings file was written by a newer FXPA (version 3; this one writes version 2): what this one knows was read, and the file is left as it is.",
                 dialog.Lines);
             stage.Shot("diagnostics");
             dialog.Close();

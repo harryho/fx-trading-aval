@@ -234,7 +234,7 @@ public sealed partial class WorkspaceControl
     {
         if (_editor.ActiveTab >= 0)
         {
-            _editor.CloseTab(_editor.ActiveTab);
+            CloseTab(_editor.ActiveTab);
         }
     }
 
