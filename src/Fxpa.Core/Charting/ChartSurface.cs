@@ -562,12 +562,30 @@ public sealed class ChartSurfaceBuilder
     }
 
     /// <summary>
+    /// How far past the display limit the grid and the labels are
+    /// carried, in display limit heights.
+    /// </summary>
+    public const float LadderReach = 20f;
+
+    /// <summary>
+    /// The lowest and the highest value the grid and the labels are ever
+    /// carried to: the reach past the display limit either way, and never
+    /// under nought for a series that has no value there.
+    /// </summary>
+    public static (float Low, float High) LadderEnds(RectF limit)
+    {
+        float reach = limit.Height * LadderReach;
+        float low = limit.Y - reach;
+        return (limit.Y >= 0f ? Math.Max(low, 0f) : low, limit.Top + reach);
+    }
+
+    /// <summary>
     /// The values the grid's level lines and the axis's labels run over:
     /// the display limit's, carried to the plot's own top or bottom where
-    /// the plot shows values beyond them. The source stops both at the
-    /// limit, which leaves a plot that shows more bare there. A plot that
-    /// shows no more than the limit gets the limit itself, so its lines
-    /// and labels are to the bit what they were.
+    /// the plot shows values beyond them, as far as the ladder's ends.
+    /// The source stops both at the limit, which leaves a plot that shows
+    /// more bare there. A plot that shows no more than the limit gets the
+    /// limit itself, so its lines and labels are to the bit what they were.
     /// </summary>
     private static RectF Ladder(RectF limit, ChartTransform transform, PixelRect plotArea)
     {
@@ -580,6 +598,13 @@ public sealed class ChartSurfaceBuilder
         float perPixel = shown.Height / plotArea.Height;
         float bottom = shown.Y < limit.Y - perPixel ? shown.Y : limit.Y;
         float top = shown.Top > limit.Top + perPixel ? shown.Top : limit.Top;
+
+        // A plot dragged far from its bars is not followed all the way:
+        // the count of lines between the limit and the plot has to stay
+        // small, or a paint would not return.
+        (float low, float high) = LadderEnds(limit);
+        bottom = Math.Max(bottom, low);
+        top = Math.Min(top, high);
         return bottom == limit.Y && top == limit.Top
             ? limit
             : new RectF(limit.X, bottom, limit.Width, top - bottom);

@@ -208,6 +208,7 @@ public sealed class SessionReplay
 
         // The orders were filled at times the replay has gone back before.
         _session.ClearOrders();
+        _session.ForgetTradersPrices();
         _session.ShowReplay(follow: true);
         RaiseChanged();
         return true;

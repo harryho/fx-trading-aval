@@ -124,6 +124,7 @@ public sealed partial class AnalysisSession
             if (_readableOwed)
             {
                 _readableOwed = false;
+                _tradersPrices = null;
                 while (View.ViewZoom < 1f)
                 {
                     View.Zoom(default, 2f);
@@ -131,7 +132,7 @@ public sealed partial class AnalysisSession
             }
 
             View.EndAtTheLimit();
-            FitPrices();
+            FollowPrices();
             moved = true;
         }
         else if (_settleOwed)
@@ -172,6 +173,7 @@ public sealed partial class AnalysisSession
     /// </summary>
     public void FitPrices()
     {
+        _tradersPrices = null;
         RectF limit = View.DisplayLimit;
         RectF window = View.DrawingSpaceWindow();
         float left = Math.Max(window.X, limit.X);
@@ -235,6 +237,26 @@ public sealed partial class AnalysisSession
         }
 
         View.FitToScreen(horizontal: false, vertical: true, new RectF(left, low, right - left, high - low));
+    }
+
+    /// <summary>
+    /// The fit of the prices where a bar a replay played moved the view
+    /// or the display limit under it. Prices the trader zoomed to
+    /// himself are put back as he set them.
+    /// </summary>
+    private void FollowPrices()
+    {
+        if (_tradersPrices is not { } prices)
+        {
+            FitPrices();
+            return;
+        }
+
+        RectF window = View.DrawingSpaceWindow();
+        View.FitToScreen(
+            horizontal: false,
+            vertical: true,
+            new RectF(window.X, prices.Low, window.Width, prices.High - prices.Low));
     }
 
     /// <summary>

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using Fxpa.Core;
 using Fxpa.Core.Charting;
 using Fxpa.Core.Data;
@@ -562,6 +563,177 @@ public class SessionFitTests
         string grid = view.Appearance.Palette.GridColour;
         Assert.True(DrawingFixture.Count(frame, grid, plot.X, plot.Y + 1f, plot.Right, plot.Y + 13f) > 0, "no grid in the plot's first rows");
         Assert.True(DrawingFixture.Count(frame, grid, plot.X, plot.Bottom - 13f, plot.Right, plot.Bottom - 1f) > 0, "no grid in the plot's last rows");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Prices_zoom_out_no_further_than_the_grid_and_the_labels_are_carried_and_a_notch_more_moves_nothing(bool withControlToo)
+    {
+        AnalysisSession session = Bundled(out ChartHostBinding host);
+        session.ApplyFit(host.Binding!);
+        ChartViewState view = session.View;
+        RectF limit = view.DisplayLimit;
+        var inside = new Pt(view.PlotArea.X + 100f, view.PlotArea.Y + 100f);
+        var keys = new GestureModifiers(withControlToo, true);
+        if (withControlToo)
+        {
+            // With Control too the bars are zoomed as well and the prices
+            // fitted to them, so that zoom of the prices only stays where
+            // the plot has no bar: far before the first, with the limit off.
+            session.SetLimitedView(false);
+            session.DragView(new Pt(20f * view.PlotArea.Width, 0f), free: true);
+        }
+
+        for (int notch = 0; notch < 60; notch++)
+        {
+            session.WheelView(-1f, keys, inside);
+        }
+
+        RectF window = view.DrawingSpaceWindow();
+        (float low, float high) = ChartSurfaceBuilder.LadderEnds(limit);
+        Assert.True(
+            window.Y >= low && window.Top <= high && window.Height > limit.Height * 10f,
+            $"the plot shows {window.Y} to {window.Top} and the ladder reaches {low} to {high}");
+
+        // A notch more is not taken, and a notch in is.
+        Assert.Equal(withControlToo, session.WheelView(-1f, keys, inside));
+        RectF more = view.DrawingSpaceWindow();
+        Assert.True(more.Y == window.Y && more.Top == window.Top, $"a notch more moved the prices to {more.Y}-{more.Top}");
+
+        DrawingFixture.Paint(session, out ChartSurface surface, ChartWidth, ChartHeight).Dispose();
+        PaneSurface pane = surface.Panes[0];
+        float[] labels = pane.YLabels.Select(label => label.Value).OrderBy(value => value).ToArray();
+        Assert.True(labels.Length >= pane.PlotArea.Height / LeastPixelsALabel, $"{labels.Length} labels in a plot {pane.PlotArea.Height} high");
+        float step = labels[1] - labels[0];
+        Assert.True(
+            labels[0] >= 0f && labels[0] - window.Y <= step * 1.01f && window.Top - labels[^1] <= step * 1.01f,
+            $"the labels run {labels[0]} to {labels[^1]} and the plot {window.Y} to {window.Top}");
+
+        Assert.True(session.WheelView(1f, keys, inside));
+        Assert.True(view.DrawingSpaceWindow().Height < window.Height);
+    }
+
+    // A plot zoomed out as far as it goes has a label at least this often.
+    private const float LeastPixelsALabel = 50f;
+
+    [Fact]
+    public void A_plot_dragged_past_the_ladders_reach_has_its_grid_and_labels_as_far_as_the_reach_and_no_further()
+    {
+        AnalysisSession session = Bundled(out ChartHostBinding host);
+        session.ApplyFit(host.Binding!);
+        ChartViewState view = session.View;
+        RectF limit = view.DisplayLimit;
+        (_, float high) = ChartSurfaceBuilder.LadderEnds(limit);
+
+        // With the limit off: off the bars, and up until the reach's end
+        // is inside the plot.
+        session.SetLimitedView(false);
+        session.DragView(new Pt(-(view.PlotArea.Width + 200f), 0f), free: true);
+        for (int drag = 0; drag < 400 && view.DrawingSpaceWindow().Top < high + (limit.Height * 0.3f); drag++)
+        {
+            session.DragView(new Pt(0f, 50f), free: true);
+        }
+
+        RectF window = view.DrawingSpaceWindow();
+        Assert.True(window.Y < high && window.Top > high + (limit.Height * 0.2f), $"the plot shows {window.Y} to {window.Top} and the reach ends at {high}");
+
+        DrawingFixture.Paint(session, out ChartSurface surface, ChartWidth, ChartHeight).Dispose();
+        PaneSurface pane = surface.Panes[0];
+        Assert.NotEmpty(pane.YLabels);
+        Assert.All(pane.YLabels, label => Assert.True(label.Value <= high + 0.0001f, $"a label reads{label.Text}"));
+        Assert.All(pane.GridLines, line => Assert.True(Math.Max(line.Y1, line.Y2) <= high + 0.0001f, $"a grid line runs {line.Y1} to {line.Y2}"));
+    }
+
+    [Fact]
+    public void A_series_near_nought_zooms_out_no_lower_than_nought_and_dragged_under_it_has_no_label_or_level_line_there()
+    {
+        AppConst.InitAppSettings();
+        var session = new AnalysisSession(Symbol.GBPUSD);
+        session.SetChartShift(false);
+        var start = new DateTime(2010, 12, 30, 10, 0, 0);
+        session.LoadBars(Enumerable.Range(0, 400).Select(i =>
+        {
+            double middle = 1.0 + (0.4 * Math.Sin(i / 20.0));
+            return new Bar(start.AddMinutes(i), middle, middle + 0.05, middle - 0.05, middle + 0.01, 10);
+        }).ToList());
+        var host = new ChartHostBinding();
+        host.Bind(session, ChartHeight);
+        DrawingFixture.Paint(session, out _, ChartWidth, ChartHeight).Dispose();
+        session.ApplyFit(host.Binding!);
+        ChartViewState view = session.View;
+        RectF limit = view.DisplayLimit;
+        Assert.True(limit.Y > 0.2f && limit.Y - (limit.Height * ChartSurfaceBuilder.LadderReach) < -5f, "nought is beyond the ladder's reach");
+
+        // Nought is nearer than the reach here, and the zoom stops at it.
+        var inside = new Pt(view.PlotArea.X + 100f, view.PlotArea.Y + 100f);
+        var shift = new GestureModifiers(false, true);
+        for (int notch = 0; notch < 24; notch++)
+        {
+            session.WheelView(-1f, shift, inside);
+        }
+
+        RectF zoomed = view.DrawingSpaceWindow();
+        Assert.True(zoomed.Y >= 0f && zoomed.Y < limit.Y * 0.5f, $"the plot's lowest price is {zoomed.Y}");
+        Assert.False(session.WheelView(-1f, shift, inside));
+
+        // With the limit off the plot is dragged off the bars and down,
+        // to where it shows prices under nought.
+        session.SetLimitedView(false);
+        session.DragView(new Pt(-(view.PlotArea.Width + 200f), 0f), free: true);
+        session.DragView(new Pt(0f, -200f), free: true);
+        RectF window = view.DrawingSpaceWindow();
+        Assert.True(window.Y < -0.3f && window.Top > 0.5f, $"the plot shows {window.Y} to {window.Top}");
+
+        DrawingFixture.Paint(session, out ChartSurface surface, ChartWidth, ChartHeight).Dispose();
+        PaneSurface pane = surface.Panes[0];
+        float[] labels = pane.YLabels.Select(label => label.Value).OrderBy(value => value).ToArray();
+        Assert.True(labels.Length > 2);
+        float step = labels[1] - labels[0];
+
+        // Down to nought and no lower, and on up to the plot's top.
+        Assert.True(labels[0] >= 0f && labels[0] <= step * 1.01f, $"the lowest label is {labels[0]}");
+        Assert.True(window.Top - labels[^1] <= step * 1.01f, $"the highest label is {labels[^1]} and the plot's top {window.Top}");
+        Assert.All(pane.YLabels, label => Assert.DoesNotContain('-', label.Text));
+        Assert.All(pane.GridLines, line => Assert.True(Math.Min(line.Y1, line.Y2) >= -0.0001f, $"a grid line runs {line.Y1} to {line.Y2}"));
+    }
+
+    [Fact]
+    public void A_plot_dragged_far_from_its_bars_and_zoomed_in_there_still_paints_and_has_no_ladder_so_far_off()
+    {
+        AnalysisSession session = Bundled(out ChartHostBinding host);
+        session.ApplyFit(host.Binding!);
+        ChartViewState view = session.View;
+        var inside = new Pt(view.PlotArea.X + 100f, view.PlotArea.Y + 100f);
+        var shift = new GestureModifiers(false, true);
+
+        // With the limit off: off the bars, zoomed out as far as that
+        // goes, dragged up by more drags than a hand makes, taken as
+        // one, and a hundred notches in again.
+        session.SetLimitedView(false);
+        session.DragView(new Pt(-(view.PlotArea.Width + 200f), 0f), free: true);
+        for (int notch = 0; notch < 100; notch++)
+        {
+            session.WheelView(-1f, shift, inside);
+        }
+
+        session.DragView(new Pt(0f, 60000000f), free: true);
+        for (int notch = 0; notch < 100; notch++)
+        {
+            session.WheelView(1f, shift, inside);
+        }
+
+        RectF window = view.DrawingSpaceWindow();
+        Assert.True(Math.Abs(window.Y) > 150000f && window.Height < 1f, $"the plot shows {window.Y} to {window.Top}");
+
+        // Counting from the bars' prices to there by the ladder's step
+        // would never end: a number that large does not take the step.
+        ChartSurface? surface = null;
+        var paint = new Thread(() => DrawingFixture.Paint(session, out surface, ChartWidth, ChartHeight).Dispose()) { IsBackground = true };
+        paint.Start();
+        Assert.True(paint.Join(TimeSpan.FromSeconds(30)), "the paint did not return");
+        Assert.Empty(surface!.Panes[0].YLabels);
+        Assert.True(surface.Panes[0].GridLines.Count <= 200, $"{surface.Panes[0].GridLines.Count} grid lines");
     }
 
     [Fact]

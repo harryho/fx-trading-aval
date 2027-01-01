@@ -185,8 +185,9 @@ public class ChartInteractionTests
 
         WheelDecision shift = WheelDispatch.Decide(state, 1f, new GestureModifiers(false, true), pointer);
         Assert.Equal(WheelAction.ZoomVertical, shift.Action);
-        Assert.Equal(corner.X, shift.Anchor.X, 5);
-        Assert.Equal(corner.Y, shift.Anchor.Y, 5);
+        Assert.Equal(window.X, shift.Anchor.X, 5);
+        Assert.Equal(window.Y + (window.Height / 2f), shift.Anchor.Y, 5);
+        Assert.True(shift.Anchor.Y < corner.Y - (window.Height / 4f), "the prices are zoomed about the plot's top");
 
         WheelDecision both = WheelDispatch.Decide(state, 1f, new GestureModifiers(true, true), pointer);
         Assert.Equal(WheelAction.ZoomBoth, both.Action);

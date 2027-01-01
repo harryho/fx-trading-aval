@@ -44,9 +44,16 @@ public sealed partial class AnalysisSession
                 return false;
             case WheelAction.ZoomVertical:
                 // The prices alone, by the trader's own hand: they stay as
-                // he set them until the bars in view next change.
+                // he set them until he next moves the view across, or the
+                // plot grows too narrow for its bars.
+                if (!ZoomPrices(decision.Anchor, decision.Scale))
+                {
+                    return false;
+                }
+
                 _viewIsAsStopLeftIt = false;
-                View.ZoomVertical(decision.Anchor, decision.Scale);
+                RectF set = View.DrawingSpaceWindow();
+                _tradersPrices = (set.Y, set.Top);
                 return true;
             case WheelAction.Pan:
                 View.PanAcross(decision.PanVector, View.LimitedView);
@@ -58,13 +65,37 @@ public sealed partial class AnalysisSession
                 // The trader chose this zoom's centre, so the bar under
                 // the pointer stays there and the series' end need not.
                 View.ZoomAcross(decision.Anchor, decision.Scale, endKept: false);
-                View.ZoomVertical(decision.Anchor, decision.Scale);
+                ZoomPrices(decision.Anchor, decision.Scale);
                 break;
         }
 
         _viewIsAsStopLeftIt = false;
         FitPrices();
         return true;
+    }
+
+    /// <summary>
+    /// A zoom of the prices about a centre. One that would show prices
+    /// the grid and the labels are never carried to is not taken, so no
+    /// zoom leaves the plot bare. The answer is whether it was taken.
+    /// </summary>
+    private bool ZoomPrices(Pt centre, float factor)
+    {
+        if (factor < 1f && ShowsPastTheLadder(centre, factor))
+        {
+            return false;
+        }
+
+        View.ZoomVertical(centre, factor);
+        return true;
+    }
+
+    private bool ShowsPastTheLadder(Pt centre, float factor)
+    {
+        RectF window = View.DrawingSpaceWindow();
+        (float low, float high) = ChartSurfaceBuilder.LadderEnds(View.DisplayLimit);
+        return centre.Y - ((centre.Y - window.Y) / factor) < low
+            || centre.Y + ((window.Top - centre.Y) / factor) > high;
     }
 
     /// <summary>
@@ -82,12 +113,14 @@ public sealed partial class AnalysisSession
     /// <summary>
     /// Whether a drag and a wheel step are held to the chart's bars.
     /// Held again after it was not, the view is brought back to them
-    /// where it stands.
+    /// where it stands. Set to what it already is, it moves nothing: a
+    /// session shown again is told its limit anew.
     /// </summary>
     public void SetLimitedView(bool limited)
     {
+        bool heldAgain = limited && !View.LimitedView;
         View.LimitedView = limited;
-        if (limited)
+        if (heldAgain)
         {
             DragView(default, free: false);
         }
@@ -113,6 +146,7 @@ public sealed partial class AnalysisSession
     public bool SyncView(PixelRect plotArea, RectF displayLimit)
     {
         float inView = View.DrawingSpaceWindow().Width;
+        RectF limit = View.DisplayLimit;
         bool followed = View.SyncGeometry(plotArea, displayLimit);
 
         // The same bars spread over another width are as many as they
@@ -120,6 +154,13 @@ public sealed partial class AnalysisSession
         if (followed && Math.Abs(View.DrawingSpaceWindow().Width - inView) > View.Pitch / 2f)
         {
             FitPrices();
+        }
+        else if (_tradersPrices is not null && (limit.Y != displayLimit.Y || limit.Height != displayLimit.Height))
+        {
+            // The view counts its prices from the limit's, so a limit a
+            // new bar has moved would move the prices he set.
+            FollowPrices();
+            followed = true;
         }
 
         return followed;

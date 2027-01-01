@@ -83,7 +83,11 @@ public static class WheelDispatch
 
         if (modifiers.Shift)
         {
-            return new WheelDecision(WheelAction.ZoomVertical, corner, new Pt(0f, 0f), scale);
+            // The source zooms the prices about the plot's top, which can
+            // never bring a price over the top into view. About the
+            // middle, a zoom out shows more both over and under.
+            var middle = new Pt(window.X, window.Y + (window.Height / 2f));
+            return new WheelDecision(WheelAction.ZoomVertical, middle, new Pt(0f, 0f), scale);
         }
 
         return new WheelDecision(WheelAction.Pan, pointerPixel, new Pt(-delta, 0f), scale);

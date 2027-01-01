@@ -27,6 +27,18 @@ public sealed partial class AnalysisSession
     // trader's, until he moves it.
     private bool _viewIsAsStopLeftIt;
 
+    // The prices the trader zoomed the plot to. They stand until he
+    // moves the view across, the plot grows too narrow for its bars, or
+    // other bars come under the view: a bar a replay plays, and a paint,
+    // leave them be.
+    private (float Low, float High)? _tradersPrices;
+
+    /// <summary>
+    /// Drops the prices the trader zoomed to. A replay that goes back to
+    /// its start shows bars that may lie far from them.
+    /// </summary>
+    internal void ForgetTradersPrices() => _tradersPrices = null;
+
     /// <summary>
     /// Whether the chart keeps room right of its newest bar, so the
     /// newest bar, the bar a replay is forming and the marks at it are

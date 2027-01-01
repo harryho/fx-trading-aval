@@ -688,6 +688,169 @@ public class SessionReplayTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Prices_the_trader_zoomed_to_stay_through_a_replays_bars_and_go_back_to_the_bars_when_he_moves_the_view(bool scrolledBack)
+    {
+        AnalysisSession session = Fitted(out ChartHostBinding host);
+        ChartViewState view = session.View;
+        Assert.True(session.Replay.StepBar());
+        Painted(session, host);
+        if (scrolledBack)
+        {
+            session.DragView(new Pt(200f, 0f), free: false);
+            Assert.False(view.EndsAtTheLimit);
+        }
+
+        RectF fitted = view.DrawingSpaceWindow();
+
+        // Sixteen notches of the wheel with Shift held, about the plot's
+        // middle: prices over the highest played and under the lowest.
+        var inside = new Pt(view.PlotArea.X + 100f, view.PlotArea.Y + 100f);
+        for (int notch = 0; notch < 16; notch++)
+        {
+            Assert.True(session.WheelView(-1f, new GestureModifiers(false, true), inside));
+        }
+
+        RectF set = view.DrawingSpaceWindow();
+        Assert.True(set.Top > view.DisplayLimit.Top + 0.005f && set.Y < view.DisplayLimit.Y - 0.005f);
+        Assert.Equal(fitted.Y + (fitted.Height / 2f), set.Y + (set.Height / 2f), 4);
+
+        // Forty bars, one of them a spike that lifts the highest price
+        // played: each is followed across, unless the view is scrolled
+        // back, and the prices stand.
+        float highest = view.DisplayLimit.Top;
+        for (int bar = 0; bar < 40; bar++)
+        {
+            Assert.True(session.Replay.StepBar());
+            Painted(session, host);
+            RectF window = view.DrawingSpaceWindow();
+            Assert.True(
+                Math.Abs(window.Y - set.Y) <= 0.00002f && Math.Abs(window.Top - set.Top) <= 0.00002f,
+                $"bar {bar}: the prices went from {set.Y:0.00000}-{set.Top:0.00000} to {window.Y:0.00000}-{window.Top:0.00000}");
+            Assert.True(view.EndsAtTheLimit != scrolledBack, $"bar {bar}: the view is not where it was across");
+        }
+
+        Assert.True(view.DisplayLimit.Top > highest + 0.0005f, "no bar lifted the highest price played");
+
+        // He drags the view: the prices are the bars' again.
+        session.DragView(new Pt(40f, 0f), free: false);
+        RectF back = view.DrawingSpaceWindow();
+        Assert.True(back.Top <= view.DisplayLimit.Top + 0.00002f && back.Y >= view.DisplayLimit.Y - 0.00002f);
+        AssertTheBarsInViewAreWhole(session);
+    }
+
+    public enum Route
+    {
+        ARestart,
+        AStop,
+        AnotherPeriod,
+        AReload,
+        FitScreen,
+        End,
+        TheLimitPutBackOn,
+    }
+
+    [Theory]
+    [InlineData(Route.ARestart, 3)]
+    [InlineData(Route.ARestart, -60)]
+    [InlineData(Route.AStop, 3)]
+    [InlineData(Route.AStop, -60)]
+    [InlineData(Route.AnotherPeriod, 3)]
+    [InlineData(Route.AReload, 3)]
+    [InlineData(Route.FitScreen, 3)]
+    [InlineData(Route.End, 3)]
+    [InlineData(Route.TheLimitPutBackOn, 3)]
+    public void Prices_the_trader_zoomed_to_are_forgotten_where_other_bars_come_under_the_view_or_a_fit_is_asked_for(Route route, int notches)
+    {
+        AnalysisSession session = Fitted(out ChartHostBinding host);
+        ChartViewState view = session.View;
+
+        // A replay played to its end: its last bars lie well over the
+        // ones it began with.
+        Assert.True(session.Replay.StepBar());
+        while (!session.Replay.AtEnd)
+        {
+            Assert.True(session.Replay.StepBar());
+        }
+
+        Painted(session, host);
+        var inside = new Pt(view.PlotArea.X + 100f, view.PlotArea.Y + 100f);
+        for (int notch = 0; notch < Math.Abs(notches); notch++)
+        {
+            session.WheelView(Math.Sign(notches), new GestureModifiers(false, true), inside);
+        }
+
+        RectF set = view.DrawingSpaceWindow();
+        Painted(session, host);
+        Assert.Equal(set.Y, view.DrawingSpaceWindow().Y, 5);
+        Assert.Equal(set.Top, view.DrawingSpaceWindow().Top, 5);
+
+        switch (route)
+        {
+            case Route.ARestart:
+                Assert.True(session.Replay.Restart());
+                break;
+            case Route.AStop:
+                session.Replay.Stop();
+                break;
+            case Route.AnotherPeriod:
+                session.SetPeriod(Interval.MIN5);
+                break;
+            case Route.AReload:
+                session.LoadBars(DrawingFixture.BundledBars());
+                break;
+            case Route.FitScreen:
+                session.FitView();
+                break;
+            case Route.End:
+                session.GoToTheNewestBar();
+                break;
+            case Route.TheLimitPutBackOn:
+                session.SetLimitedView(false);
+                Assert.Equal(set.Top, view.DrawingSpaceWindow().Top, 5);
+                session.SetLimitedView(true);
+                break;
+        }
+
+        Painted(session, host);
+        RectF window = view.DrawingSpaceWindow();
+        RectF limit = view.DisplayLimit;
+        Assert.True(
+            window.Y >= limit.Y - 0.00002f && window.Top <= limit.Top + 0.00002f,
+            $"the plot shows {window.Y:0.00000} to {window.Top:0.00000} and the bars have {limit.Y:0.00000} to {limit.Top:0.00000}");
+        Assert.False(Math.Abs(window.Y - set.Y) <= 0.00002f && Math.Abs(window.Top - set.Top) <= 0.00002f, "the prices are still the ones he zoomed to");
+        AssertTheBarsInViewAreWhole(session);
+    }
+
+    [Fact]
+    public void The_limit_told_again_as_it_is_leaves_the_prices_the_trader_zoomed_to()
+    {
+        AnalysisSession session = Fitted(out ChartHostBinding host);
+        ChartViewState view = session.View;
+        var inside = new Pt(view.PlotArea.X + 100f, view.PlotArea.Y + 100f);
+        for (int notch = 0; notch < 6; notch++)
+        {
+            Assert.True(session.WheelView(-1f, new GestureModifiers(false, true), inside));
+        }
+
+        RectF set = view.DrawingSpaceWindow();
+
+        // A session shown again is told the workspace's limit, which it
+        // has already.
+        session.SetLimitedView(true);
+        Painted(session, host);
+        Assert.Equal(set.Y, view.DrawingSpaceWindow().Y, 5);
+        Assert.Equal(set.Top, view.DrawingSpaceWindow().Top, 5);
+
+        session.SetLimitedView(false);
+        session.SetLimitedView(false);
+        Painted(session, host);
+        Assert.Equal(set.Y, view.DrawingSpaceWindow().Y, 5);
+        Assert.Equal(set.Top, view.DrawingSpaceWindow().Top, 5);
+    }
+
+    [Theory]
     [InlineData(StoodAt.ItsNewestBar)]
     [InlineData(StoodAt.ItsNewestBarWithTheChartShiftOff)]
     [InlineData(StoodAt.BarsTheTraderScrolledBackTo)]

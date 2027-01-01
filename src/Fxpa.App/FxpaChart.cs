@@ -369,7 +369,9 @@ public sealed class FxpaChart : Control
             RepaintPointer();
         }
 
-        if (_dragging)
+        // A press that wobbles within the slop is a click and drags
+        // nothing; past it the drag takes the whole way from the press.
+        if (_dragging && _pressDragged)
         {
             bool free = e.KeyModifiers.HasFlag(KeyModifiers.Control);
             _host.Session?.DragView(ToPt(position - _dragLast), free);
