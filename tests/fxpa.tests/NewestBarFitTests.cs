@@ -31,7 +31,7 @@ public class NewestBarFitTests
     /// 640 to 1,920 and the zooms above, and which of them left the
     /// newest bar outside the plot's prices.
     /// </summary>
-    private static (int Ended, List<string> Cut) Sweep(IReadOnlyList<Bar> bars, Interval period)
+    private static (int Ended, List<string> Cut) Sweep(IReadOnlyList<Bar> bars, Interval period, bool chartShift)
     {
         int ended = 0;
         var cut = new List<string>();
@@ -40,6 +40,7 @@ public class NewestBarFitTests
             var session = new AnalysisSession(Symbol.GBPUSD);
             session.LoadBars(bars);
             session.SetPeriod(period);
+            session.SetChartShift(chartShift);
             var host = new ChartHostBinding();
             host.Bind(session, 540);
             DrawingFixture.Paint(session, out _, width, 540).Dispose();
@@ -72,14 +73,18 @@ public class NewestBarFitTests
         return (ended, cut);
     }
 
-    [Fact]
-    public void A_view_that_ends_at_the_newest_bar_keeps_that_bar_inside_its_prices()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_view_that_ends_at_the_newest_bar_keeps_that_bar_inside_its_prices(bool chartShift)
     {
         AppConst.InitAppSettings();
 
         // The daily series' newest bar carries the high of the bars
-        // beside it, so a fit that leaves it out cuts it.
-        (int ended, List<string> cut) = Sweep(DrawingFixture.BundledBars(), Interval.DAY1);
+        // beside it, so a fit that leaves it out cuts it. With the chart
+        // shift off the plot's right edge is the newest bar's, which is
+        // where the count can round one bar short.
+        (int ended, List<string> cut) = Sweep(DrawingFixture.BundledBars(), Interval.DAY1, chartShift);
 
         Assert.True(ended > 2000, $"only {ended} views ended at the newest bar");
         Assert.True(cut.Count == 0, $"{cut.Count} of {ended} views cut the newest bar; the first: {(cut.Count > 0 ? cut[0] : "")}");
