@@ -622,6 +622,71 @@ public class SessionReplayTests
         Assert.True(to.Y < view.DisplayLimit.Top);
     }
 
+    /// <summary>
+    /// The most the plot's highest price moves from one bar of these
+    /// replays to the next: twenty-five pips. The bars alone move it
+    /// nineteen, at a spike twenty-two bars in.
+    /// </summary>
+    private const float MostTheTopMovesInABar = 0.0025f;
+
+    [Theory]
+    [InlineData(2639, 1.5520f, 2740, 1.5700f, DrawingKind.Segment, true)]
+    [InlineData(2620, 1.5530f, 2670, 1.5750f, DrawingKind.Segment, true)]
+    [InlineData(2639, 1.5560f, 2680, 1.5700f, DrawingKind.Segment, true)]
+    [InlineData(2639, 1.5560f, 2680, 1.5700f, DrawingKind.Segment, false)]
+    [InlineData(2610, 1.5490f, 3040, 1.5750f, DrawingKind.FibonacciRetracement, true)]
+    public void A_drawing_that_climbs_over_the_prices_a_replay_has_played_neither_lifts_the_plot_over_them_nor_makes_it_jump(
+        int fromBar, float fromPrice, int toBar, float toPrice, DrawingKind kind, bool shift)
+    {
+        AnalysisSession session = Fitted(out ChartHostBinding host);
+        session.SetChartShift(shift);
+        Painted(session, host);
+        ChartViewState view = session.View;
+
+        // Drawn on the whole history, scrolled back and with every price
+        // on the plot: from the day before the last, or the last day's
+        // first bars, up over every price played by then.
+        session.DragView(new Pt(toBar > 3000 ? 110f : 260f, 0f), free: false);
+        RectF back = view.DrawingSpaceWindow();
+        view.ZoomVertical(new Pt(0f, back.Y + back.Height / 2f), 0.15f);
+        DrawingFixture.Build(
+            session,
+            kind,
+            view.PixelAt(new Pt(fromBar * view.Pitch, fromPrice)),
+            view.PixelAt(new Pt(toBar * view.Pitch, toPrice)));
+        session.GoToTheNewestBar();
+        Painted(session, host);
+
+        bool taken = false;
+        float top = float.NaN;
+        for (int step = 0; step < 120; step++)
+        {
+            Assert.True(session.Replay.StepBar());
+            Painted(session, host);
+
+            RectF limit = view.DisplayLimit;
+            RectF window = view.DrawingSpaceWindow();
+            Assert.True(
+                window.Top <= limit.Top + 0.00002f && window.Y >= limit.Y - 0.00002f,
+                $"bar {step}: the plot shows {window.Y:0.0000} to {window.Top:0.0000} and the chart has bars for {limit.Y:0.0000} to {limit.Top:0.0000}");
+            if (step > 0)
+            {
+                Assert.True(
+                    Math.Abs(window.Top - top) <= MostTheTopMovesInABar,
+                    $"bar {step}: the plot's highest price went from {top:0.0000} to {window.Top:0.0000}");
+            }
+
+            int first = (int)(window.X / view.Pitch);
+            Assert.True(ChartScale.TryPriceRange(session.Bars, first, session.Bars.Count, out _, out float high));
+            taken = taken || window.Top > high + 0.0001f;
+            top = window.Top;
+            AssertTheBarsInViewAreWhole(session);
+        }
+
+        // The drawing did widen the prices, as far as the chart had bars.
+        Assert.True(taken, "the drawing never widened the prices in view");
+    }
+
     [Theory]
     [InlineData(StoodAt.ItsNewestBar)]
     [InlineData(StoodAt.ItsNewestBarWithTheChartShiftOff)]

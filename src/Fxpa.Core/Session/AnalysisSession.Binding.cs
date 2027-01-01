@@ -164,7 +164,8 @@ public sealed partial class AnalysisSession
     /// Scales the prices to the bars the plot shows: their range by the
     /// rule the display limit is built with, widened to take in a
     /// retracement or a text that stands among them, and a segment as
-    /// far as the plot shows it across. With no bar in view
+    /// far as the plot shows it across, none of them past the prices
+    /// the display limit has. With no bar in view
     /// the vertical scale stays as it is. The fit ends with this, and so
     /// does each of the session's moves that changes the bars in view, as
     /// the source ends each step of its wheel and of a drag.
@@ -224,8 +225,12 @@ public sealed partial class AnalysisSession
             bool among = left < toX && fromX < right && limit.Y < toY && fromY < limit.Top;
             if (among)
             {
-                low = Math.Min(low, fromY);
-                high = Math.Max(high, toY);
+                // The source follows a drawing to any price. Here it is
+                // followed as far as the chart has bars for: past them
+                // the candles are squeezed to make room for it, and a
+                // line that comes into view makes the whole scale jump.
+                low = Math.Min(low, Math.Max(fromY, limit.Y));
+                high = Math.Max(high, Math.Min(toY, limit.Top));
             }
         }
 

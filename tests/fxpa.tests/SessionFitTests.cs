@@ -6,6 +6,7 @@ using Fxpa.Core.Charting;
 using Fxpa.Core.Data;
 using Fxpa.Core.Drawings;
 using Fxpa.Core.Session;
+using SkiaSharp;
 using Xunit;
 
 namespace fxpa.tests;
@@ -15,7 +16,9 @@ namespace fxpa.tests;
 /// chart host: the range of the bars in view by the rule the display limit
 /// is built with, widened to take in a retracement or a text that
 /// stands among those bars and a segment as far as the plot shows it
-/// across - and by nothing else.
+/// across, none of them past the prices the series has - and by
+/// nothing else. Past those prices the plot still has its grid and its
+/// labels, from its top to its bottom.
 /// </summary>
 public class SessionFitTests
 {
@@ -334,6 +337,231 @@ public class SessionFitTests
         (float low, float high) = RangeOf(session.Bars, first, session.Bars.Count);
         AssertNear(low, window.Y);
         AssertNear(high, window.Top);
+    }
+
+    [Fact]
+    public void A_falling_segment_that_runs_out_of_the_plots_left_side_widens_the_fitted_prices_down_to_its_end_in_view()
+    {
+        AnalysisSession session = Bundled(out ChartHostBinding host);
+        session.ApplyFit(host.Binding!);
+        ChartViewState view = session.View;
+        RectF limit = view.DisplayLimit;
+        RectF fitted = view.DrawingSpaceWindow();
+
+        // A resistance line: from over the middle of the series' prices,
+        // among the oldest bars in view, down to near the lowest of them,
+        // a hundred bars short of the newest.
+        view.ZoomVertical(new Pt(0f, fitted.Y + fitted.Height / 2f), 0.2f);
+        DrawingFixture.Build(
+            session,
+            DrawingKind.Segment,
+            view.PixelAt(new Pt(fitted.X + 50f * view.Pitch, limit.Y + limit.Height * 0.60f)),
+            view.PixelAt(new Pt(limit.Right - 100f * view.Pitch, limit.Y + limit.Height * 0.05f)));
+        IReadOnlyList<Pt> ends = session.Drawings.Placements()[0].Points;
+        Pt older = ends[0].X < ends[1].X ? ends[0] : ends[1];
+        Pt newer = ends[0].X < ends[1].X ? ends[1] : ends[0];
+
+        session.ZoomView(default, 2f);
+        session.ZoomView(default, 2f);
+        RectF window = view.DrawingSpaceWindow();
+        Assert.True(older.X < window.X && newer.X > window.X && newer.X < window.Right);
+
+        int first = (int)(window.X / view.Pitch);
+        (float low, float high) = RangeOf(session.Bars, first, session.Bars.Count);
+        float atTheSide = older.Y + (newer.Y - older.Y) * (window.X - older.X) / (newer.X - older.X);
+        Assert.True(
+            newer.Y < low - limit.Height * 0.05f && atTheSide > newer.Y + limit.Height * 0.02f && atTheSide < high,
+            "the line does not come in over its lower end and end under the bars in view");
+
+        // The lower end is the one in view, and the prices reach down to
+        // it whichever end the line was begun at.
+        AssertNear(newer.Y, window.Y);
+        AssertNear(high, window.Top);
+    }
+
+    [Fact]
+    public void A_vertical_segment_that_runs_under_every_price_of_the_series_widens_the_fitted_prices_down_to_the_lowest_and_no_further()
+    {
+        AnalysisSession session = Bundled(out ChartHostBinding host);
+        session.ApplyFit(host.Binding!);
+        ChartViewState view = session.View;
+        RectF limit = view.DisplayLimit;
+        RectF fitted = view.DrawingSpaceWindow();
+        Assert.True(fitted.Y > limit.Y + limit.Height * 0.05f, "the bars in view reach the series' lowest price");
+
+        view.ZoomVertical(new Pt(0f, fitted.Y + fitted.Height / 2f), 0.1f);
+        Pt head = view.PixelAt(new Pt(fitted.X + fitted.Width / 2f, fitted.Y + fitted.Height / 2f));
+        Pt foot = view.PixelAt(new Pt(fitted.X + fitted.Width / 2f, limit.Y - 0.02f));
+        DrawingFixture.Build(session, DrawingKind.Segment, head, new Pt(head.X, foot.Y));
+        IReadOnlyList<Pt> ends = session.Drawings.Placements()[0].Points;
+        Assert.Equal(ends[0].X, ends[1].X);
+        Assert.True(ends.Min(end => end.Y) < limit.Y - 0.01f, "the segment stops at the series' own prices");
+
+        session.FitView();
+
+        // Followed down as far as the chart has a bar for: under that
+        // there is nothing to read the segment against.
+        RectF window = view.DrawingSpaceWindow();
+        AssertNear(limit.Y, window.Y);
+        AssertNear(fitted.Top, window.Top);
+    }
+
+    [Fact]
+    public void A_segment_begun_in_the_room_before_the_first_bar_is_taken_in_from_where_it_begins()
+    {
+        AnalysisSession session = Bundled(out ChartHostBinding host);
+        session.ApplyFit(host.Binding!);
+        ChartViewState view = session.View;
+        RectF limit = view.DisplayLimit;
+
+        // With the limit off, the view is dragged back until the first
+        // bar stands a hundred and twenty pixels into the plot.
+        session.SetLimitedView(false);
+        float firstBarAt = view.PixelAt(new Pt(0f, limit.Y)).X;
+        session.DragView(new Pt(view.PlotArea.X + 120f - firstBarAt, 0f), free: true);
+        RectF dragged = view.DrawingSpaceWindow();
+        Assert.True(dragged.X < -100f / view.ViewZoom, "the plot does not begin before the first bar");
+
+        (float low, float high) = RangeOf(session.Bars, 0, (int)(dragged.Right / view.Pitch));
+        Assert.True(high < limit.Top - limit.Height * 0.2f, "the oldest bars reach the series' highest price");
+
+        // A line from over those bars, in the room before the first of
+        // them, down into them.
+        view.ZoomVertical(new Pt(0f, dragged.Y + dragged.Height / 2f), 0.2f);
+        DrawingFixture.Build(
+            session,
+            DrawingKind.Segment,
+            new Pt(view.PlotArea.X + 20f, view.PixelAt(new Pt(0f, high + limit.Height * 0.15f)).Y),
+            new Pt(view.PlotArea.X + 420f, view.PixelAt(new Pt(0f, (low + high) / 2f)).Y));
+        IReadOnlyList<Pt> ends = session.Drawings.Placements()[0].Points;
+        Pt begun = ends[0].X < ends[1].X ? ends[0] : ends[1];
+        Pt ended = ends[0].X < ends[1].X ? ends[1] : ends[0];
+        float atTheFirstBar = begun.Y + (ended.Y - begun.Y) * (0f - begun.X) / (ended.X - begun.X);
+        Assert.True(begun.X < 0f && begun.Y > atTheFirstBar + limit.Height * 0.02f && begun.Y < limit.Top);
+
+        session.DragView(new Pt(-1f, 0f), free: true);
+
+        // The plot shows the line from its own beginning, so the prices
+        // reach up to that and not only to where it meets the first bar.
+        RectF window = view.DrawingSpaceWindow();
+        Assert.True(window.X < begun.X);
+        AssertNear(begun.Y, window.Top);
+        AssertNear(low, window.Y);
+    }
+
+    [Fact]
+    public void A_segment_that_comes_in_by_the_plots_side_from_over_every_price_of_the_series_widens_the_fitted_prices_up_to_the_highest_and_no_further()
+    {
+        AnalysisSession session = Bundled(out ChartHostBinding host);
+        session.ApplyFit(host.Binding!);
+        ChartViewState view = session.View;
+        RectF limit = view.DisplayLimit;
+        RectF fitted = view.DrawingSpaceWindow();
+
+        // Zoomed far out, a line from well over the series' highest
+        // price, among the oldest bars in view, down into the bars a
+        // hundred short of the newest.
+        view.ZoomVertical(new Pt(0f, fitted.Y + fitted.Height / 2f), 0.1f);
+        DrawingFixture.Build(
+            session,
+            DrawingKind.Segment,
+            view.PixelAt(new Pt(fitted.X + 50f * view.Pitch, limit.Top + 0.08f)),
+            view.PixelAt(new Pt(limit.Right - 100f * view.Pitch, fitted.Y + fitted.Height / 2f)));
+        IReadOnlyList<Pt> ends = session.Drawings.Placements()[0].Points;
+        Pt older = ends[0].X < ends[1].X ? ends[0] : ends[1];
+        Pt newer = ends[0].X < ends[1].X ? ends[1] : ends[0];
+
+        // One step of the zoom leaves the newest half of those bars in
+        // view. The line crosses the plot's left side over every price
+        // the chart has a bar for.
+        session.ZoomView(default, 2f);
+        RectF window = view.DrawingSpaceWindow();
+        float atTheSide = older.Y + (newer.Y - older.Y) * (window.X - older.X) / (newer.X - older.X);
+        Assert.True(older.X < window.X && newer.X > window.X && atTheSide > limit.Top + 0.005f, "the line comes in under the series' highest price");
+
+        int first = (int)(window.X / view.Pitch);
+        (float low, float high) = RangeOf(session.Bars, first, session.Bars.Count);
+        Assert.True(high < limit.Top - 0.002f && newer.Y > low);
+        AssertNear(limit.Top, window.Top);
+        AssertNear(low, window.Y);
+    }
+
+    [Fact]
+    public void A_retracement_whole_in_view_that_reaches_over_every_price_of_the_series_widens_the_fitted_prices_up_to_the_highest_and_no_further()
+    {
+        AnalysisSession session = Bundled(out ChartHostBinding host);
+        session.ApplyFit(host.Binding!);
+        ChartViewState view = session.View;
+        RectF limit = view.DisplayLimit;
+        RectF fitted = view.DrawingSpaceWindow();
+        float across = fitted.X + fitted.Width / 2f;
+        Assert.True(fitted.Top < limit.Top - 0.002f, "the bars in view reach the series' highest price");
+
+        view.ZoomVertical(new Pt(0f, fitted.Y + fitted.Height / 2f), 0.1f);
+        DrawingFixture.Build(
+            session,
+            DrawingKind.FibonacciRetracement,
+            view.PixelAt(new Pt(across, fitted.Y + fitted.Height / 2f)),
+            view.PixelAt(new Pt(across + 400f, limit.Top + 0.03f)));
+        Assert.True(session.Drawings.Placements()[0].Points.Max(point => point.Y) > limit.Top + 0.02f);
+
+        session.FitView();
+
+        RectF window = view.DrawingSpaceWindow();
+        AssertNear(limit.Top, window.Top);
+        AssertNear(fitted.Y, window.Y);
+    }
+
+    [Theory]
+    [InlineData(0.5f, 0.2f)]
+    [InlineData(0f, 0.4f)]
+    [InlineData(1f, 0.4f)]
+    public void A_plot_that_shows_prices_past_the_series_own_has_the_grid_and_the_price_labels_from_its_top_to_its_bottom(float about, float factor)
+    {
+        AnalysisSession session = Bundled(out ChartHostBinding host);
+        session.ApplyFit(host.Binding!);
+        ChartViewState view = session.View;
+        RectF limit = view.DisplayLimit;
+        RectF fitted = view.DrawingSpaceWindow();
+        DrawingFixture.Paint(session, out ChartSurface inside, ChartWidth, ChartHeight).Dispose();
+        float[] before = inside.Panes[0].YLabels.Select(label => label.Value).ToArray();
+
+        // The prices zoomed out about the plot's middle, its bottom or
+        // its top: over the highest price, under the lowest, or both.
+        view.ZoomVertical(new Pt(0f, fitted.Y + fitted.Height * about), factor);
+        RectF window = view.DrawingSpaceWindow();
+        Assert.True(window.Top > limit.Top + limit.Height * 0.2f || window.Y < limit.Y - limit.Height * 0.2f, "the plot shows no price past the series' own");
+
+        using SKBitmap frame = DrawingFixture.Paint(session, out ChartSurface surface, ChartWidth, ChartHeight);
+        PaneSurface pane = surface.Panes[0];
+        PixelRect plot = pane.PlotArea;
+        float[] labels = pane.YLabels.Select(label => label.Value).OrderBy(value => value).ToArray();
+        float step = labels[1] - labels[0];
+        float stepInPixels = step * plot.Height / window.Height;
+
+        // The labels are a step apart from end to end, the first and the
+        // last within a step of the plot's own ends.
+        Assert.All(Enumerable.Range(1, labels.Length - 1), i => Assert.Equal(step, labels[i] - labels[i - 1], 5));
+        Assert.True(labels[0] - window.Y <= step * 1.01f && window.Top - labels[^1] <= step * 1.01f, $"the labels run {labels[0]} to {labels[^1]} and the plot {window.Y} to {window.Top}");
+        Assert.True(stepInPixels >= AxisLayout.MinimumPriceLineGap - 0.5f);
+
+        // The prices the series has keep the labels they would have at
+        // this scale with the plot inside them: multiples of the step.
+        decimal rung = (decimal)Math.Round(step, 5);
+        Assert.All(labels, value => Assert.Equal(0m, (decimal)Math.Round(value, 5) % rung));
+        Assert.Contains(labels, value => before.Any(was => Math.Abs(was - value) < 0.00001f));
+
+        // The level lines reach as far, and the upright ones run the
+        // plot's whole height.
+        float[] levels = pane.GridLines.Where(line => line.Y1 == line.Y2).Select(line => line.Y1).OrderBy(y => y).ToArray();
+        float pixel = window.Height / plot.Height;
+        Assert.True(levels[0] - window.Y <= step * 1.01f && window.Top - levels[^1] <= step * 1.01f, "the level lines stop short of the plot's ends");
+        Assert.All(
+            pane.GridLines.Where(line => line.X1 == line.X2),
+            line => Assert.True(Math.Min(line.Y1, line.Y2) <= window.Y + pixel && Math.Max(line.Y1, line.Y2) >= window.Top - pixel, "an upright line stops short"));
+        string grid = view.Appearance.Palette.GridColour;
+        Assert.True(DrawingFixture.Count(frame, grid, plot.X, plot.Y + 1f, plot.Right, plot.Y + 13f) > 0, "no grid in the plot's first rows");
+        Assert.True(DrawingFixture.Count(frame, grid, plot.X, plot.Bottom - 13f, plot.Right, plot.Bottom - 1f) > 0, "no grid in the plot's last rows");
     }
 
     [Fact]

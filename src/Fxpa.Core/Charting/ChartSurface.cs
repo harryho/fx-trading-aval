@@ -264,6 +264,7 @@ public sealed class ChartSurfaceBuilder
         RectF clip = ClipRectangle(transform, plotArea, pitch);
         float labelSpacing = AxisLayout.PriceSpacingWithRoom(
             PriceLadder.ComputeLabelSpacing(limit.Height), transform.DrawingSpaceTransform.Elements[3]);
+        RectF ladder = Ladder(limit, transform, plotArea);
 
         double maxVolume = 0d;
         foreach (Bar bar in slice)
@@ -319,12 +320,12 @@ public sealed class ChartSurfaceBuilder
             volumeMarks,
             Array.Empty<LineSegment>(),
             AxisLayout.BuildGridLines(
-                limit, clip, AxisLayout.GridVerticalSpacingInItems, pitch, labelSpacing, transform),
+                ladder, clip, AxisLayout.GridVerticalSpacingInItems, pitch, labelSpacing, transform),
             AxisLayout.BuildXAxisTicks(
                 limit, pitch, AxisLayout.XAxisLabelSpacingInItems, times, transform, plotArea,
                 request.OriginIndex),
             AxisLayout.BuildYAxisLabels(
-                limit, labelSpacing, leftMargin, request.MeasuredSampleWidth, transform, plotArea))
+                ladder, labelSpacing, leftMargin, request.MeasuredSampleWidth, transform, plotArea))
         {
             Drawings = drawings,
             OrderMarks = OrderMarkGeometry.Build(
@@ -435,6 +436,7 @@ public sealed class ChartSurfaceBuilder
         RectF clip = ClipRectangle(transform, plotArea, pitch);
         float labelSpacing = AxisLayout.PriceSpacingWithRoom(
             PriceLadder.ComputeLabelSpacing(limit.Height), transform.DrawingSpaceTransform.Elements[3]);
+        RectF ladder = Ladder(limit, transform, plotArea);
 
         var surfaces = new List<OverlaySeriesSurface>(series.Count);
         var allLines = new List<LineSegment>();
@@ -459,12 +461,12 @@ public sealed class ChartSurfaceBuilder
             Array.Empty<VolumeMark>(),
             allLines,
             AxisLayout.BuildGridLines(
-                limit, clip, AxisLayout.GridVerticalSpacingInItems, pitch, labelSpacing, transform),
+                ladder, clip, AxisLayout.GridVerticalSpacingInItems, pitch, labelSpacing, transform),
             AxisLayout.BuildXAxisTicks(
                 limit, pitch, AxisLayout.XAxisLabelSpacingInItems, null, transform, plotArea,
                 request.OriginIndex),
             AxisLayout.BuildYAxisLabels(
-                limit, labelSpacing, leftMargin, request.MeasuredSampleWidth, transform, plotArea))
+                ladder, labelSpacing, leftMargin, request.MeasuredSampleWidth, transform, plotArea))
         {
             OverlaySeries = surfaces,
             ShowXLabels = false,
@@ -557,6 +559,30 @@ public sealed class ChartSurfaceBuilder
         }
 
         return total;
+    }
+
+    /// <summary>
+    /// The values the grid's level lines and the axis's labels run over:
+    /// the display limit's, carried to the plot's own top or bottom where
+    /// the plot shows values beyond them. The source stops both at the
+    /// limit, which leaves a plot that shows more bare there. A plot that
+    /// shows no more than the limit gets the limit itself, so its lines
+    /// and labels are to the bit what they were.
+    /// </summary>
+    private static RectF Ladder(RectF limit, ChartTransform transform, PixelRect plotArea)
+    {
+        if (plotArea.Height <= 0f)
+        {
+            return limit;
+        }
+
+        RectF shown = DrawingSpace.ToDrawingSpace(transform, plotArea);
+        float perPixel = shown.Height / plotArea.Height;
+        float bottom = shown.Y < limit.Y - perPixel ? shown.Y : limit.Y;
+        float top = shown.Top > limit.Top + perPixel ? shown.Top : limit.Top;
+        return bottom == limit.Y && top == limit.Top
+            ? limit
+            : new RectF(limit.X, bottom, limit.Width, top - bottom);
     }
 
     /// <summary>
