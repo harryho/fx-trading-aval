@@ -4,8 +4,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
-using Avalonia.Platform;
 using Fxpa.Core.Charting;
 using Fxpa.Core.Data;
 using Fxpa.Core.Drawings;
@@ -49,6 +47,9 @@ public sealed class FxpaChart : Control
 
     private ChartContextMenu? _menu;
     private ChartSurface? _surface;
+    private StillLayer? _still;
+    private bool _wholeAsked;
+    private bool _pointerAsked;
     private Cursor? _crosshair;
     private Cursor? _hand;
     private Cursor? _resize;
@@ -106,7 +107,7 @@ public sealed class FxpaChart : Control
             // crosshair's toggle, unless it lands on a drawing or belongs
             // to a build.
             session.Drawings.DoubleClicked(ToPt(e.GetPosition(this)));
-            InvalidateVisual();
+            Repaint();
             ViewChanged?.Invoke(this);
         };
     }
@@ -130,13 +131,20 @@ public sealed class FxpaChart : Control
     public ChartSurface? Surface => _surface;
 
     /// <summary>
+    /// How many times the part of the chart that stays while the
+    /// pointer moves has been painted. A frame that only follows the
+    /// pointer leaves the count as it was.
+    /// </summary>
+    public int StillPaints { get; private set; }
+
+    /// <summary>
     /// Runs one of the chart menu's items, as a click on it does; the
     /// main menu, the tool row and the keys come through here.
     /// </summary>
     public void RunMenu(string item)
     {
         _menu?.Activate(item);
-        InvalidateVisual();
+        Repaint();
         ViewChanged?.Invoke(this);
     }
 
@@ -144,7 +152,7 @@ public sealed class FxpaChart : Control
     public void RunScheme(string name)
     {
         _menu?.ActivateScheme(name);
-        InvalidateVisual();
+        Repaint();
         ViewChanged?.Invoke(this);
     }
 
@@ -178,9 +186,10 @@ public sealed class FxpaChart : Control
 
             _menu = value is null ? null : new ChartContextMenu(value.View, value.FitView, value.ZoomView);
             _surface = null;
+            DropStill();
             BuildContextMenu();
             SyncDrawingState();
-            InvalidateVisual();
+            Repaint();
         }
     }
 
@@ -198,7 +207,7 @@ public sealed class FxpaChart : Control
     public void Refresh()
     {
         _host.Refresh();
-        InvalidateVisual();
+        Repaint();
     }
 
     /// <summary>
@@ -269,7 +278,7 @@ public sealed class FxpaChart : Control
                 if (_host.Session?.ResetPaneHeights() == true)
                 {
                     _host.Refresh();
-                    InvalidateVisual();
+                    Repaint();
                 }
             }
             else
@@ -301,7 +310,7 @@ public sealed class FxpaChart : Control
         }
         else
         {
-            InvalidateVisual();
+            Repaint();
         }
 
         SyncPointer();
@@ -330,7 +339,7 @@ public sealed class FxpaChart : Control
             if (_host.Session?.MoveSplitter(bar, row, HostHeight()) == true)
             {
                 _host.Refresh();
-                InvalidateVisual();
+                Repaint();
             }
 
             return;
@@ -348,7 +357,7 @@ public sealed class FxpaChart : Control
 
             if (drawings.PointerMoved(ToPt(position)))
             {
-                InvalidateVisual();
+                Repaint();
             }
         }
 
@@ -357,7 +366,7 @@ public sealed class FxpaChart : Control
         // The titles read the bar the pointer stands over.
         if (!_dragging && _host.Session?.PointAt(UnderTheLine(position)) == true)
         {
-            InvalidateVisual();
+            RepaintPointer();
         }
 
         if (_dragging)
@@ -365,13 +374,13 @@ public sealed class FxpaChart : Control
             bool free = e.KeyModifiers.HasFlag(KeyModifiers.Control);
             _host.Session?.DragView(ToPt(position - _dragLast), free);
             _dragLast = position;
-            InvalidateVisual();
+            Repaint();
         }
         else if (view.CrosshairVisible)
         {
             // The crosshair is painted at the pointer's pixel, and goes
             // as the pointer leaves the plots' span.
-            InvalidateVisual();
+            RepaintPointer();
         }
     }
 
@@ -382,7 +391,7 @@ public sealed class FxpaChart : Control
         _host.Session?.Drawings.PointerLeft();
         _host.Session?.PointAt(null);
         SyncPointer();
-        InvalidateVisual();
+        Repaint();
     }
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
@@ -442,7 +451,7 @@ public sealed class FxpaChart : Control
         }
 
         e.Handled = true;
-        InvalidateVisual();
+        Repaint();
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
@@ -454,7 +463,7 @@ public sealed class FxpaChart : Control
 
         if (_host.Session?.WheelView((float)e.Delta.Y, modifiers, ToPt(e.GetPosition(this))) == true)
         {
-            InvalidateVisual();
+            Repaint();
             if (_entry.IsVisible)
             {
                 // The field stands on a bar and a price, which have moved.
@@ -492,37 +501,33 @@ public sealed class FxpaChart : Control
         if (binding.Bars.Count == 0)
         {
             _surface = null;
+            DropStill();
             RenderEmpty(context, session, width, height);
             return;
         }
 
-        SKBitmap bitmap = Paint(binding, session, width, height, out bool stale);
-        try
-        {
-            // The view follows a new size, an owed fit is applied, and
-            // the titles are pointed at the bar under a still pointer,
-            // against the geometry the painter built: a frame painted
-            // before any of them is painted again.
-            stale |= session.ApplyFit(binding);
-            for (int again = 0; stale && again < RepaintsAtMost; again++)
-            {
-                bitmap.Dispose();
-                bitmap = Paint(binding, session, width, height, out stale);
-            }
+        // Only a paint that nothing but the pointer asked for keeps the
+        // still part: the window's own paints, and every other request,
+        // draw the whole chart.
+        bool keep = _pointerAsked && !_wholeAsked;
+        _pointerAsked = false;
+        _wholeAsked = false;
 
-            using var image = new Bitmap(
-                PixelFormat.Bgra8888,
-                AlphaFormat.Premul,
-                bitmap.GetPixels(),
-                new PixelSize(width, height),
-                new Vector(96, 96),
-                bitmap.RowBytes);
-            context.DrawImage(image, new Rect(0, 0, width, height));
-        }
-        finally
+        // The view follows a new size, an owed fit is applied, and the
+        // titles are pointed at the bar under a still pointer, against
+        // the geometry the painter built: a frame painted before any of
+        // them is painted again. By then the still part is the session
+        // as it stands, and only a view that has moved since asks for
+        // it again.
+        bool stale = Paint(binding, session, width, height, keep, out SKPicture pointer);
+        stale |= session.ApplyFit(binding);
+        for (int again = 0; stale && again < RepaintsAtMost; again++)
         {
-            bitmap.Dispose();
+            pointer.Dispose();
+            stale = Paint(binding, session, width, height, keep: true, out pointer);
         }
+
+        context.Custom(new ChartFrame(new Rect(0, 0, width, height), _still!.Picture.Hold(), pointer));
     }
 
     /// <summary>
@@ -551,13 +556,29 @@ public sealed class FxpaChart : Control
         context.DrawText(text, new Point(Chrome.Em(2), Math.Max(0, (height - text.Height) / 2)));
     }
 
-    private SKBitmap Paint(SessionBinding binding, AnalysisSession session, int width, int height, out bool stale)
+    /// <summary>
+    /// One pass of a paint: the still part, kept when the caller lets
+    /// it be and nothing it draws has moved, and the pointer's part
+    /// over it. The answer is whether the pass left the frame stale.
+    /// </summary>
+    private bool Paint(
+        SessionBinding binding, AnalysisSession session, int width, int height, bool keep, out SKPicture pointer)
     {
         ChartViewState view = session.View;
-        var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
-        using (var canvas = new SKCanvas(bitmap))
+        var drawn = new StillDrawn(
+            session, binding, width, height,
+            view.ViewZoom, view.ViewPan, view.ViewZoomY, view.ViewPanY, view.Appearance);
+
+        // The crosshair is where the pointer is: off the chart there is none.
+        Pt? crosshairAt = view.CrosshairVisible && _pointerAt is { } pointed ? ToPt(pointed) : null;
+        RenderOptions options;
+        if (keep && _still is { } kept && kept.Drawn == drawn)
         {
-            var options = new RenderOptions
+            options = kept.Options with { CrosshairAt = crosshairAt, Titles = session.PaneTitles() };
+        }
+        else
+        {
+            options = new RenderOptions
             {
                 Width = width,
                 Height = height,
@@ -573,8 +594,7 @@ public sealed class FxpaChart : Control
                 ViewPan = view.ViewPan,
                 ViewZoomY = view.ViewZoomY,
                 ViewPanY = view.ViewPanY,
-                // The crosshair is where the pointer is: off the chart there is none.
-                CrosshairAt = view.CrosshairVisible && _pointerAt is { } pointer ? ToPt(pointer) : null,
+                CrosshairAt = crosshairAt,
 
                 // One price is read to one number of places: the tag
                 // writes what the title's four prices are written to.
@@ -585,22 +605,59 @@ public sealed class FxpaChart : Control
                 SplitterHeight = PaneSplitters.Height,
             };
 
-            ChartSurface surface = HeadlessChartRenderer.Render(canvas, binding.Bars, options);
-            _surface = surface;
-
-            // The input rules act against the geometry the painter built:
-            // the session's view syncs from the surface after every pass.
-            stale = session.SyncView(surface.Panes[0].PlotArea, surface.DrawingSpaceDisplayLimit);
-
-            // Bars that have moved under a still pointer have put another
-            // bar under it, and no pointer event says so.
-            if (_pointerAt is { } at)
-            {
-                stale |= session.PointAt(UnderTheLine(at));
-            }
+            SKPicture picture = ChartPictures.RecordStill(binding.Bars, options, out ChartSurface geometry);
+            DropStill();
+            _still = new StillLayer(drawn, options, geometry, new SharedPicture(picture));
+            StillPaints++;
         }
 
-        return bitmap;
+        pointer = ChartPictures.RecordPointer(_still.Geometry, binding.Bars, options, out ChartSurface surface);
+        _surface = surface;
+
+        // The input rules act against the geometry the painter built:
+        // the session's view syncs from the surface after every pass.
+        bool stale = session.SyncView(surface.Panes[0].PlotArea, surface.DrawingSpaceDisplayLimit);
+
+        // Bars that have moved under a still pointer have put another
+        // bar under it, and no pointer event says so.
+        if (_pointerAt is { } at)
+        {
+            stale |= session.PointAt(UnderTheLine(at));
+        }
+
+        return stale;
+    }
+
+    /// <summary>Asks for a paint of the whole chart.</summary>
+    private void Repaint()
+    {
+        _wholeAsked = true;
+        InvalidateVisual();
+    }
+
+    /// <summary>
+    /// Asks for a paint of what follows the pointer and nothing else:
+    /// the crosshair, its tags, the times they stand on and the titles.
+    /// </summary>
+    private void RepaintPointer()
+    {
+        _pointerAsked = true;
+        InvalidateVisual();
+    }
+
+    private void DropStill()
+    {
+        _still?.Picture.Release();
+        _still = null;
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+
+        // Off the window no frame is drawn from the kept picture, and
+        // it is not left for the collector to find.
+        DropStill();
     }
 
     protected override Size ArrangeOverride(Size finalSize)
@@ -618,12 +675,12 @@ public sealed class FxpaChart : Control
         return finalSize;
     }
 
-    private void OnHostChanged(ChartHostBinding host) => InvalidateVisual();
+    private void OnHostChanged(ChartHostBinding host) => Repaint();
 
     private void OnDrawingsChanged(DrawingSet drawings)
     {
         SyncDrawingState();
-        InvalidateVisual();
+        Repaint();
     }
 
     /// <summary>
@@ -674,7 +731,7 @@ public sealed class FxpaChart : Control
     {
         if (_host.Session?.Drawings.CommitText(_entry.Text ?? string.Empty) == true)
         {
-            InvalidateVisual();
+            Repaint();
         }
     }
 
@@ -747,7 +804,7 @@ public sealed class FxpaChart : Control
                     schemeItem.Click += (_, _) =>
                     {
                         menu.ActivateScheme(captured);
-                        InvalidateVisual();
+                        Repaint();
                         ViewChanged?.Invoke(this);
                     };
                     schemeMenu.Items.Add(schemeItem);
@@ -762,7 +819,7 @@ public sealed class FxpaChart : Control
                 menuItem.Click += (_, _) =>
                 {
                     menu.Activate(captured);
-                    InvalidateVisual();
+                    Repaint();
                     ViewChanged?.Invoke(this);
                 };
                 contextMenu.Items.Add(menuItem);
@@ -784,6 +841,24 @@ public sealed class FxpaChart : Control
             }
         }
     }
+
+    /// <summary>
+    /// What the still part was painted from, as far as a paint can
+    /// tell by looking. A drawing, an order or a bar that changes is
+    /// told to the chart, which then asks for the whole of itself.
+    /// </summary>
+    private readonly record struct StillDrawn(
+        AnalysisSession Session,
+        SessionBinding Binding,
+        int Width,
+        int Height,
+        float Zoom,
+        float Pan,
+        float ZoomY,
+        float PanY,
+        SchemeAppearance Appearance);
+
+    private sealed record StillLayer(StillDrawn Drawn, RenderOptions Options, ChartSurface Geometry, SharedPicture Picture);
 
     private static Pt ToPt(Vector vector) => new((float)vector.X, (float)vector.Y);
 

@@ -310,7 +310,7 @@ public sealed class ChartSurfaceBuilder
                 request.MeasureDrawingText));
         }
 
-        return new PaneSurface(
+        return Titled(new PaneSurface(
             pane.Name,
             plotArea,
             clip,
@@ -329,9 +329,7 @@ public sealed class ChartSurfaceBuilder
             Drawings = drawings,
             OrderMarks = OrderMarkGeometry.Build(
                 request.OrderMarks, slice, request.OriginIndex, pane.ItemWidth, pane.ItemMargin, transform, plotArea),
-            Title = TitleFor(request, null),
-            TitleDrawn = TitleDrawn(TitleFor(request, null), plotArea, null, request),
-        };
+        }, TitleFor(request.Titles, null), request.MeasureTitleText);
     }
 
     private PaneSurface BuildOverlayPane(
@@ -438,7 +436,6 @@ public sealed class ChartSurfaceBuilder
         float labelSpacing = AxisLayout.PriceSpacingWithRoom(
             PriceLadder.ComputeLabelSpacing(limit.Height), transform.DrawingSpaceTransform.Elements[3]);
 
-        PaneTitle? title = TitleFor(request, paneKey);
         var surfaces = new List<OverlaySeriesSurface>(series.Count);
         var allLines = new List<LineSegment>();
         for (int i = 0; i < series.Count; i++)
@@ -453,7 +450,7 @@ public sealed class ChartSurfaceBuilder
             allLines.AddRange(lines);
         }
 
-        return new PaneSurface(
+        return Titled(new PaneSurface(
             pane.Name,
             plotArea,
             clip,
@@ -471,23 +468,49 @@ public sealed class ChartSurfaceBuilder
         {
             OverlaySeries = surfaces,
             ShowXLabels = false,
-            Title = title,
-            TitleDrawn = TitleDrawn(title, plotArea, title is { Closable: true } ? PaneTitles.CloseBox(plotArea) : null, request),
-            CloseBox = title is { Closable: true } ? PaneTitles.CloseBox(plotArea) : null,
             Key = paneKey,
             Splitter = splitter > 0 ? new PixelRect(0, paneTop, request.PixelWidth, splitter) : null,
+        }, TitleFor(request.Titles, paneKey), request.MeasureTitleText);
+    }
+
+    /// <summary>
+    /// The surface with other titles on its panes, fitted to the same
+    /// rooms. A pointer that moves changes what the titles read and
+    /// nothing else a pane draws, so a paint that follows the pointer
+    /// asks for this and builds no pane again.
+    /// </summary>
+    public static ChartSurface Retitled(
+        ChartSurface surface, IReadOnlyList<PaneTitle> titles, Func<string, float> measureTitleText)
+    {
+        var panes = new List<PaneSurface>(surface.Panes.Count);
+        foreach (PaneSurface pane in surface.Panes)
+        {
+            panes.Add(Titled(pane, TitleFor(titles, pane.Key), measureTitleText));
+        }
+
+        return surface with { Panes = panes };
+    }
+
+    // The price pane has no key and no close mark, whatever its title says.
+    private static PaneSurface Titled(PaneSurface pane, PaneTitle? title, Func<string, float> measureTitleText)
+    {
+        PixelRect? closeBox = pane.Key is not null && title is { Closable: true }
+            ? PaneTitles.CloseBox(pane.PlotArea)
+            : null;
+        return pane with
+        {
+            Title = title,
+            TitleDrawn = title is null
+                ? Array.Empty<PlacedRun>()
+                : PaneTitles.Fit(
+                    title, PaneTitles.RoomLeft(pane.PlotArea), PaneTitles.RoomRight(pane.PlotArea, closeBox), measureTitleText),
+            CloseBox = closeBox,
         };
     }
 
-    private static IReadOnlyList<PlacedRun> TitleDrawn(
-        PaneTitle? title, PixelRect plot, PixelRect? closeBox, ChartSurfaceRequest request)
-        => title is null
-            ? Array.Empty<PlacedRun>()
-            : PaneTitles.Fit(title, PaneTitles.RoomLeft(plot), PaneTitles.RoomRight(plot, closeBox), request.MeasureTitleText);
-
-    private static PaneTitle? TitleFor(ChartSurfaceRequest request, string? paneKey)
+    private static PaneTitle? TitleFor(IReadOnlyList<PaneTitle> titles, string? paneKey)
     {
-        foreach (PaneTitle title in request.Titles)
+        foreach (PaneTitle title in titles)
         {
             if (title.PaneKey == paneKey)
             {

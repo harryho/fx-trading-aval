@@ -71,14 +71,18 @@ public class Matrix2x3
         _dy = dy;
     }
 
+    public Pt TransformPoint(Pt point)
+        => new(point.X * _m11 + point.Y * _m21 + _dx, point.X * _m12 + point.Y * _m22 + _dy);
+
+    public Pt TransformVector(Pt vector)
+        => new(vector.X * _m11 + vector.Y * _m21, vector.X * _m12 + vector.Y * _m22);
+
     public Pt[] TransformPoints(Pt[] points)
     {
         var result = new Pt[points.Length];
         for (int i = 0; i < points.Length; i++)
         {
-            result[i] = new Pt(
-                points[i].X * _m11 + points[i].Y * _m21 + _dx,
-                points[i].X * _m12 + points[i].Y * _m22 + _dy);
+            result[i] = TransformPoint(points[i]);
         }
 
         return result;
@@ -89,9 +93,7 @@ public class Matrix2x3
         var result = new Pt[vectors.Length];
         for (int i = 0; i < vectors.Length; i++)
         {
-            result[i] = new Pt(
-                vectors[i].X * _m11 + vectors[i].Y * _m21,
-                vectors[i].X * _m12 + vectors[i].Y * _m22);
+            result[i] = TransformVector(vectors[i]);
         }
 
         return result;

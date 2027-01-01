@@ -56,7 +56,22 @@ public static class HeadlessChartRenderer
         return bitmap;
     }
 
+    /// <summary>
+    /// Paints the chart: what stays while the pointer moves, and over it
+    /// what follows the pointer. A window that keeps the first part
+    /// between two moves of the pointer draws these same two parts.
+    /// </summary>
     public static ChartSurface Render(SKCanvas canvas, IReadOnlyList<Bar> bars, RenderOptions options)
+        => RenderPointer(canvas, RenderStill(canvas, bars, options), bars, options);
+
+    /// <summary>
+    /// Paints what stays while the pointer moves: the panes with their
+    /// grids, axes, series, drawings and order marks, and the bars
+    /// between them. The price pane's times, the titles and the
+    /// crosshair are not in it; the surface it answers with is the
+    /// geometry they are placed on.
+    /// </summary>
+    public static ChartSurface RenderStill(SKCanvas canvas, IReadOnlyList<Bar> bars, RenderOptions options)
     {
         SchemePalette palette = options.Palette;
 
@@ -167,7 +182,46 @@ public static class HeadlessChartRenderer
         using var volumePaint = new SKPaint { Color = Volume, StrokeWidth = 1f, IsAntialias = false, Style = SKPaintStyle.Stroke };
         using var labelPaint = new SKPaint { Color = Colour(palette.AxisLabelColour), IsAntialias = true };
 
-        // Before the axes: the time's tag says which of their times it stands on.
+        int overlayIndex = -1;
+        foreach (PaneSurface pane in surface.Panes)
+        {
+            overlayIndex++;
+            DrawGrid(canvas, pane, gridPaint);
+            DrawAxis(canvas, pane, font, labelPaint);
+            DrawDrawings(canvas, pane, underSeries: true);
+            DrawSeries(canvas, pane, risingPaint, fallingPaint, risingFill, fallingFill, volumePaint);
+            DrawOverlay(canvas, pane, overlayIndex, labelPaint);
+            DrawDrawings(canvas, pane, underSeries: false);
+            DrawOrderMarks(canvas, pane, palette.BackgroundFill);
+        }
+
+        // After every pane, so that nothing a pane draws at its edge runs over a bar.
+        foreach (PaneSurface pane in surface.Panes)
+        {
+            DrawSplitter(canvas, pane);
+        }
+
+        return surface;
+    }
+
+    /// <summary>
+    /// Paints what follows the pointer, over the still part and on its
+    /// geometry: the price pane's times, which give way to the time's
+    /// tag, each pane's title, which reads the pointed bar, and the
+    /// crosshair. The surface it answers with carries the titles as
+    /// they were fitted and the crosshair as it was drawn.
+    /// </summary>
+    public static ChartSurface RenderPointer(
+        SKCanvas canvas, ChartSurface still, IReadOnlyList<Bar> bars, RenderOptions options)
+    {
+        SchemePalette palette = options.Palette;
+        using var font = new SKFont(SKTypeface.Default, options.FontSize);
+        using var titleFont = new SKFont(SKTypeface.Default, PaneTitles.FontSize);
+        using var labelPaint = new SKPaint { Color = Colour(palette.AxisLabelColour), IsAntialias = true };
+
+        ChartSurface surface = ChartSurfaceBuilder.Retitled(still, options.Titles, text => titleFont.MeasureText(text));
+
+        // Before the times: the time's tag says which of them it stands on.
         CrosshairSurface? crosshair = options.CrosshairAt is { } pointer
             ? CrosshairLayout.Build(
                 new CrosshairRequest(surface, bars, options.BarWidth + options.ItemMargin, pointer)
@@ -178,24 +232,14 @@ public static class HeadlessChartRenderer
                 })
             : null;
 
-        int overlayIndex = -1;
-        foreach (PaneSurface pane in surface.Panes)
+        for (int i = 0; i < surface.Panes.Count; i++)
         {
-            overlayIndex++;
-            DrawGrid(canvas, pane, gridPaint);
-            DrawAxis(canvas, pane, font, labelPaint, overlayIndex == 0 ? crosshair?.TimesLeftOut : null);
-            DrawDrawings(canvas, pane, underSeries: true);
-            DrawSeries(canvas, pane, risingPaint, fallingPaint, risingFill, fallingFill, volumePaint);
-            DrawOverlay(canvas, pane, overlayIndex, labelPaint);
-            DrawDrawings(canvas, pane, underSeries: false);
-            DrawOrderMarks(canvas, pane, palette.BackgroundFill);
-            DrawTitle(canvas, pane, palette);
+            DrawTimes(canvas, surface.Panes[i], font, labelPaint, i == 0 ? crosshair?.TimesLeftOut : null);
         }
 
-        // Last, so that nothing a pane draws at its edge runs over a bar.
         foreach (PaneSurface pane in surface.Panes)
         {
-            DrawSplitter(canvas, pane);
+            DrawTitle(canvas, pane, palette);
         }
 
         if (crosshair is not null)
@@ -223,8 +267,8 @@ public static class HeadlessChartRenderer
         }
     }
 
-    private static void DrawAxis(
-        SKCanvas canvas, PaneSurface pane, SKFont font, SKPaint labelPaint, IReadOnlyList<int>? timesLeftOut)
+    /// <summary>The axes' ticks and the price labels. The times are the pointer's part.</summary>
+    private static void DrawAxis(SKCanvas canvas, PaneSurface pane, SKFont font, SKPaint labelPaint)
     {
         // The labels are placed with the string's top-left corner on the point;
         // Skia draws from the baseline and the ascent is negative, so the
@@ -232,22 +276,36 @@ public static class HeadlessChartRenderer
         // only offset the render layer adds.
         float ascent = font.Metrics.Ascent;
 
-        for (int i = 0; i < pane.XTicks.Count; i++)
+        foreach (XAxisTick tick in pane.XTicks)
         {
-            XAxisTick tick = pane.XTicks[i];
             canvas.DrawLine(tick.PixelX, pane.PlotArea.Bottom, tick.PixelX, tick.TickBottomY, labelPaint);
-            if (pane.ShowXLabels && tick.Label.Length > 0
-                && AxisLayout.TimeLabelFits(tick.PixelX, font.MeasureText(tick.Label), pane.PlotArea)
-                && !LeftOut(timesLeftOut, i))
-            {
-                canvas.DrawText(tick.Label, tick.PixelX, tick.LabelY - ascent, SKTextAlign.Left, font, labelPaint);
-            }
         }
 
         foreach (YAxisLabel label in pane.YLabels)
         {
             canvas.DrawLine(label.TickLeftX, label.LabelY, label.TickRightX, label.LabelY, labelPaint);
             canvas.DrawText(label.Text, label.LabelX, label.LabelY - ascent, SKTextAlign.Left, font, labelPaint);
+        }
+    }
+
+    private static void DrawTimes(
+        SKCanvas canvas, PaneSurface pane, SKFont font, SKPaint labelPaint, IReadOnlyList<int>? timesLeftOut)
+    {
+        if (!pane.ShowXLabels)
+        {
+            return;
+        }
+
+        float ascent = font.Metrics.Ascent;
+        for (int i = 0; i < pane.XTicks.Count; i++)
+        {
+            XAxisTick tick = pane.XTicks[i];
+            if (tick.Label.Length > 0
+                && AxisLayout.TimeLabelFits(tick.PixelX, font.MeasureText(tick.Label), pane.PlotArea)
+                && !LeftOut(timesLeftOut, i))
+            {
+                canvas.DrawText(tick.Label, tick.PixelX, tick.LabelY - ascent, SKTextAlign.Left, font, labelPaint);
+            }
         }
     }
 

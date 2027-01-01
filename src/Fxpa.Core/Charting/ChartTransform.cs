@@ -62,10 +62,11 @@ public class ChartTransform
         return Transform(matrix, point, translationMode);
     }
 
+    // A paint maps every corner of every bar through here, so the
+    // matrix is read where it is and no array is made for one point.
     public Pt DrawingSpaceToActualSpace(Pt point, bool translationMode)
-        => Transform(DrawingSpaceTransform, point, translationMode);
+        => Transform(_drawingSpaceTransform, point, translationMode);
 
     private static Pt Transform(Matrix2x3 matrix, Pt point, bool translationMode)
-        => translationMode ? matrix.TransformPoints(new[] { point })[0]
-                           : matrix.TransformVectors(new[] { point })[0];
+        => translationMode ? matrix.TransformPoint(point) : matrix.TransformVector(point);
 }
