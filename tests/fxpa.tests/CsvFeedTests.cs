@@ -83,6 +83,34 @@ public class CsvFeedTests
     }
 
     [Theory]
+    [InlineData("NaN", 2)]
+    [InlineData("Infinity", 3)]
+    [InlineData("-Infinity", 4)]
+    [InlineData("0", 5)]
+    [InlineData("-1.3", 2)]
+    public void A_file_with_a_price_that_is_not_a_number_above_nought_is_refused_whole_and_names_the_row(string price, int column)
+    {
+        string path = Path.Combine(Directory.CreateTempSubdirectory("fxpa-csv-").FullName, "prices.csv");
+        string[] bad = "01.12.2010,02:00,1.3,1.31,1.29,1.305,10".Split(',');
+        bad[column] = price;
+        File.WriteAllLines(path, new[] { "01.12.2010,00:00,1.3,1.31,1.29,1.305,10", "01.12.2010,01:00,1.3,1.31,1.29,1.305,10", string.Join(',', bad) });
+        Assert.False(CsvFeed.TryRead(path, out List<Bar> none, out string why));
+        Assert.Empty(none);
+        Assert.Equal("prices.csv's row 3 has a price that is not a number above nought", why);
+    }
+
+    [Fact]
+    public void Two_steps_as_common_as_each_other_give_the_shorter_period_as_the_source_does()
+    {
+        AppConst.InitAppSettings();
+        var at = new DateTime(2010, 1, 4);
+        List<Bar> bars = new[] { 0, 1, 3, 4, 6 }.Select(hours => new Bar(at.AddHours(hours), 1, 1.1, 0.9, 1.05, 0)).ToList();
+        Assert.Equal(Interval.MIN60, CsvFeed.GuessPeriod(bars));
+        bars.Add(new Bar(at.AddHours(8), 1, 1.1, 0.9, 1.05, 0));
+        Assert.Equal(Interval.MIN120, CsvFeed.GuessPeriod(bars));
+    }
+
+    [Theory]
     [InlineData("EURUSD_H1.csv", Symbol.EURUSD)]
     [InlineData("my gbpjpy 60.csv", Symbol.GBPJPY)]
     [InlineData("EURUSD-GBPUSD.csv", Symbol.EURUSD)]

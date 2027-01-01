@@ -122,7 +122,8 @@ public class ChartSettingsTests
                     }
                   ]
                 }
-              ]
+              ],
+              "keptCharts": []
             }
 
             """.ReplaceLineEndings("\n"),
@@ -150,26 +151,28 @@ public class ChartSettingsTests
     }
 
     [Theory]
-    [InlineData("\"charts\": 5", "charts", "it was left out")]
-    [InlineData("\"charts\": [ 5 ]", "charts[0]", "it was left out")]
-    [InlineData("\"charts\": [ { \"period\": \"MIN5\" } ]", "charts[0]", "it was left out")]
-    [InlineData("\"charts\": [ { \"symbol\": \"XXXYYY\" } ]", "charts[0]", "it was left out")]
-    [InlineData("\"charts\": [ { \"symbol\": \"UNKNOWN\" } ]", "charts[0]", "it was left out")]
-    [InlineData("\"charts\": [ { \"symbol\": \"GBPUSD\", \"period\": \"MIN7\" } ]", "charts[0].period", "MIN1 was taken")]
-    [InlineData("\"charts\": [ { \"symbol\": \"GBPUSD\", \"file\": 3 } ]", "charts[0].file", "the bundled history was taken")]
-    [InlineData("\"charts\": [ { \"symbol\": \"GBPUSD\", \"indicators\": [ { \"name\": \"Nothing\" } ] } ]", "charts[0].indicators[0]", "it was left out")]
-    [InlineData("\"charts\": [ { \"symbol\": \"GBPUSD\", \"indicators\": [ { \"name\": \"Rsi\", \"settings\": { \"optInTimePeriod\": true } } ] } ]", "charts[0].indicators[0].settings.optInTimePeriod", "its first value was taken")]
-    [InlineData("\"charts\": [ { \"symbol\": \"GBPUSD\", \"indicators\": [ { \"name\": \"Rsi\", \"colours\": { \"outReal\": \"red\" } } ] } ]", "charts[0].indicators[0].colours.outReal", "its first colour was taken")]
-    [InlineData("\"charts\": [ { \"symbol\": \"GBPUSD\", \"indicators\": [ { \"name\": \"Rsi\", \"paneShare\": 1.5 } ] } ]", "charts[0].indicators[0].paneShare", "its first height was taken")]
-    [InlineData("\"charts\": [ { \"symbol\": \"GBPUSD\", \"drawings\": [ { \"kind\": \"Segment\", \"colour\": \"#FFFFFF\", \"points\": [ { \"time\": \"2010-12-27T14:50:00\", \"price\": 1.1 } ] } ] } ]", "charts[0].drawings[0]", "it was left out")]
-    [InlineData("\"charts\": [ { \"symbol\": \"GBPUSD\", \"drawings\": [ { \"kind\": \"Text\", \"colour\": \"#FFFFFF\", \"points\": [ { \"time\": \"2010-12-27T14:50:00\", \"price\": 1.1 } ] } ] } ]", "charts[0].drawings[0]", "it was left out")]
-    [InlineData("\"charts\": [ { \"symbol\": \"GBPUSD\", \"drawings\": [ { \"kind\": \"Line\", \"colour\": \"#FFFFFF\", \"points\": [ { \"time\": \"27.12.2010\", \"price\": 1.1 }, { \"time\": \"2010-12-27T14:50:00\", \"price\": 1.2 } ] } ] } ]", "charts[0].drawings[0]", "it was left out")]
-    [InlineData("\"charts\": [ { \"symbol\": \"GBPUSD\" } ], \"activeChart\": 1", "activeChart", "the first chart was taken")]
-    public void An_entry_that_cannot_be_read_is_said_and_the_rest_are_kept(string entry, string name, string instead)
+    [InlineData("\"charts\": 5", "The settings file's charts could not be read, so they were left out.")]
+    [InlineData("\"charts\": [ 5 ]", "The settings file's 1st chart names no symbol, so it was left out.")]
+    [InlineData("\"charts\": [ { \"period\": \"MIN5\" } ]", "The settings file's 1st chart names no symbol, so it was left out.")]
+    [InlineData("\"charts\": [ { \"symbol\": \"XXXYYY\" } ]", "The settings file's 1st chart is of \"XXXYYY\", a symbol FXPA does not chart, so it was left out.")]
+    [InlineData("\"charts\": [ { \"symbol\": \"UNKNOWN\" } ]", "The settings file's 1st chart is of \"UNKNOWN\", a symbol FXPA does not chart, so it was left out.")]
+    [InlineData("\"charts\": [ { \"symbol\": \"GBPUSD\", \"period\": \"MIN7\" } ]", "GBPUSD's chart's period could not be read, so M1 was taken.")]
+    [InlineData("\"charts\": [ { \"symbol\": \"GBPUSD\", \"file\": 3 } ]", "GBPUSD's chart's file could not be read, so it charts the bundled history.")]
+    [InlineData("\"charts\": [ { \"symbol\": \"GBPUSD\", \"indicators\": [ { \"name\": 7 } ] } ]", "GBPUSD's 1st indicator could not be read, so it was left out.")]
+    [InlineData("\"charts\": [ { \"symbol\": \"GBPUSD\", \"indicators\": [ { \"name\": \"Nothing\" } ] } ]", "GBPUSD's 1st indicator, \"Nothing\", is not one FXPA offers, so it was left out.")]
+    [InlineData("\"charts\": [ { \"symbol\": \"GBPUSD\", \"indicators\": [ { \"name\": \"Rsi\", \"settings\": { \"optInTimePeriod\": true } } ] } ]", "GBPUSD's 1st indicator, RSI, has a setting \"optInTimePeriod\" that could not be read, so it keeps its first value.")]
+    [InlineData("\"charts\": [ { \"symbol\": \"GBPUSD\", \"indicators\": [ { \"name\": \"Rsi\", \"colours\": { \"outReal\": \"red\" } } ] } ]", "GBPUSD's 1st indicator, RSI, has a colour for \"outReal\" that could not be read, so it keeps its first colour.")]
+    [InlineData("\"charts\": [ { \"symbol\": \"GBPUSD\", \"indicators\": [ { \"name\": \"Rsi\", \"paneShare\": 1.5 } ] } ]", "GBPUSD's 1st indicator, RSI, has a pane height that could not be read, so it keeps its first height.")]
+    [InlineData("\"charts\": [ { \"symbol\": \"GBPUSD\", \"drawings\": [ { \"kind\": \"Segment\", \"colour\": \"#FFFFFF\", \"points\": [ { \"time\": \"2010-12-27T14:50:00\", \"price\": 1.1 } ] } ] } ]", "GBPUSD's 1st drawing could not be read, so it was left out.")]
+    [InlineData("\"charts\": [ { \"symbol\": \"GBPUSD\", \"drawings\": [ { \"kind\": \"Text\", \"colour\": \"#FFFFFF\", \"points\": [ { \"time\": \"2010-12-27T14:50:00\", \"price\": 1.1 } ] } ] } ]", "GBPUSD's 1st drawing could not be read, so it was left out.")]
+    [InlineData("\"charts\": [ { \"symbol\": \"GBPUSD\", \"drawings\": [ { \"kind\": \"Line\", \"colour\": \"#FFFFFF\", \"points\": [ { \"time\": \"27.12.2010\", \"price\": 1.1 }, { \"time\": \"2010-12-27T14:50:00\", \"price\": 1.2 } ] } ] } ]", "GBPUSD's 1st drawing could not be read, so it was left out.")]
+    [InlineData("\"charts\": [ { \"symbol\": \"GBPUSD\", \"drawings\": [ { \"kind\": \"Teapot\", \"colour\": \"#FFFFFF\", \"points\": [] } ] } ]", "GBPUSD's 1st drawing is a \"Teapot\", which FXPA does not draw, so it was left out.")]
+    [InlineData("\"charts\": [ { \"symbol\": \"GBPUSD\" } ], \"activeChart\": 1", "The settings file's \"activeChart\" could not be read, so the first chart, GBPUSD's, is shown.")]
+    public void An_entry_that_cannot_be_read_is_said_by_its_chart_and_the_rest_are_kept(string entry, string said)
     {
         string text = "{ \"version\": 2, \"lots\": \"0.30\", " + entry + ", \"period\": \"MIN5\" }";
         WorkspaceSettings read = SettingsFile.Read(text, out IReadOnlyList<string> notes);
-        Assert.Equal(new[] { $"The settings file's \"{name}\" could not be read, so {instead}." }, notes);
+        Assert.Equal(new[] { said }, notes);
         Assert.Equal("0.30", read.Lots);
         Assert.Equal(Interval.MIN5, read.Period);
         Assert.Equal(0, read.ActiveChart);
@@ -180,8 +183,49 @@ public class ChartSettingsTests
     {
         string text = "{ \"charts\": [ { \"symbol\": \"GBPUSD\", \"period\": \"MIN5\" }, { \"symbol\": \"GBPUSD\" }, { \"symbol\": \"EURUSD\" } ] }";
         WorkspaceSettings read = SettingsFile.Read(text, out IReadOnlyList<string> notes);
-        Assert.Equal(new[] { "The settings file's \"charts[1]\" could not be read, so it was left out." }, notes);
+        Assert.Equal(new[] { "The settings file's 2nd chart is a second chart of GBPUSD, so it was left out and the first kept." }, notes);
         Assert.Equal(new[] { new ChartSettings(Symbol.GBPUSD, Interval.MIN5), new ChartSettings(Symbol.EURUSD, Interval.MIN1) }, read.Charts);
+    }
+
+    [Theory]
+    [InlineData(2, 1, null)]
+    [InlineData(0, 0, null)]
+    [InlineData(1, 0, "The chart that was shown was left out, so the first chart, GBPUSD's, is shown.")]
+    [InlineData(3, 0, "The settings file's \"activeChart\" could not be read, so the first chart, GBPUSD's, is shown.")]
+    public void The_chart_shown_is_the_one_the_file_names_whatever_charts_before_it_were_left_out(int active, int shown, string? said)
+    {
+        string text = "{ \"activeChart\": " + active + ", \"charts\": [ { \"symbol\": \"GBPUSD\" }, { \"symbol\": \"XAUUSD\" }, { \"symbol\": \"EURUSD\" } ] }";
+        WorkspaceSettings read = SettingsFile.Read(text, out IReadOnlyList<string> notes);
+        Assert.Equal(new[] { Symbol.GBPUSD, Symbol.EURUSD }, read.Charts.Select(chart => chart.Symbol));
+        Assert.Equal(shown, read.ActiveChart);
+        Assert.Equal(said is null ? 1 : 2, notes.Count);
+        if (said is not null)
+        {
+            Assert.Equal(said, notes[1]);
+        }
+    }
+
+    [Fact]
+    public void Each_thing_left_out_is_said_once_and_by_its_chart()
+    {
+        string text = """
+            {
+              "version": 2,
+              "activeChart": 0,
+              "charts": [
+                {
+                  "symbol": "GBPUSD",
+                  "indicators": [ { "name": "Rsi" }, { "name": "Rsi", "settings": { "optInTimePeriod": true } }, { "name": "Rsi", "settings": { "optInTimePeriod": false } } ],
+                  "drawings": [ { "kind": "Teapot" }, { "kind": "Teapot" } ]
+                },
+                { "symbol": "EURUSD", "drawings": [ { "kind": "Teapot" } ] }
+              ]
+            }
+            """;
+        SettingsFile.Read(text, out IReadOnlyList<string> notes);
+        Assert.Equal(notes.Count, notes.Distinct().Count());
+        Assert.Equal(5, notes.Count);
+        Assert.All(notes, note => Assert.True(note.StartsWith("GBPUSD's ", StringComparison.Ordinal) || note.StartsWith("EURUSD's ", StringComparison.Ordinal), note));
     }
 
     [Fact]
@@ -279,6 +323,102 @@ public class ChartSettingsTests
         Assert.Equal(new[] { "EURUSD's chart was at M5, shorter than its bars', so it shows H1." }, editor.Unpack(euro));
         Assert.Equal(Interval.MIN60, euro.Period);
         Assert.Equal(Euro, editor.Remembered(new WorkspaceSettings()).Charts[0]);
+    }
+
+    [Fact]
+    public void A_chart_in_no_tab_that_holds_work_is_kept_and_put_back_when_its_symbol_is_shown_again()
+    {
+        AppConst.InitAppSettings();
+        var editor = new WorkspaceEditor(SessionCatalogue.Default());
+        AnalysisSession pound = editor.Bind(Symbol.GBPUSD);
+        pound.LoadBars(DrawingFixture.BundledBars());
+        pound.AddIndicator(IndicatorPicker.Create("Rsi"));
+        pound.Drawings.Restore(DrawingKind.HorizontalLine, "#E9967A", string.Empty, new[] { new DrawingAnchor(At, 1.1234) });
+
+        // The symbol box puts another symbol in the tab.
+        editor.Bind(Symbol.EURUSD);
+        Assert.Equal(new[] { Symbol.EURUSD }, editor.Tabs);
+        WorkspaceSettings remembered = editor.Remembered(new WorkspaceSettings());
+        Assert.Equal(new[] { Symbol.EURUSD }, remembered.Charts.Select(chart => chart.Symbol));
+        ChartSettings kept = Assert.Single(remembered.KeptCharts);
+        Assert.Equal(Symbol.GBPUSD, kept.Symbol);
+        Assert.Single(kept.Indicators);
+        Assert.Single(kept.Drawings);
+
+        WorkspaceSettings read = SettingsFile.Read(SettingsFile.Write(remembered), out IReadOnlyList<string> notes);
+        Assert.Empty(notes);
+        Assert.Equal(remembered, read);
+
+        // Held, it is remembered as it was read until its symbol is shown.
+        var again = new WorkspaceEditor(SessionCatalogue.Default());
+        Assert.NotNull(again.Reopen(read));
+        Assert.Equal(new[] { Symbol.EURUSD }, again.Tabs);
+        Assert.Equal(kept, again.Held(Symbol.GBPUSD));
+        Assert.Equal(remembered.KeptCharts, again.Remembered(new WorkspaceSettings()).KeptCharts);
+        AnalysisSession back = again.Bind(Symbol.GBPUSD);
+        back.LoadBars(DrawingFixture.BundledBars());
+        Assert.Empty(again.Unpack(back));
+        Assert.Equal("RSI (14)", Assert.Single(back.Indicators).Title);
+        Assert.Equal(1, back.Drawings.Count);
+
+        // The euro's chart, with nothing on it, is not kept.
+        Assert.Empty(again.Remembered(new WorkspaceSettings()).KeptCharts);
+    }
+
+    [Fact]
+    public void A_chart_closed_with_work_on_it_is_kept_and_one_with_none_is_not()
+    {
+        AppConst.InitAppSettings();
+        var editor = new WorkspaceEditor(SessionCatalogue.Default());
+        editor.Bind(Symbol.GBPUSD);
+        editor.OpenTab(Symbol.EURUSD).SetPeriod(Interval.MIN15);
+        editor.OpenTab(Symbol.USDJPY);
+        Assert.True(editor.CloseTab(2));
+        Assert.True(editor.CloseTab(1));
+        Assert.Equal(new[] { new ChartSettings(Symbol.EURUSD, Interval.MIN15) }, editor.Remembered(new WorkspaceSettings()).KeptCharts);
+    }
+
+    [Fact]
+    public void A_tab_not_yet_shown_is_titled_by_its_held_chart_and_closed_lets_its_file_go()
+    {
+        AppConst.InitAppSettings();
+        var editor = new WorkspaceEditor(SessionCatalogue.Default());
+        editor.Reopen(new WorkspaceSettings { Charts = new[] { Pound, Euro }, ActiveChart = 0 });
+        Assert.Equal("GBPUSD · M5", editor.TabTitle(0));
+        Assert.Equal("EURUSD · H1", editor.TabTitle(1));
+        Assert.Equal(Euro.File, editor.TabFile(1));
+        Assert.Null(editor.TabFile(0));
+
+        Assert.True(editor.CloseTab(1));
+        Assert.Equal(new[] { Euro with { File = null, FilePeriod = Interval.MIN1 } }, editor.Remembered(new WorkspaceSettings()).KeptCharts);
+        editor.OpenTab(Symbol.EURUSD);
+        Assert.Null(editor.TabFile(1));
+        Assert.Equal("EURUSD · H1", editor.TabTitle(1));
+    }
+
+    [Fact]
+    public void A_file_that_could_not_be_read_at_the_start_is_remembered_until_another_is_opened_or_its_tab_closed()
+    {
+        AppConst.InitAppSettings();
+        var editor = new WorkspaceEditor(SessionCatalogue.Default());
+        AnalysisSession euro = editor.Reopen(new WorkspaceSettings { Charts = new[] { Pound, Euro }, ActiveChart = 1 })!;
+
+        // The host could not read the file, and charted the history.
+        euro.LoadBars(DrawingFixture.BundledBars());
+        editor.KeepFileAway(Symbol.EURUSD, Euro.File!, Interval.MIN60);
+        Assert.Empty(editor.Unpack(euro));
+        Assert.Equal(Euro.File, editor.FileAway(Symbol.EURUSD));
+        Assert.Null(editor.TabFile(1));
+        Assert.Equal(Euro, editor.Remembered(new WorkspaceSettings()).Charts[1]);
+
+        editor.OpenFile(Symbol.EURUSD, CsvFeedTests.Hourly(50), "other.csv", Interval.MIN60);
+        Assert.Null(editor.FileAway(Symbol.EURUSD));
+        Assert.Equal("other.csv", editor.Remembered(new WorkspaceSettings()).Charts[1].File);
+
+        editor.KeepFileAway(Symbol.EURUSD, Euro.File!, Interval.MIN60);
+        Assert.True(editor.CloseTab(1));
+        Assert.Null(editor.FileAway(Symbol.EURUSD));
+        Assert.Null(Assert.Single(editor.Remembered(new WorkspaceSettings()).KeptCharts).File);
     }
 
     private static string Folder() => Directory.CreateTempSubdirectory("fxpa-settings-").FullName;

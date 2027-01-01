@@ -27,6 +27,10 @@ public static class SettingsFile
 
     public const int Version = 2;
 
+    public const string OwnCopyName = "settings.v2.json";
+
+    public const string UnreadCopyName = "settings.old.json";
+
     public static string Write(WorkspaceSettings settings)
     {
         using var stream = new MemoryStream();
@@ -70,6 +74,13 @@ public static class SettingsFile
             }
 
             json.WriteEndArray();
+            json.WriteStartArray("keptCharts");
+            foreach (ChartSettings chart in settings.KeptCharts)
+            {
+                WriteChart(json, chart);
+            }
+
+            json.WriteEndArray();
             json.WriteEndObject();
         }
 
@@ -79,8 +90,11 @@ public static class SettingsFile
     /// <summary>
     /// Reads the settings a text holds. The notes say, in the trader's
     /// words, each value that could not be read and what was taken in
-    /// its place; a text that is not a settings file at all leaves every
-    /// value at its first-run one.
+    /// its place, and each name this version does not read; a text that
+    /// is not a settings file at all leaves every value at its first-run
+    /// one. A file with no note was read whole: written back, it loses
+    /// nothing. A newer file's names this version does not know are its
+    /// own, and are not noted one by one.
     /// </summary>
     public static WorkspaceSettings Read(string text, out IReadOnlyList<string> notes)
     {
@@ -108,19 +122,25 @@ public static class SettingsFile
                 return first;
             }
 
-            if (VersionOf(root) is { } version && version > Version)
+            bool newer = VersionOf(root) is { } version && version > Version;
+            if (newer)
             {
                 found.Add(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"The settings file was written by a newer FXPA (version {version}; this one writes version {Version}): what this one knows was read, and the file is left as it is."));
+                    $"The settings file was written by a newer FXPA (version {VersionOf(root)}; this one writes version {Version}): what this one knows was read, and the file is left as it is."));
             }
 
-            IReadOnlyList<ChartSettings> charts = Charts(root, found);
+            Strays(root, TopNames, newer, found, name => $"The settings file holds \"{name}\", which this FXPA does not read, so it was left out.");
+            var charts = new List<ChartSettings>();
+            List<int> places = Charts(root, "charts", "chart", charts, newer, found);
+            var kept = new List<ChartSettings>(charts);
+            Charts(root, "keptCharts", "kept chart", kept, newer, found);
             return new WorkspaceSettings
             {
                 Charts = charts,
-                ActiveChart = ActiveChart(root, charts.Count, found),
-                Window = Window(root, found),
+                ActiveChart = ActiveChart(root, charts, places, found),
+                KeptCharts = kept.GetRange(charts.Count, kept.Count - charts.Count),
+                Window = Window(root, newer, found),
                 Symbol = Named(root, "symbol", first.Symbol, found),
                 Period = Named(root, "period", first.Period, found),
                 Scheme = Named(root, "scheme", first.Scheme, found, scheme => scheme != AppearanceScheme.Custom),
@@ -155,10 +175,11 @@ public static class SettingsFile
     /// The name a file is copied to before this version first writes
     /// over it: "settings.v1.json" for a file an older version wrote,
     /// "settings.old.json" for one whose version cannot be read or that
-    /// is no settings file at all; none for a file of this version or a
-    /// newer one.
+    /// is no settings file at all, and "settings.v2.json" for one of
+    /// this version that was not read whole; none for one of this
+    /// version read whole, or a newer one.
     /// </summary>
-    public static string? CopyName(string text)
+    public static string? CopyName(string text, bool readWhole = true)
     {
         int? version = null;
         try
@@ -176,9 +197,10 @@ public static class SettingsFile
 
         return version switch
         {
-            >= Version => null,
+            > Version => null,
+            Version => readWhole ? null : OwnCopyName,
             >= 1 => string.Create(CultureInfo.InvariantCulture, $"settings.v{version}.json"),
-            _ => "settings.old.json",
+            _ => UnreadCopyName,
         };
     }
 
@@ -216,7 +238,7 @@ public static class SettingsFile
     /// <summary>More rows than any screen has room for are a mistake in the file.</summary>
     public const int MostOrderRows = 200;
 
-    private static WindowPlacement Window(JsonElement root, List<string> notes)
+    private static WindowPlacement Window(JsonElement root, bool newer, List<string> notes)
     {
         WindowPlacement first = WindowPlacement.FirstRun;
         if (!Has(root, "window", out JsonElement window))
@@ -230,6 +252,7 @@ public static class SettingsFile
             return first;
         }
 
+        Strays(window, WindowNames, newer, notes, name => $"The settings file's window holds \"{name}\", which this FXPA does not read, so it was left out.");
         int? x = null;
         int? y = null;
         if (Has(window, "x", out JsonElement left) && Has(window, "y", out JsonElement top))
@@ -288,7 +311,7 @@ public static class SettingsFile
         return first;
     }
 
-    private static T Named<T>(JsonElement owner, string name, T first, List<string> notes, Func<T, bool>? offered = null, string prefix = "")
+    private static T Named<T>(JsonElement owner, string name, T first, List<string> notes, Func<T, bool>? offered = null, string? said = null)
         where T : struct, Enum
     {
         if (!Has(owner, name, out JsonElement value))
@@ -301,7 +324,7 @@ public static class SettingsFile
             return read;
         }
 
-        notes.Add(Taken(prefix + name, first.ToString()));
+        notes.Add(said ?? Taken(name, first.ToString()));
         return first;
     }
 
@@ -411,8 +434,50 @@ public static class SettingsFile
     private static string Taken(string name, string instead)
         => $"The settings file's \"{name}\" could not be read, so {instead} was taken.";
 
-    private static string LeftOut(string name)
-        => $"The settings file's \"{name}\" could not be read, so it was left out.";
+    private static readonly string[] TopNames =
+    {
+        "version", "window", "symbol", "period", "scheme", "crosshair", "chartShift", "limitView", "orderRows",
+        "sideWidth", "shut", "replaySpeed", "lots", "activeChart", "charts", "keptCharts",
+    };
+
+    private static readonly string[] WindowNames = { "maximised", "width", "height", "x", "y" };
+
+    private static readonly string[] ChartNames = { "symbol", "period", "file", "filePeriod", "indicators", "drawings" };
+
+    private static readonly string[] IndicatorNames = { "name", "settings", "colours", "paneShare" };
+
+    private static readonly string[] DrawingNames = { "kind", "colour", "text", "points" };
+
+    private static readonly string[] PointNames = { "time", "price" };
+
+    /// <summary>
+    /// Notes each name an object holds that this version does not read:
+    /// written back, it would be lost. A newer file's are its own.
+    /// </summary>
+    private static void Strays(JsonElement owner, string[] known, bool newer, List<string> notes, Func<string, string> said)
+    {
+        if (newer)
+        {
+            return;
+        }
+
+        var noted = new List<string>();
+        foreach (JsonProperty entry in owner.EnumerateObject())
+        {
+            if (Array.IndexOf(known, entry.Name) < 0 && !noted.Contains(entry.Name))
+            {
+                noted.Add(entry.Name);
+                notes.Add(said(entry.Name));
+            }
+        }
+    }
+
+    private static string Ordinal(int place)
+    {
+        int n = place + 1;
+        string suffix = (n % 100) is 11 or 12 or 13 ? "th" : (n % 10) switch { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" };
+        return n.ToString(CultureInfo.InvariantCulture) + suffix;
+    }
 
     private static void WriteChart(Utf8JsonWriter json, ChartSettings chart)
     {
@@ -491,41 +556,56 @@ public static class SettingsFile
     private const string TimeFormat = "yyyy-MM-ddTHH:mm:ss.FFFFFFF";
 
     /// <summary>
-    /// The charts a file holds. A chart whose symbol cannot be read, or
-    /// that charts a symbol a chart before it charts, is left out; in a
-    /// chart, an indicator, a setting, a colour or a drawing that cannot
-    /// be read is left out and the rest are kept.
+    /// Reads the charts a list holds onto the end of the charts read
+    /// before it; the answer is the place in the list of each chart
+    /// read. A chart whose symbol cannot be read, or that charts a
+    /// symbol a chart before it charts, is left out; in a chart, an
+    /// indicator, a setting, a colour or a drawing that cannot be read
+    /// is left out and the rest are kept. Each is said by the chart's
+    /// symbol and the thing.
     /// </summary>
-    private static IReadOnlyList<ChartSettings> Charts(JsonElement root, List<string> notes)
+    private static List<int> Charts(JsonElement root, string key, string called, List<ChartSettings> charts, bool newer, List<string> notes)
     {
-        if (!Has(root, "charts", out JsonElement value))
+        var places = new List<int>();
+        if (!Has(root, key, out JsonElement value))
         {
-            return Array.Empty<ChartSettings>();
+            return places;
         }
 
         if (value.ValueKind != JsonValueKind.Array)
         {
-            notes.Add(LeftOut("charts"));
-            return Array.Empty<ChartSettings>();
+            notes.Add($"The settings file's {called}s could not be read, so they were left out.");
+            return places;
         }
 
-        var charts = new List<ChartSettings>();
-        int index = 0;
+        int index = -1;
         foreach (JsonElement entry in value.EnumerateArray())
         {
-            string name = string.Create(CultureInfo.InvariantCulture, $"charts[{index}]");
             index++;
+            string place = $"The settings file's {Ordinal(index)} {called}";
             if (entry.ValueKind != JsonValueKind.Object
                 || !Has(entry, "symbol", out JsonElement symbolValue)
-                || !IsName(symbolValue, out Symbol symbol)
-                || symbol == Symbol.UNKNOWN
-                || charts.Exists(chart => chart.Symbol == symbol))
+                || symbolValue.ValueKind != JsonValueKind.String)
             {
-                notes.Add(LeftOut(name));
+                notes.Add(place + " names no symbol, so it was left out.");
                 continue;
             }
 
-            Interval period = Named(entry, "period", Interval.MIN1, notes, prefix: name + ".");
+            if (!IsName(symbolValue, out Symbol symbol) || symbol == Symbol.UNKNOWN)
+            {
+                notes.Add($"{place} is of \"{symbolValue.GetString()}\", a symbol FXPA does not chart, so it was left out.");
+                continue;
+            }
+
+            if (charts.Exists(chart => chart.Symbol == symbol))
+            {
+                notes.Add($"{place} is a second chart of {symbol}, so it was left out and the first kept.");
+                continue;
+            }
+
+            string chartOf = symbol + "'s chart";
+            Strays(entry, ChartNames, newer, notes, name => $"{chartOf} holds \"{name}\", which this FXPA does not read, so it was left out.");
+            Interval period = Named(entry, "period", Interval.MIN1, notes, said: $"{chartOf}'s period could not be read, so {Intervals.Label(Interval.MIN1)} was taken.");
             string? file = null;
             Interval filePeriod = Interval.MIN1;
             if (Has(entry, "file", out JsonElement fileValue))
@@ -533,11 +613,11 @@ public static class SettingsFile
                 if (fileValue.ValueKind == JsonValueKind.String && fileValue.GetString() is { Length: > 0 } path)
                 {
                     file = path;
-                    filePeriod = Named(entry, "filePeriod", Interval.MIN1, notes, prefix: name + ".");
+                    filePeriod = Named(entry, "filePeriod", Interval.MIN1, notes, said: $"{chartOf}'s file period could not be read, so {Intervals.Label(Interval.MIN1)} was taken.");
                 }
                 else
                 {
-                    notes.Add(Taken(name + ".file", "the bundled history"));
+                    notes.Add($"{chartOf}'s file could not be read, so it charts the bundled history.");
                 }
             }
 
@@ -545,31 +625,45 @@ public static class SettingsFile
             {
                 File = file,
                 FilePeriod = filePeriod,
-                Indicators = Indicators(entry, name, notes),
-                Drawings = Drawings(entry, name, notes),
+                Indicators = Indicators(entry, symbol, newer, notes),
+                Drawings = Drawings(entry, symbol, newer, notes),
             });
+            places.Add(index);
         }
 
-        return charts;
+        return places;
     }
 
-    private static int ActiveChart(JsonElement root, int charts, List<string> notes)
+    /// <summary>
+    /// The chart shown, among the charts read: the one the file names,
+    /// wherever charts before it were left out.
+    /// </summary>
+    private static int ActiveChart(JsonElement root, List<ChartSettings> charts, List<int> places, List<string> notes)
     {
-        if (!Has(root, "activeChart", out JsonElement value) || charts == 0)
+        if (!Has(root, "activeChart", out JsonElement value) || charts.Count == 0)
         {
             return 0;
         }
 
-        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int read) && read >= 0 && read < charts)
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int read) && read >= 0 && read < Count(root))
         {
-            return read;
+            int at = places.IndexOf(read);
+            if (at < 0)
+            {
+                notes.Add($"The chart that was shown was left out, so the first chart, {charts[0].Symbol}'s, is shown.");
+            }
+
+            return Math.Max(at, 0);
         }
 
-        notes.Add(Taken("activeChart", "the first chart"));
+        notes.Add($"The settings file's \"activeChart\" could not be read, so the first chart, {charts[0].Symbol}'s, is shown.");
         return 0;
     }
 
-    private static IReadOnlyList<IndicatorSettings> Indicators(JsonElement chart, string owner, List<string> notes)
+    private static int Count(JsonElement root)
+        => Has(root, "charts", out JsonElement value) && value.ValueKind == JsonValueKind.Array ? value.GetArrayLength() : 0;
+
+    private static IReadOnlyList<IndicatorSettings> Indicators(JsonElement chart, Symbol symbol, bool newer, List<string> notes)
     {
         var indicators = new List<IndicatorSettings>();
         if (!Has(chart, "indicators", out JsonElement value))
@@ -579,30 +673,37 @@ public static class SettingsFile
 
         if (value.ValueKind != JsonValueKind.Array)
         {
-            notes.Add(LeftOut(owner + ".indicators"));
+            notes.Add($"{symbol}'s chart's indicators could not be read, so they were left out.");
             return indicators;
         }
 
-        int index = 0;
+        int index = -1;
         foreach (JsonElement entry in value.EnumerateArray())
         {
-            string name = string.Create(CultureInfo.InvariantCulture, $"{owner}.indicators[{index}]");
             index++;
+            string place = $"{symbol}'s {Ordinal(index)} indicator";
             if (entry.ValueKind != JsonValueKind.Object
                 || !Has(entry, "name", out JsonElement nameValue)
-                || nameValue.ValueKind != JsonValueKind.String
-                || !IndicatorPicker.Offers(nameValue.GetString()))
+                || nameValue.ValueKind != JsonValueKind.String)
             {
-                notes.Add(LeftOut(name));
+                notes.Add(place + " could not be read, so it was left out.");
                 continue;
             }
 
+            if (!IndicatorPicker.Offers(nameValue.GetString()))
+            {
+                notes.Add($"{place}, \"{nameValue.GetString()}\", is not one FXPA offers, so it was left out.");
+                continue;
+            }
+
+            string named = $"{place}, {IndicatorPicker.ShortNameFor(nameValue.GetString()!)},";
+            Strays(entry, IndicatorNames, newer, notes, name => $"{named} holds \"{name}\", which this FXPA does not read, so it was left out.");
             var settings = new List<KeyValuePair<string, IndicatorSetting>>();
             if (Has(entry, "settings", out JsonElement settingsValue))
             {
                 if (settingsValue.ValueKind != JsonValueKind.Object)
                 {
-                    notes.Add(Taken(name + ".settings", "its first settings"));
+                    notes.Add($"{named} has settings that could not be read, so it keeps its first ones.");
                 }
                 else
                 {
@@ -618,7 +719,7 @@ public static class SettingsFile
                         }
                         else
                         {
-                            notes.Add(Taken(name + ".settings." + setting.Name, "its first value"));
+                            notes.Add($"{named} has a setting \"{setting.Name}\" that could not be read, so it keeps its first value.");
                         }
                     }
                 }
@@ -629,7 +730,7 @@ public static class SettingsFile
             {
                 if (coloursValue.ValueKind != JsonValueKind.Object)
                 {
-                    notes.Add(Taken(name + ".colours", "its first colours"));
+                    notes.Add($"{named} has colours that could not be read, so it keeps its first ones.");
                 }
                 else
                 {
@@ -641,7 +742,7 @@ public static class SettingsFile
                         }
                         else
                         {
-                            notes.Add(Taken(name + ".colours." + colour.Name, "its first colour"));
+                            notes.Add($"{named} has a colour for \"{colour.Name}\" that could not be read, so it keeps its first colour.");
                         }
                     }
                 }
@@ -656,7 +757,7 @@ public static class SettingsFile
                 }
                 else
                 {
-                    notes.Add(Taken(name + ".paneShare", "its first height"));
+                    notes.Add($"{named} has a pane height that could not be read, so it keeps its first height.");
                 }
             }
 
@@ -666,7 +767,7 @@ public static class SettingsFile
         return indicators;
     }
 
-    private static IReadOnlyList<DrawingSettings> Drawings(JsonElement chart, string owner, List<string> notes)
+    private static IReadOnlyList<DrawingSettings> Drawings(JsonElement chart, Symbol symbol, bool newer, List<string> notes)
     {
         var drawings = new List<DrawingSettings>();
         if (!Has(chart, "drawings", out JsonElement value))
@@ -676,23 +777,39 @@ public static class SettingsFile
 
         if (value.ValueKind != JsonValueKind.Array)
         {
-            notes.Add(LeftOut(owner + ".drawings"));
+            notes.Add($"{symbol}'s chart's drawings could not be read, so they were left out.");
             return drawings;
         }
 
-        int index = 0;
+        int index = -1;
         foreach (JsonElement entry in value.EnumerateArray())
         {
-            string name = string.Create(CultureInfo.InvariantCulture, $"{owner}.drawings[{index}]");
             index++;
-            if (Drawing(entry) is { } drawing)
+            string place = $"{symbol}'s {Ordinal(index)} drawing";
+            if (entry.ValueKind == JsonValueKind.Object
+                && Has(entry, "kind", out JsonElement kindValue)
+                && kindValue.ValueKind == JsonValueKind.String
+                && !IsName(kindValue, out DrawingKind _))
             {
-                drawings.Add(drawing);
+                notes.Add($"{place} is a \"{kindValue.GetString()}\", which FXPA does not draw, so it was left out.");
+                continue;
             }
-            else
+
+            if (Drawing(entry) is not { } drawing)
             {
-                notes.Add(LeftOut(name));
+                notes.Add(place + " could not be read, so it was left out.");
+                continue;
             }
+
+            string named = $"{place} ({DrawingKinds.Name(drawing.Kind).ToLowerInvariant()})";
+            Strays(entry, DrawingNames, newer, notes, name => $"{named} holds \"{name}\", which this FXPA does not read, so it was left out.");
+            Has(entry, "points", out JsonElement points);
+            foreach (JsonElement point in points.EnumerateArray())
+            {
+                Strays(point, PointNames, newer, notes, name => $"{named} has a point that holds \"{name}\", which this FXPA does not read, so it was left out.");
+            }
+
+            drawings.Add(drawing);
         }
 
         return drawings;

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 
 namespace Fxpa.Core.Data;
@@ -13,8 +14,9 @@ public static class CsvFeed
 {
     /// <summary>
     /// Reads a file's bars. A file that is missing, cannot be read as
-    /// bars, holds none, or whose bars do not run from the oldest to the
-    /// newest is refused whole, and the detail says which.
+    /// bars, holds none, has a price that is not a number above nought,
+    /// or whose bars do not run from the oldest to the newest is refused
+    /// whole, and the detail says which.
     /// </summary>
     public static bool TryRead(string path, out List<Bar> bars, out string detail)
     {
@@ -39,9 +41,17 @@ public static class CsvFeed
             return false;
         }
 
-        for (int i = 1; i < bars.Count; i++)
+        for (int i = 0; i < bars.Count; i++)
         {
-            if (bars[i].Time <= bars[i - 1].Time)
+            Bar bar = bars[i];
+            if (!Priced(bar.Open) || !Priced(bar.High) || !Priced(bar.Low) || !Priced(bar.Close))
+            {
+                bars.Clear();
+                detail = string.Create(CultureInfo.InvariantCulture, $"{name}'s row {i + 1} has a price that is not a number above nought");
+                return false;
+            }
+
+            if (i > 0 && bar.Time <= bars[i - 1].Time)
             {
                 bars.Clear();
                 detail = name + "'s bars do not run from the oldest to the newest";
@@ -52,6 +62,8 @@ public static class CsvFeed
         detail = string.Empty;
         return true;
     }
+
+    private static bool Priced(double price) => double.IsFinite(price) && price > 0d;
 
     /// <summary>
     /// The symbol a file's name begins with, or holds first - "EURUSD"

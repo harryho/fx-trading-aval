@@ -20,6 +20,8 @@ public sealed partial class WorkspaceControl
 {
     private static readonly FilePickerFileType CsvFiles = new("CSV files") { Patterns = new[] { "*.csv" } };
 
+    private bool _offering;
+
     /// <summary>
     /// Asks the trader for a file of bars to open; none when the trader cancels.
     /// The platform's own file dialog, unless something else is given.
@@ -101,18 +103,37 @@ public sealed partial class WorkspaceControl
             OpenBarsBox = null;
             if (dialog.Chosen is { } chosen)
             {
-                // What the trader had put on the symbol's chart stays on it.
-                ShowChart(_editor.OpenTab(chosen.Symbol));
-                AnalysisSession session = _editor.OpenFile(chosen.Symbol, bars, path, chosen.Period);
-                Log.Info(string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"Opened {session.Symbol} from {path} with {bars.Count:N0} bars at {Intervals.Label(chosen.Period)}, the last at {bars[^1].Time:yyyy-MM-dd HH:mm}."));
+                ChartTheFile(chosen.Symbol, chosen.Period, path, bars);
             }
 
             _chart.Focus();
         };
         OpenBarsBox = dialog;
         ShowOverTheWindow(dialog);
+    }
+
+    /// <summary>
+    /// Charts a file's bars in the symbol's tab, unless the symbol's
+    /// replay has orders they would end: that is told, and no chart
+    /// changes.
+    /// </summary>
+    private void ChartTheFile(Symbol symbol, Interval period, string path, List<Bar> bars)
+    {
+        if (_editor.FileRefusal(symbol) is { } why)
+        {
+            string detail = Path.GetFileName(path) + " was not opened: " + why;
+            Log.Error("Failed file open: " + detail);
+            _editor.Session?.RecordFailure(WorkspaceFailure.FileOpen, detail);
+            Refresh();
+            return;
+        }
+
+        // What the trader had put on the symbol's chart stays on it.
+        ShowChart(_editor.OpenTab(symbol));
+        AnalysisSession session = _editor.OpenFile(symbol, bars, path, period);
+        Log.Info(string.Create(
+            CultureInfo.InvariantCulture,
+            $"Opened {session.Symbol} from {path} with {bars.Count:N0} bars at {Intervals.Label(period)}, the last at {bars[^1].Time:yyyy-MM-dd HH:mm}."));
     }
 
     /// <summary>
@@ -150,9 +171,9 @@ public sealed partial class WorkspaceControl
     /// <summary>
     /// Charts a file's bars again, as a settings file asks. A file that
     /// cannot be read now is told, and the symbol's own history is
-    /// charted in its place.
+    /// charted in its place. The answer is whether the file was read.
     /// </summary>
-    private void LoadFile(AnalysisSession session, string path, Interval period)
+    private bool LoadFile(AnalysisSession session, string path, Interval period)
     {
         if (CsvFeed.TryRead(path, out List<Bar> bars, out string detail))
         {
@@ -160,20 +181,25 @@ public sealed partial class WorkspaceControl
             Log.Info(string.Create(
                 CultureInfo.InvariantCulture,
                 $"Opened {session.Symbol} from {path} with {bars.Count:N0} bars at {Intervals.Label(period)}, the last at {bars[^1].Time:yyyy-MM-dd HH:mm}."));
-            return;
+            return true;
         }
 
         Load(session);
         detail += ", so " + session.Symbol + "'s own history is charted";
         Log.Error("Failed file open: " + detail);
         session.RecordFailure(WorkspaceFailure.FileOpen, detail);
+        return false;
     }
 
     /// <summary>The tab's tooltip: where its chart's bars come from, and the keys that move between tabs.</summary>
     private string TabTip(int index, string title)
     {
-        string? file = _editor.TabSession(index).FeedFile;
-        string from = file is null ? "the bundled history" : "bars from " + file;
+        string? file = _editor.TabFile(index);
+        string from = file is not null
+            ? "bars from " + file
+            : _editor.FileAway(_editor.Tabs[index]) is { } away
+                ? "the bundled history, as " + away + " could not be read"
+                : "the bundled history";
         return title + ": " + from + ".\nCtrl+Tab shows the next chart, and Ctrl+F4 closes the one shown.";
     }
 
@@ -183,8 +209,18 @@ public sealed partial class WorkspaceControl
         IReadOnlyList<Interval> offered = _editor.PeriodsOffered;
         if (_periods.ItemsSource is not IReadOnlyList<Interval> shown || !Same(shown, offered))
         {
-            _periods.ItemsSource = offered;
-            _periods.SelectedItem = _editor.Period;
+            // A new list keeps the period the box last showed where it
+            // can, and that is the chart left's, not a choice.
+            _offering = true;
+            try
+            {
+                _periods.ItemsSource = offered;
+                _periods.SelectedItem = _editor.Period;
+            }
+            finally
+            {
+                _offering = false;
+            }
         }
 
         AnalysisSession? session = _editor.Session;

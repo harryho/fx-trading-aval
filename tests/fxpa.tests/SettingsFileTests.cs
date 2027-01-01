@@ -84,7 +84,8 @@ public class SettingsFileTests
               "replaySpeed": 10,
               "lots": "0.25",
               "activeChart": 0,
-              "charts": []
+              "charts": [],
+              "keptCharts": []
             }
 
             """.ReplaceLineEndings("\n"),
@@ -101,9 +102,9 @@ public class SettingsFileTests
         Assert.Empty(notes);
         Assert.Equal(new WorkspaceSettings { Scheme = AppearanceScheme.Light }, read);
 
-        // A name this version does not know is passed over.
+        // A name this version does not know is passed over, and said: written back, it is lost.
         read = SettingsFile.Read("""{ "version": 1, "sound": true, "period": "DAY1" }""", out notes);
-        Assert.Empty(notes);
+        Assert.Equal(new[] { "The settings file holds \"sound\", which this FXPA does not read, so it was left out." }, notes);
         Assert.Equal(new WorkspaceSettings { Period = Interval.DAY1 }, read);
 
         // An older file, and one whose version cannot be read, are this version's to read and to write.

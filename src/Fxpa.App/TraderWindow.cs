@@ -142,11 +142,29 @@ public sealed class TraderWindow : Window
             return false;
         }
 
-        _written = text;
         _settings = settings;
-        string? failure = _store.Save(settings);
+        string? failure = Store(settings);
+        if (failure is null)
+        {
+            _written = text;
+        }
+
         Tell(failure);
         return failure is null && !_store.LeftANewerFile;
+    }
+
+    /// <summary>
+    /// Writes the settings, copying the file first where what it held
+    /// could not all be put back on the charts.
+    /// </summary>
+    private string? Store(WorkspaceSettings settings)
+    {
+        if (_workspace.TakeWhatWasLeftOut())
+        {
+            _store!.OweACopy();
+        }
+
+        return _store!.Save(settings);
     }
 
     private WorkspaceSettings Current() => _workspace.Remembered(_settings, out _) with { Window = Placement };
@@ -169,16 +187,16 @@ public sealed class TraderWindow : Window
         }
     }
 
-    /// <summary>Where the file an older version wrote was kept, said once.</summary>
+    /// <summary>Where the file was kept before it was written over, said once.</summary>
     private string? CopyNote()
     {
-        if (_store?.KeptCopy is not { } copy || copy == _copyTold)
+        if (_store?.KeptNote is not { } note || note == _copyTold)
         {
             return null;
         }
 
-        _copyTold = copy;
-        return $"The settings file an older FXPA wrote was copied to {copy} before it was written over.";
+        _copyTold = note;
+        return note;
     }
 
     /// <summary>What the last save could not do, in the trader's words; nothing after a clean one.</summary>
@@ -231,7 +249,7 @@ public sealed class TraderWindow : Window
             notes.Add(lots);
         }
 
-        string? failure = _store?.Save(_settings);
+        string? failure = _store is null ? null : Store(_settings);
         if (_store is { LeftANewerFile: true })
         {
             notes.Add($"The settings were not saved: {_store.FilePath} was written by a newer FXPA and is left as it is.");

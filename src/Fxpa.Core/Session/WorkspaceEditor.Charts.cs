@@ -11,25 +11,35 @@ namespace Fxpa.Core.Session;
 /// The charts remembered from one run to the next. A chart a settings
 /// file left is opened in its tab and its content held until it is first
 /// shown, when its bars are there to compute on; one never shown is
-/// remembered as it was read.
+/// remembered as it was read. A chart in no tab is remembered too where
+/// the trader put something on it, and is held until its symbol is
+/// shown again: a symbol changed in the box loses no work.
 /// </summary>
 public sealed partial class WorkspaceEditor
 {
     private readonly Dictionary<Symbol, ChartSettings> _held = new();
+    private readonly Dictionary<Symbol, (string File, Interval Period)> _filesAway = new();
 
     /// <summary>
     /// Opens the charts a settings file left in their tabs, and shows the
-    /// one that was shown; none where the file has no charts.
+    /// one that was shown; none where the file has no charts. The charts
+    /// it keeps in no tab are held for when their symbols are shown.
     /// </summary>
     public AnalysisSession? Reopen(WorkspaceSettings settings)
     {
+        _held.Clear();
+        _filesAway.Clear();
+        foreach (ChartSettings chart in settings.KeptCharts)
+        {
+            _held[chart.Symbol] = chart;
+        }
+
         if (settings.Charts.Count == 0)
         {
             return null;
         }
 
         _tabs.Clear();
-        _held.Clear();
         foreach (ChartSettings chart in settings.Charts)
         {
             if (!_tabs.Contains(chart.Symbol))
@@ -44,6 +54,35 @@ public sealed partial class WorkspaceEditor
 
     /// <summary>What a chart is held to take when it is first shown; none once it has taken it.</summary>
     public ChartSettings? Held(Symbol symbol) => _held.GetValueOrDefault(symbol);
+
+    /// <summary>
+    /// Remembers the file a chart's bars were to be read from when it
+    /// could not be read: the chart charts the symbol's history, and the
+    /// file is tried again at the next start, until another is opened
+    /// for the symbol or its tab is closed.
+    /// </summary>
+    public void KeepFileAway(Symbol symbol, string file, Interval period) => _filesAway[symbol] = (file, period);
+
+    /// <summary>The file a chart's bars could not be read from, kept for the next start; none where there is none.</summary>
+    public string? FileAway(Symbol symbol) => _filesAway.TryGetValue(symbol, out (string File, Interval Period) away) ? away.File : null;
+
+    /// <summary>The file a tab's chart is fed from, or is to be fed from when it is first shown; none for the bundled history.</summary>
+    public string? TabFile(int index)
+        => _held.TryGetValue(_tabs[index], out ChartSettings? held) ? held.File : _catalogue.For(_tabs[index]).FeedFile;
+
+    /// <summary>
+    /// Lets the file a chart was fed from, or was held to be, go: the
+    /// chart is owed its history the next time it is shown.
+    /// </summary>
+    private void LetTheFileGo(Symbol symbol)
+    {
+        _catalogue.For(symbol).ForgetFile();
+        _filesAway.Remove(symbol);
+        if (_held.TryGetValue(symbol, out ChartSettings? held) && held.File is not null)
+        {
+            _held[symbol] = held with { File = null, FilePeriod = Interval.MIN1 };
+        }
+    }
 
     /// <summary>
     /// Puts a held chart's content on its session, once its bars are
@@ -183,10 +222,46 @@ public sealed partial class WorkspaceEditor
         var charts = new ChartSettings[_tabs.Count];
         for (int i = 0; i < _tabs.Count; i++)
         {
-            charts[i] = _held.TryGetValue(_tabs[i], out ChartSettings? held) ? held : Remembered(_catalogue.For(_tabs[i]));
+            charts[i] = RememberedChart(_tabs[i]);
         }
 
         return charts;
+    }
+
+    /// <summary>The charts in no tab that hold the trader's work, in the catalogue's order.</summary>
+    private ChartSettings[] KeptCharts()
+    {
+        var kept = new List<ChartSettings>();
+        foreach (AnalysisSession session in _catalogue.Sessions)
+        {
+            if (!_tabs.Contains(session.Symbol) && RememberedChart(session.Symbol) is { HoldsWork: true } chart)
+            {
+                kept.Add(chart);
+            }
+        }
+
+        foreach (ChartSettings held in _held.Values)
+        {
+            if (!_tabs.Contains(held.Symbol) && !kept.Exists(chart => chart.Symbol == held.Symbol) && held.HoldsWork)
+            {
+                kept.Add(held);
+            }
+        }
+
+        return kept.ToArray();
+    }
+
+    private ChartSettings RememberedChart(Symbol symbol)
+    {
+        if (_held.TryGetValue(symbol, out ChartSettings? held))
+        {
+            return held;
+        }
+
+        ChartSettings chart = Remembered(_catalogue.For(symbol));
+        return chart.File is null && _filesAway.TryGetValue(symbol, out (string File, Interval Period) away)
+            ? chart with { File = away.File, FilePeriod = away.Period }
+            : chart;
     }
 
     private static ChartSettings Remembered(AnalysisSession session)

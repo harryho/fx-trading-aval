@@ -545,8 +545,8 @@ public sealed class FxpaChart : Control
 
         if (followed != session.PricesFollowTheBars)
         {
-            // A bar played let a scale fixed by hand go: the marks that
-            // say it is fixed are told after the frame.
+            // The paint let a scale fixed by hand go: the marks that say
+            // it is fixed are told after the frame.
             Dispatcher.UIThread.Post(() => ViewChanged?.Invoke(this));
         }
 

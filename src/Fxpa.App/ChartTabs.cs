@@ -6,6 +6,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 
 namespace Fxpa.App;
 
@@ -39,6 +40,20 @@ public sealed class ChartTabs : Border
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
         Child = _scroll;
+
+        // A tab is brought into view only once it has its place: the
+        // first time the strip is laid out, and each time it is made
+        // narrower or wider.
+        _row.SizeChanged += (_, _) => Dispatcher.UIThread.Post(BringActiveIntoView);
+        _scroll.SizeChanged += (_, _) => Dispatcher.UIThread.Post(BringActiveIntoView);
+    }
+
+    private void BringActiveIntoView()
+    {
+        if (_active >= 0 && _active < _tabs.Count)
+        {
+            _tabs[_active].BringIntoView();
+        }
     }
 
     /// <summary>Raised with a tab's place when the trader clicks it.</summary>
@@ -80,10 +95,7 @@ public sealed class ChartTabs : Border
             Mark(i, i == active);
         }
 
-        if (active >= 0 && active < _tabs.Count)
-        {
-            _tabs[active].BringIntoView();
-        }
+        BringActiveIntoView();
     }
 
     private static bool Same(IReadOnlyList<string> one, string[] other)

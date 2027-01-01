@@ -59,7 +59,9 @@ public sealed partial class AnalysisSession
 
     /// <summary>
     /// The prices held, carried by a drag's upright part in pixels. Held
-    /// to the chart's bars, the plot keeps some of their prices.
+    /// to the chart's bars, the plot keeps a tenth of its height, or the
+    /// bars' whole range where that is less, on the highs and lows of
+    /// the bars in view: the display limit's headroom holds no bar.
     /// </summary>
     private (float Low, float High) Moved((float Low, float High) held, float pixelsDown, bool limited)
     {
@@ -68,14 +70,47 @@ public sealed partial class AnalysisSession
             return held;
         }
 
-        float by = pixelsDown * (held.High - held.Low) / View.PlotArea.Height;
-        if (limited)
+        float height = held.High - held.Low;
+        float by = pixelsDown * height / View.PlotArea.Height;
+        if (limited && BarsInView() is { } bars)
         {
-            RectF limit = View.DisplayLimit;
-            by = Math.Clamp(by, Math.Min(0f, limit.Y - held.High), Math.Max(0f, limit.Top - held.Low));
+            float kept = Math.Min(height * HeldOnTheBars, bars.High - bars.Low);
+            by = Math.Clamp(by, Math.Min(0f, bars.Low + kept - held.High), Math.Max(0f, bars.High - kept - held.Low));
         }
 
         return (held.Low + by, held.High + by);
+    }
+
+    private const float HeldOnTheBars = 0.1f;
+
+    /// <summary>
+    /// The lowest low and the highest high of the bars in view, or of
+    /// all the bars where none is in view; none without bars.
+    /// </summary>
+    private (float Low, float High)? BarsInView()
+    {
+        if (_bars.Count == 0)
+        {
+            return null;
+        }
+
+        RectF window = View.DrawingSpaceWindow();
+        int first = Math.Clamp((int)Math.Floor(window.X / View.Pitch), 0, _bars.Count);
+        int end = Math.Clamp((int)Math.Ceiling(window.Right / View.Pitch), first, _bars.Count);
+        if (first == end)
+        {
+            (first, end) = (0, _bars.Count);
+        }
+
+        float low = float.MaxValue;
+        float high = float.MinValue;
+        for (int i = first; i < end; i++)
+        {
+            low = Math.Min(low, (float)_bars[i].Low);
+            high = Math.Max(high, (float)_bars[i].High);
+        }
+
+        return (low, high);
     }
 
     private void KeepOrFitPrices()

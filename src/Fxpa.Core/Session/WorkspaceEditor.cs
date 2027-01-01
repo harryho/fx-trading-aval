@@ -333,10 +333,24 @@ public sealed partial class WorkspaceEditor
     public AnalysisSession OpenFile(Symbol symbol, IReadOnlyList<Bar> bars, string file, Interval period)
     {
         AnalysisSession session = OpenTab(symbol);
+        _filesAway.Remove(symbol);
         session.LoadFile(bars, file, period);
         _selected = -1;
         RaiseChanged();
         return session;
+    }
+
+    /// <summary>
+    /// Why bars from a file cannot be charted for a symbol now: its
+    /// replay is under way with orders, which the new bars would end.
+    /// None where they can.
+    /// </summary>
+    public string? FileRefusal(Symbol symbol)
+    {
+        AnalysisSession session = _catalogue.For(symbol);
+        return session.Replay.IsActive && session.Orders.Orders.Count > 0
+            ? $"{symbol}'s replay has orders, which its new bars would end. Stop the replay first; its orders stay."
+            : null;
     }
 
     /// <summary>The periods the chart shown can show: none shorter than its bars' own.</summary>
@@ -365,11 +379,16 @@ public sealed partial class WorkspaceEditor
     /// <summary>The chart of a tab.</summary>
     public AnalysisSession TabSession(int index) => _catalogue.For(_tabs[index]);
 
-    /// <summary>A tab's title: the symbol and the period its chart shows - "GBPUSD · M1".</summary>
+    /// <summary>
+    /// A tab's title: the symbol and the period its chart shows -
+    /// "GBPUSD · M1" - or will show, for a chart a settings file left
+    /// that has not been shown yet.
+    /// </summary>
     public string TabTitle(int index)
     {
-        AnalysisSession session = _catalogue.For(_tabs[index]);
-        return session.Symbol + " · " + Intervals.Label(session.Period);
+        Symbol symbol = _tabs[index];
+        Interval period = _held.TryGetValue(symbol, out ChartSettings? held) ? held.Period : _catalogue.For(symbol).Period;
+        return symbol + " · " + Intervals.Label(period);
     }
 
     /// <summary>
@@ -422,11 +441,10 @@ public sealed partial class WorkspaceEditor
         }
 
         Symbol closing = _tabs[index];
-        AnalysisSession closed = _catalogue.For(closing);
 
         // A file's bars were the chart's, and the history the symbol's:
         // opened again, the symbol charts its history.
-        closed.ForgetFile();
+        LetTheFileGo(closing);
         if (_session?.Symbol == closing)
         {
             Show(_tabs[index + 1 < _tabs.Count ? index + 1 : index - 1]);
@@ -554,6 +572,7 @@ public sealed partial class WorkspaceEditor
         int active = Math.Max(0, ActiveTab);
         return settings with
         {
+            KeptCharts = KeptCharts(),
             Symbol = charts[active].Symbol,
             Period = charts[active].Period,
             Scheme = session.View.Scheme,

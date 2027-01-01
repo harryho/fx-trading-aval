@@ -7,7 +7,8 @@ namespace Fxpa.Core.Settings;
 /// <summary>
 /// What the workspace remembers from one run to the next: where its
 /// window stood, the charts open in its tabs with what the trader put on
-/// them, and how the trader had the chart and the panels set. A value
+/// them, every other chart the trader put something on, and how the
+/// trader had the chart and the panels set. A value
 /// here is the one a first run starts with. Orders and replays are not
 /// remembered.
 /// </summary>
@@ -52,6 +53,12 @@ public sealed record WorkspaceSettings
     /// <summary>Which of the charts is shown, from nought.</summary>
     public int ActiveChart { get; init; }
 
+    /// <summary>
+    /// The charts in no tab that hold what the trader put on them: a
+    /// symbol changed in the box, or a chart closed, keeps its work.
+    /// </summary>
+    public IReadOnlyList<ChartSettings> KeptCharts { get; init; } = System.Array.Empty<ChartSettings>();
+
     public bool Equals(WorkspaceSettings? other)
         => other is not null
            && Window == other.Window
@@ -67,7 +74,8 @@ public sealed record WorkspaceSettings
            && ReplaySpeed == other.ReplaySpeed
            && Lots == other.Lots
            && System.Linq.Enumerable.SequenceEqual(Charts, other.Charts)
-           && ActiveChart == other.ActiveChart;
+           && ActiveChart == other.ActiveChart
+           && System.Linq.Enumerable.SequenceEqual(KeptCharts, other.KeptCharts);
 
     public override int GetHashCode()
         => System.HashCode.Combine(Window, Symbol, Period, Scheme, OrderRows, SideWidth, ReplaySpeed, Lots);
@@ -89,6 +97,12 @@ public sealed record ChartSettings(Symbol Symbol, Interval Period)
     public IReadOnlyList<IndicatorSettings> Indicators { get; init; } = System.Array.Empty<IndicatorSettings>();
 
     public IReadOnlyList<DrawingSettings> Drawings { get; init; } = System.Array.Empty<DrawingSettings>();
+
+    /// <summary>
+    /// Whether the trader put anything on the chart: an indicator, a
+    /// drawing, a file's bars or a period of their own.
+    /// </summary>
+    public bool HoldsWork => Indicators.Count > 0 || Drawings.Count > 0 || File is not null || Period != Interval.MIN1;
 
     public bool Equals(ChartSettings? other)
         => other is not null

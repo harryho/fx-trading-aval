@@ -53,6 +53,7 @@ public sealed partial class WorkspaceControl : ContentControl
     private readonly MenuItem _limitViewItem = new() { Header = "_Limit view", ToggleType = MenuItemToggleType.CheckBox };
     private readonly MenuItem _autoFitItem = new() { Header = "_Auto-fit prices", ToggleType = MenuItemToggleType.CheckBox, IsChecked = true };
     private bool _summaryHeld;
+    private bool _leftOut;
     private readonly MenuItem _newestBarItem = new() { Header = "Go to _newest bar" };
     private readonly MenuItem _closeChartItem = new() { Header = "_Close chart", IsEnabled = false };
     private readonly MenuItem _exportItem = new() { Header = "_Export CSV…" };
@@ -655,17 +656,21 @@ public sealed partial class WorkspaceControl : ContentControl
 
         if (_editor.Held(session.Symbol) is { } held)
         {
-            if (held.File is { } file)
-            {
-                LoadFile(session, file, held.FilePeriod);
-            }
-            else
+            if (held.File is not { } file)
             {
                 Load(session);
+            }
+            else if (!LoadFile(session, file, held.FilePeriod))
+            {
+                _editor.KeepFileAway(session.Symbol, file, held.FilePeriod);
+                string away = $"{session.Symbol}'s chart's file {file} could not be read, so it charts the bundled history; the file is remembered and tried again at the next start.";
+                Log.Info(away);
+                HostFacts.Add(new KeyValuePair<string, string>("settings", away));
             }
 
             foreach (string note in _editor.Unpack(session))
             {
+                _leftOut = true;
                 Log.Info(note);
                 HostFacts.Add(new KeyValuePair<string, string>("settings", note));
             }
@@ -677,6 +682,18 @@ public sealed partial class WorkspaceControl : ContentControl
         {
             Load(session);
         }
+    }
+
+    /// <summary>
+    /// Whether a chart a settings file left could not take all it held
+    /// since this was last asked: the file holds what the next save
+    /// would lose.
+    /// </summary>
+    public bool TakeWhatWasLeftOut()
+    {
+        bool leftOut = _leftOut;
+        _leftOut = false;
+        return leftOut;
     }
 
     /// <summary>Closes a tab, and shows the chart that takes its place.</summary>
@@ -707,7 +724,7 @@ public sealed partial class WorkspaceControl : ContentControl
 
     private void OnPeriodChosen()
     {
-        if (_periods.SelectedItem is not Interval interval)
+        if (_offering || _periods.SelectedItem is not Interval interval)
         {
             return;
         }

@@ -22,15 +22,16 @@ public sealed partial class AnalysisSession
     private bool _followOwed;
     private bool _readableOwed;
     private bool _settleOwed;
+    private bool _pricesOwed;
 
     // The view a stopped replay left is the replay's and not the
     // trader's, until it is moved.
     private bool _viewIsAsStopLeftIt;
 
-    // The prices the trader zoomed the plot to. They stand through the
-    // trader's moves across, a bar a replay plays and a paint, until a fit, the
-    // plot grows too narrow for its bars, other bars come under the
-    // view, or a replay's newest bar in view leaves them.
+    // The prices the trader zoomed the plot to. They stand through every
+    // drag and wheel step, a paint and a bar a replay plays inside them,
+    // until a fit, the plot grows too narrow for its bars, other bars
+    // come under the view, or a bar a replay plays in view leaves them.
     private (float Low, float High)? _tradersPrices;
 
     /// <summary>
@@ -156,8 +157,34 @@ public sealed partial class AnalysisSession
         _readableOwed = _readableOwed || readable;
         KeepEndRoom();
         _bars = IntervalBucketer.Bucket(Feedstock, Period);
+        LetThePricesGoForTheFormingBar();
         RecomputeIndicators();
         RaiseDataUpdated(DataUpdateKind.Tick);
+    }
+
+    /// <summary>
+    /// Lets prices zoomed to by hand go when the bar a replay is forming
+    /// is in view, or the view is following it, and has left them: the
+    /// bar the trader is watching is never off the plot. Only a bar
+    /// played does this; a drag or a wheel step that leaves the bar off
+    /// the prices is the trader's own look.
+    /// </summary>
+    private void LetThePricesGoForTheFormingBar()
+    {
+        if (_tradersPrices is not { } held || _bars.Count == 0)
+        {
+            return;
+        }
+
+        Bar forming = _bars[_bars.Count - 1];
+        RectF window = View.DrawingSpaceWindow();
+        float across = (_bars.Count - 0.5f) * View.Pitch;
+        bool inView = _followOwed || (across >= window.X && across <= window.Right);
+        if (inView && ((float)forming.High > held.High || (float)forming.Low < held.Low))
+        {
+            _tradersPrices = null;
+            _pricesOwed = true;
+        }
     }
 
     /// <summary>
