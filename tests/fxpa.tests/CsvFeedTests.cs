@@ -1,0 +1,177 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Fxpa.Core;
+using Fxpa.Core.Data;
+using Fxpa.Core.Indicators;
+using Fxpa.Core.Session;
+using Xunit;
+
+namespace fxpa.tests;
+
+/// <summary>
+/// Bars from a CSV file, with no window: read whole or refused with the
+/// reason in the trader's words, the symbol and the period guessed from
+/// the file, and a chart fed from a file that shows no shorter period
+/// and goes back to the symbol's history once the file is let go.
+/// </summary>
+public class CsvFeedTests
+{
+    internal static List<Bar> Hourly(int count, double from = 1.3000)
+    {
+        var bars = new List<Bar>();
+        var at = new DateTime(2010, 12, 1, 0, 0, 0);
+        for (int i = 0; bars.Count < count; i++)
+        {
+            DateTime time = at.AddHours(i);
+            if (time.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
+            {
+                continue;
+            }
+
+            double open = from + (0.0010 * Math.Sin(i / 7.0));
+            bars.Add(new Bar(time, open, open + 0.0012, open - 0.0011, open + 0.0003, 100 + i));
+        }
+
+        return bars;
+    }
+
+    internal static string Written(string name, IReadOnlyList<Bar> bars)
+    {
+        string folder = Directory.CreateTempSubdirectory("fxpa-csv-").FullName;
+        string path = Path.Combine(folder, name);
+        Assert.True(CsvFormat.Save(path, bars));
+        return path;
+    }
+
+    [Fact]
+    public void A_file_written_as_the_source_writes_bars_is_read_whole()
+    {
+        string path = Written("EURUSD_H1.csv", Hourly(300));
+        Assert.True(CsvFeed.TryRead(path, out List<Bar> bars, out string detail));
+        Assert.Equal(300, bars.Count);
+        Assert.Equal(string.Empty, detail);
+    }
+
+    [Fact]
+    public void A_file_missing_unreadable_empty_or_out_of_order_is_refused_whole_and_says_why()
+    {
+        string folder = Directory.CreateTempSubdirectory("fxpa-csv-").FullName;
+        string missing = Path.Combine(folder, "gone.csv");
+        Assert.False(CsvFeed.TryRead(missing, out List<Bar> none, out string why));
+        Assert.Empty(none);
+        Assert.Equal("the file " + missing + " is missing", why);
+
+        string bad = Path.Combine(folder, "bad.csv");
+        File.WriteAllLines(bad, new[] { "01.12.2010,00:00,1.3,1.31,1.29,1.305,10", "not a bar" });
+        Assert.False(CsvFeed.TryRead(bad, out none, out why));
+        Assert.Empty(none);
+        Assert.StartsWith("bad.csv could not be read as bars: each line is a date, a time, the open,", why);
+
+        string empty = Path.Combine(folder, "empty.csv");
+        File.WriteAllText(empty, string.Empty);
+        Assert.False(CsvFeed.TryRead(empty, out _, out why));
+        Assert.Equal("empty.csv holds no bars", why);
+
+        List<Bar> hourly = Hourly(10);
+        hourly.Reverse();
+        string backwards = Written("backwards.csv", hourly);
+        Assert.False(CsvFeed.TryRead(backwards, out none, out why));
+        Assert.Empty(none);
+        Assert.Equal("backwards.csv's bars do not run from the oldest to the newest", why);
+    }
+
+    [Theory]
+    [InlineData("EURUSD_H1.csv", Symbol.EURUSD)]
+    [InlineData("my gbpjpy 60.csv", Symbol.GBPJPY)]
+    [InlineData("EURUSD-GBPUSD.csv", Symbol.EURUSD)]
+    [InlineData("bars.csv", Symbol.USDCHF)]
+    public void The_symbol_is_the_first_one_the_files_name_holds(string name, Symbol symbol)
+        => Assert.Equal(symbol, CsvFeed.GuessSymbol(Path.Combine("folder", name), Symbol.USDCHF));
+
+    [Fact]
+    public void The_period_is_the_commonest_step_between_bars_and_a_night_or_a_weekend_does_not_decide_it()
+    {
+        AppConst.InitAppSettings();
+        Assert.Equal(Interval.MIN60, CsvFeed.GuessPeriod(Hourly(200)));
+        Assert.Equal(Interval.MIN1, CsvFeed.GuessPeriod(DrawingFixture.MinuteBars(50)));
+
+        var daily = new List<Bar>();
+        for (int day = 0; daily.Count < 40; day++)
+        {
+            DateTime time = new DateTime(2010, 1, 4).AddDays(day);
+            if (time.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday))
+            {
+                daily.Add(new Bar(time, 1, 1.1, 0.9, 1.05, 0));
+            }
+        }
+
+        Assert.Equal(Interval.DAY1, CsvFeed.GuessPeriod(daily));
+
+        // Four-hour bars have no period of their own: the longest one
+        // no longer than their step.
+        List<Bar> fourHourly = Enumerable.Range(0, 30).Select(i => new Bar(new DateTime(2010, 1, 4).AddHours(4 * i), 1, 1.1, 0.9, 1.05, 0)).ToList();
+        Assert.Equal(Interval.MIN120, CsvFeed.GuessPeriod(fourHourly));
+
+        // A stray bar half an hour after another leaves the file hourly.
+        List<Bar> stray = Hourly(100);
+        stray.Insert(51, new Bar(stray[50].Time.AddMinutes(30), 1, 1.1, 0.9, 1.05, 0));
+        Assert.Equal(Interval.MIN60, CsvFeed.GuessPeriod(stray));
+    }
+
+    [Fact]
+    public void A_chart_fed_from_a_file_shows_its_period_and_no_shorter_one()
+    {
+        AppConst.InitAppSettings();
+        var editor = new WorkspaceEditor(SessionCatalogue.Default());
+        editor.Bind(Symbol.GBPUSD);
+        AnalysisSession euro = editor.OpenFile(Symbol.EURUSD, Hourly(300), "EURUSD_H1.csv", Interval.MIN60);
+
+        Assert.Same(euro, editor.Session);
+        Assert.Equal(Interval.MIN60, euro.Period);
+        Assert.Equal(Interval.MIN60, euro.FeedPeriod);
+        Assert.Equal("EURUSD_H1.csv", euro.FeedFile);
+        Assert.Equal(300, euro.Bars.Count);
+        Assert.Equal("EURUSD · H1", editor.TabTitle(1));
+        Assert.Equal(new[] { Interval.MIN60, Interval.MIN120, Interval.DAY1 }, editor.PeriodsOffered);
+
+        editor.ChoosePeriod(Interval.MIN5);
+        Assert.Equal(Interval.MIN60, euro.Period);
+        editor.ChoosePeriod(Interval.DAY1);
+        Assert.Equal(Interval.DAY1, euro.Period);
+    }
+
+    [Fact]
+    public void A_file_charted_takes_the_place_of_a_failed_load_and_its_indicators_are_computed_on_its_bars()
+    {
+        AppConst.InitAppSettings();
+        var editor = new WorkspaceEditor(SessionCatalogue.Default());
+        AnalysisSession euro = editor.Bind(Symbol.EURUSD);
+        euro.LoadBars(Hourly(300));
+        editor.Add(IndicatorPicker.Create("Rsi"));
+        euro.RecordFailure(WorkspaceFailure.DataLoad, "the history file for EURUSD is missing");
+
+        editor.OpenFile(Symbol.EURUSD, Hourly(120, from: 1.2000), "EURUSD_H1.csv", Interval.MIN60);
+        Assert.Null(euro.Snapshot().LastFailure);
+        Assert.Equal(120, euro.Indicators[0].Outputs[0].Values.Length);
+    }
+
+    [Fact]
+    public void A_file_charts_tab_closed_lets_the_file_go_and_the_symbol_is_owed_its_history()
+    {
+        AppConst.InitAppSettings();
+        var editor = new WorkspaceEditor(SessionCatalogue.Default());
+        editor.Bind(Symbol.GBPUSD);
+        AnalysisSession euro = editor.OpenFile(Symbol.EURUSD, Hourly(300), "EURUSD_H1.csv", Interval.MIN60);
+        Assert.False(euro.HistoryOwed);
+
+        Assert.True(editor.CloseTab(1));
+        Assert.Null(euro.FeedFile);
+        Assert.Equal(Interval.MIN1, euro.FeedPeriod);
+        Assert.True(euro.HistoryOwed);
+
+        euro.LoadBars(DrawingFixture.MinuteBars(30));
+        Assert.False(euro.HistoryOwed);
+    }
+}

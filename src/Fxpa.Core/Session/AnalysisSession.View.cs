@@ -30,7 +30,7 @@ public sealed partial class AnalysisSession
         if (_tradersPrices is { } held)
         {
             // Prices zoomed by hand go up and down with the drag, at the
-            // scale the trader set.
+            // scale they were set to.
             View.PanAcross(new Pt(dragVector.X, 0f), View.LimitedView && !free);
             _tradersPrices = Moved(held, dragVector.Y, View.LimitedView && !free);
             FollowPrices();
@@ -103,8 +103,8 @@ public sealed partial class AnalysisSession
                 return false;
             case WheelAction.ZoomVertical:
                 // The prices alone, by the trader's own hand: they stay as
-                // set through every move across, until a fit, or
-                // the plot grows too narrow for its bars.
+                // set through the moves across, until a fit, or the plot
+                // grows too narrow for its bars.
                 if (!ZoomPrices(decision.Anchor, decision.Scale))
                 {
                     return false;

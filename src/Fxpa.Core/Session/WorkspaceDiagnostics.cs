@@ -10,6 +10,15 @@ namespace Fxpa.Core.Session;
 /// </summary>
 public sealed record WorkspaceFailure(string Kind, string Detail)
 {
+    /// <summary>A history that could not be loaded: the session's state while it has no bars.</summary>
+    public const string DataLoad = "failed data load";
+
+    /// <summary>A file of bars the trader chose that could not be charted.</summary>
+    public const string FileOpen = "failed file open";
+
+    /// <summary>A file of bars the trader asked for that could not be written.</summary>
+    public const string FileWrite = "failed file write";
+
     /// <summary>
     /// The failure as one sentence for the trader: what failed, then why.
     /// </summary>

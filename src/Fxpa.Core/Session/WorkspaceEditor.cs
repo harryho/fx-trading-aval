@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Fxpa.Core.Data;
 using Fxpa.Core.Drawings;
 using Fxpa.Core.Indicators;
 using Fxpa.Core.Settings;
@@ -325,6 +326,45 @@ public sealed class WorkspaceEditor
     /// <summary>Whether a chart can be closed: the last one open cannot.</summary>
     public bool CanCloseTab => _tabs.Count > 1;
 
+    /// <summary>
+    /// Charts bars read from a file for a symbol, of the file's period,
+    /// in the symbol's tab: the tab it has, or a new one.
+    /// </summary>
+    public AnalysisSession OpenFile(Symbol symbol, IReadOnlyList<Bar> bars, string file, Interval period)
+    {
+        AnalysisSession session = OpenTab(symbol);
+        session.LoadFile(bars, file, period);
+        _selected = -1;
+        RaiseChanged();
+        return session;
+    }
+
+    /// <summary>The periods the chart shown can show: none shorter than its bars' own.</summary>
+    public IReadOnlyList<Interval> PeriodsOffered
+    {
+        get
+        {
+            if (_session is null || _session.FeedPeriod == Interval.MIN1)
+            {
+                return Periods;
+            }
+
+            var offered = new List<Interval>();
+            foreach (Interval period in Periods)
+            {
+                if (_session.Shows(period))
+                {
+                    offered.Add(period);
+                }
+            }
+
+            return offered;
+        }
+    }
+
+    /// <summary>The chart of a tab.</summary>
+    public AnalysisSession TabSession(int index) => _catalogue.For(_tabs[index]);
+
     /// <summary>A tab's title: the symbol and the period its chart shows - "GBPUSD · M1".</summary>
     public string TabTitle(int index)
     {
@@ -371,7 +411,8 @@ public sealed class WorkspaceEditor
     /// the one to its right, or to its left where it was the last. The
     /// chart closed keeps what it holds for the run - its indicators, its
     /// drawings and its orders - and its replay is paused; opened again
-    /// it is as it was. The answer is whether the tab closed.
+    /// it is as it was, on the symbol's history where its bars were a
+    /// file's. The answer is whether the tab closed.
     /// </summary>
     public bool CloseTab(int index)
     {
@@ -381,6 +422,11 @@ public sealed class WorkspaceEditor
         }
 
         Symbol closing = _tabs[index];
+        AnalysisSession closed = _catalogue.For(closing);
+
+        // A file's bars were the chart's, and the history the symbol's:
+        // opened again, the symbol charts its history.
+        closed.ForgetFile();
         if (_session?.Symbol == closing)
         {
             Show(_tabs[index + 1 < _tabs.Count ? index + 1 : index - 1]);

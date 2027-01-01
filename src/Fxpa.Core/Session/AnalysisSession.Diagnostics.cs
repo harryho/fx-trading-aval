@@ -49,6 +49,16 @@ public sealed partial class AnalysisSession
         _failureRead = false;
     }
 
+    /// <summary>A history that could not be loaded is told no longer once bars are loaded.</summary>
+    private void ClearFailedLoad()
+    {
+        if (_sourceBars.Count > 0 && _failure?.Kind == WorkspaceFailure.DataLoad)
+        {
+            _failure = null;
+            _failureRead = false;
+        }
+    }
+
     /// <summary>
     /// The trader has read the last failure. A fault nobody caught is a
     /// thing that happened, and once read it is told no longer; a

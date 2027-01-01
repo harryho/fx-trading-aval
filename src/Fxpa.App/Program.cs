@@ -229,7 +229,7 @@ internal static class Program
             + $"diagnostics=\"{failureSnapshot.LastFailureText}\"");
         if (missing.Bars.Count != 0
             || failureSnapshot.LastFailure is null
-            || failureSnapshot.LastFailure.Kind != "failed data load"
+            || failureSnapshot.LastFailure.Kind != WorkspaceFailure.DataLoad
             || string.IsNullOrEmpty(failureSnapshot.LastFailure.Detail)
             || !workspace.FailureText.Contains(failureSnapshot.LastFailure.Detail, StringComparison.Ordinal))
         {

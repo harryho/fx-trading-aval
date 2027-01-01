@@ -55,6 +55,7 @@ public sealed partial class WorkspaceControl : ContentControl
     private bool _summaryHeld;
     private readonly MenuItem _newestBarItem = new() { Header = "Go to _newest bar" };
     private readonly MenuItem _closeChartItem = new() { Header = "_Close chart", IsEnabled = false };
+    private readonly MenuItem _exportItem = new() { Header = "_Export CSV…" };
     private readonly MenuItem _deleteItem = new() { Header = "_Delete selected" };
     private readonly MenuItem _indicatorsItem = new() { Header = "_Indicators…" };
     private readonly MenuItem _indicatorsStandIn = new() { Header = "_Indicators…" };
@@ -94,6 +95,8 @@ public sealed partial class WorkspaceControl : ContentControl
     public WorkspaceControl(string? dataRoot)
     {
         _dataRoot = dataRoot ?? AppContext.BaseDirectory;
+        PickBarsFile = PickBarsFileOnThePlatform;
+        PickExportFile = PickExportFileOnThePlatform;
         _editor = new WorkspaceEditor(SessionCatalogue.Default());
         _editor.Changed += OnEditorChanged;
         _statusBar = new StatusRow(_failure, _hint, _replayStatus, _summary);
@@ -538,7 +541,7 @@ public sealed partial class WorkspaceControl : ContentControl
         else
         {
             session.LoadBars(Array.Empty<Bar>());
-            session.RecordFailure("failed data load", detail);
+            session.RecordFailure(WorkspaceFailure.DataLoad, detail);
             Log.Error($"Failed data load for {session.Symbol}: {detail}");
         }
 
@@ -586,11 +589,7 @@ public sealed partial class WorkspaceControl : ContentControl
             return;
         }
 
-        AnalysisSession session = _editor.Bind(symbol);
-        if (session.Bars.Count == 0)
-        {
-            Load(session);
-        }
+        ShowChart(_editor.Bind(symbol));
     }
 
     /// <summary>
@@ -618,10 +617,13 @@ public sealed partial class WorkspaceControl : ContentControl
         return session;
     }
 
-    /// <summary>A chart shown that holds no bars is loaded, so a symbol with no history says so.</summary>
+    /// <summary>
+    /// A chart shown that holds no bars, or is owed its history, is
+    /// loaded, so a symbol with no history says so.
+    /// </summary>
     private void ShowChart(AnalysisSession? session)
     {
-        if (session is { Bars.Count: 0 })
+        if (session is { Bars.Count: 0 } or { HistoryOwed: true })
         {
             Load(session);
         }
@@ -636,7 +638,7 @@ public sealed partial class WorkspaceControl : ContentControl
         for (int i = 0; i < count; i++)
         {
             titles[i] = _editor.TabTitle(i);
-            tips[i] = titles[i] + ": the bundled history.\nCtrl+Tab shows the next chart, and Ctrl+F4 closes the one shown.";
+            tips[i] = TabTip(i, titles[i]);
         }
 
         _chartTabs.Show(titles, tips, _editor.ActiveTab);
@@ -691,6 +693,7 @@ public sealed partial class WorkspaceControl : ContentControl
             _sessions.SelectedItem = session.Symbol;
         }
 
+        OfferPeriods();
         if (_periods.SelectedItem is not Interval period || period != _editor.Period)
         {
             _periods.SelectedItem = _editor.Period;

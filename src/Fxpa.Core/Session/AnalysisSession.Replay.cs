@@ -27,8 +27,8 @@ public sealed partial class AnalysisSession
     // trader's, until it is moved.
     private bool _viewIsAsStopLeftIt;
 
-    // The prices the trader zoomed the plot to. They stand through the trader's
-    // moves across, a bar a replay plays and a paint, until a fit, the
+    // The prices the trader zoomed the plot to. They stand through the
+    // trader's moves across, a bar a replay plays and a paint, until a fit, the
     // plot grows too narrow for its bars, other bars come under the
     // view, or a replay's newest bar in view leaves them.
     private (float Low, float High)? _tradersPrices;

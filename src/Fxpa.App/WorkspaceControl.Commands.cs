@@ -85,9 +85,17 @@ public sealed partial class WorkspaceControl
         _closeChartItem.Click += (_, _) => CloseChart();
         var exit = new MenuItem { Header = "E_xit" };
         exit.Click += (_, _) => (TopLevel.GetTopLevel(this) as Window)?.Close();
+        var openCsv = new MenuItem { Header = "_Open CSV…", InputGesture = new KeyGesture(Key.O, KeyModifiers.Control) };
+        openCsv.Click += (_, _) => _ = OpenCsvAsync();
+        ToolTip.SetTip(openCsv, "Charts bars from a CSV file, for the symbol and the period you say they are.");
+        _exportItem.Click += (_, _) => _ = ExportCsvAsync();
+        ToolTip.SetTip(_exportItem, "Writes the bars the chart shows, at its period, to a CSV file.");
         var file = new MenuItem { Header = "_File" };
         file.Items.Add(newChart);
         file.Items.Add(_closeChartItem);
+        file.Items.Add(new Separator());
+        file.Items.Add(openCsv);
+        file.Items.Add(_exportItem);
         file.Items.Add(new Separator());
         file.Items.Add(exit);
 
@@ -194,7 +202,10 @@ public sealed partial class WorkspaceControl
         };
     }
 
-    /// <summary>Ctrl+Tab and Ctrl+Shift+Tab show the next chart and the one before; Ctrl+F4 closes the one shown.</summary>
+    /// <summary>
+    /// Ctrl+Tab and Ctrl+Shift+Tab show the next chart and the one
+    /// before; Ctrl+F4 closes the one shown, and Ctrl+O opens a CSV file.
+    /// </summary>
     private void OnChartKeys(object? sender, KeyEventArgs e)
     {
         if (!e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Alt))
@@ -210,6 +221,11 @@ public sealed partial class WorkspaceControl
         else if (e.Key == Key.F4 && !e.KeyModifiers.HasFlag(KeyModifiers.Shift))
         {
             CloseChart();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.O && !e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        {
+            _ = OpenCsvAsync();
             e.Handled = true;
         }
     }

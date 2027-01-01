@@ -71,7 +71,10 @@ public sealed partial class AnalysisSession
         _replay?.Abandon();
         _sourceBars.Clear();
         _sourceBars.AddRange(bars);
+        HistoryOwed = false;
+        ClearFailedLoad();
         _bars = IntervalBucketer.Bucket(_sourceBars, Period);
+        RecomputeIndicators();
 
         // The load is the source's initial update: the view is owed a fit.
         _fitOwed = true;
@@ -79,11 +82,72 @@ public sealed partial class AnalysisSession
     }
 
     /// <summary>
+    /// The file the session's bars were read from, or none for the
+    /// bundled history.
+    /// </summary>
+    public string? FeedFile { get; private set; }
+
+    /// <summary>
+    /// The period of the bars the session is fed: a minute for the
+    /// bundled history, and the file's own for bars from a file. The
+    /// chart shows no shorter period, which the bars cannot be cut into.
+    /// </summary>
+    public Interval FeedPeriod { get; private set; } = Interval.MIN1;
+
+    /// <summary>
+    /// Whether the session is owed its bundled history: its bars were a
+    /// file's, and the file has been let go.
+    /// </summary>
+    public bool HistoryOwed { get; private set; }
+
+    /// <summary>
+    /// Feeds the session bars read from a file, of the file's period, and
+    /// charts them at that period.
+    /// </summary>
+    public void LoadFile(IReadOnlyList<Bar> bars, string file, Interval period)
+    {
+        FeedFile = file;
+        FeedPeriod = period;
+        if (Period != period)
+        {
+            Period = period;
+            RaisePeriodChanged(period);
+        }
+
+        LoadBars(bars);
+    }
+
+    /// <summary>
+    /// Lets the file the bars came from go: the chart is owed its bundled
+    /// history the next time it is shown.
+    /// </summary>
+    public void ForgetFile()
+    {
+        if (FeedFile is null)
+        {
+            return;
+        }
+
+        FeedFile = null;
+        FeedPeriod = Interval.MIN1;
+        HistoryOwed = true;
+    }
+
+    /// <summary>Whether the chart can show a period: none shorter than its bars' own.</summary>
+    public bool Shows(Interval interval) => AppConst.AppTimeSpans[interval] >= AppConst.AppTimeSpans[FeedPeriod];
+
+    /// <summary>
     /// Changes the session's period. The bars are re-bucketed to the new
-    /// period and the change is announced.
+    /// period and the change is announced. A period shorter than the
+    /// bars' own is not taken.
     /// </summary>
     public void SetPeriod(Interval interval)
     {
+        if (!Shows(interval))
+        {
+            return;
+        }
+
         Period = interval;
         _bars = IntervalBucketer.Bucket(Feedstock, interval);
         RecomputeIndicators();

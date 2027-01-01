@@ -241,10 +241,10 @@ public sealed partial class AnalysisSession
 
     /// <summary>
     /// The fit of the prices where a bar a replay played moved the view
-    /// or the display limit under it. Prices the trader zoomed to
-    /// themselves are put back as they were set, until a replay's newest bar
-    /// in view is no longer wholly inside them: the bar the trader is watching
-    /// form is never left off the plot.
+    /// or the display limit under it. Prices the trader zoomed to by
+    /// hand are put back as they were set, until a replay's newest bar
+    /// in view is no longer wholly inside them: the bar being watched as
+    /// it forms is never left off the plot.
     /// </summary>
     private void FollowPrices()
     {
