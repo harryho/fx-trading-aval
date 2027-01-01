@@ -111,6 +111,12 @@ public sealed partial class WorkspaceControl
         chart.Items.Add(ChartItem("Zoom _In", ChartContextMenu.ZoomInItem, new KeyGesture(Key.OemPlus, KeyModifiers.Control)));
         chart.Items.Add(ChartItem("Zoom _Out", ChartContextMenu.ZoomOutItem, new KeyGesture(Key.OemMinus, KeyModifiers.Control)));
         chart.Items.Add(ChartItem("_Fit screen", ChartContextMenu.FitScreenItem, new KeyGesture(Key.D0, KeyModifiers.Control)));
+        _autoFitItem.Click += (_, _) => _editor.ToggleAutoFitPrices();
+        ToolTip.SetTip(
+            _autoFitItem,
+            "Fits the prices to the bars in view after every move. Shift and the wheel zoom the prices by hand and hold them there; this, Fit screen or End fits them again.");
+        chart.Items.Add(_autoFitItem);
+        chart.SubmenuOpened += (_, _) => _autoFitItem.IsChecked = _editor.AutoFitPrices;
         _newestBarItem.InputGesture = new KeyGesture(Key.End);
         _newestBarItem.Click += (_, _) => GoToNewestBar();
         ToolTip.SetTip(_newestBarItem, "Brings the newest bar back into view. A replay's chart follows its newest bar again from there.");
@@ -492,6 +498,12 @@ public sealed partial class WorkspaceControl
         _crosshairItem.IsChecked = crosshair;
         _chartShiftItem.IsChecked = _editor.ChartShift;
         _limitViewItem.IsChecked = _editor.LimitView;
+        _autoFitItem.IsChecked = _editor.AutoFitPrices;
+        if (_editor.Session is { } session && _summaryHeld == _editor.AutoFitPrices)
+        {
+            WriteSummary(session.Snapshot());
+        }
+
         foreach (KeyValuePair<string, MenuItem> scheme in _schemeItems)
         {
             scheme.Value.IsChecked = view is not null && scheme.Key == view.Scheme.ToString();

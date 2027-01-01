@@ -242,7 +242,9 @@ public sealed partial class AnalysisSession
     /// <summary>
     /// The fit of the prices where a bar a replay played moved the view
     /// or the display limit under it. Prices the trader zoomed to
-    /// himself are put back as he set them.
+    /// themselves are put back as they were set, until a replay's newest bar
+    /// in view is no longer wholly inside them: the bar the trader is watching
+    /// form is never left off the plot.
     /// </summary>
     private void FollowPrices()
     {
@@ -257,6 +259,17 @@ public sealed partial class AnalysisSession
             horizontal: false,
             vertical: true,
             new RectF(window.X, prices.Low, window.Width, prices.High - prices.Low));
+
+        if (_replay is { IsActive: true } && _bars.Count > 0)
+        {
+            Bar newest = _bars[_bars.Count - 1];
+            float across = (_bars.Count - 0.5f) * View.Pitch;
+            bool inView = across >= window.X && across <= window.Right;
+            if (inView && ((float)newest.High > prices.High || (float)newest.Low < prices.Low))
+            {
+                FitPrices();
+            }
+        }
     }
 
     /// <summary>

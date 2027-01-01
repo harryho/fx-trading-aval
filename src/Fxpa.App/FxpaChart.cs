@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Fxpa.Core.Charting;
 using Fxpa.Core.Data;
 using Fxpa.Core.Drawings;
@@ -114,7 +115,7 @@ public sealed class FxpaChart : Control
 
     /// <summary>
     /// Raised when the trader changes what a menu shows a mark for: the
-    /// crosshair or the scheme.
+    /// crosshair, the scheme, or prices zoomed by hand.
     /// </summary>
     public event Action<FxpaChart>? ViewChanged;
 
@@ -478,6 +479,11 @@ public sealed class FxpaChart : Control
                 // The field stands on a bar and a price, which have moved.
                 InvalidateArrange();
             }
+
+            if (modifiers.Shift)
+            {
+                ViewChanged?.Invoke(this);
+            }
         }
     }
 
@@ -528,12 +534,20 @@ public sealed class FxpaChart : Control
         // them is painted again. By then the still part is the session
         // as it stands, and only a view that has moved since asks for
         // it again.
+        bool followed = session.PricesFollowTheBars;
         bool stale = Paint(binding, session, width, height, keep, out SKPicture pointer);
         stale |= session.ApplyFit(binding);
         for (int again = 0; stale && again < RepaintsAtMost; again++)
         {
             pointer.Dispose();
             stale = Paint(binding, session, width, height, keep: true, out pointer);
+        }
+
+        if (followed != session.PricesFollowTheBars)
+        {
+            // A bar played let a scale fixed by hand go: the marks that
+            // say it is fixed are told after the frame.
+            Dispatcher.UIThread.Post(() => ViewChanged?.Invoke(this));
         }
 
         context.Custom(new ChartFrame(new Rect(0, 0, width, height), _still!.Picture.Hold(), pointer));

@@ -580,16 +580,18 @@ public sealed class ChartSurfaceBuilder
     }
 
     /// <summary>
-    /// The values the grid's level lines and the axis's labels run over:
-    /// the display limit's, carried to the plot's own top or bottom where
-    /// the plot shows values beyond them, as far as the ladder's ends.
-    /// The source stops both at the limit, which leaves a plot that shows
-    /// more bare there. A plot that shows no more than the limit gets the
-    /// limit itself, so its lines and labels are to the bit what they were.
+    /// The values the grid's lines and the axis's labels run over: the
+    /// display limit's, carried to the plot's own top or bottom where the
+    /// plot shows values beyond them, as far as the ladder's ends, and
+    /// across to the plot's right edge where it shows room past the
+    /// newest bar, as far again. The source stops them at the limit,
+    /// which leaves a plot that shows more bare there. A plot that shows
+    /// no more than the limit gets the limit itself, so its lines and
+    /// labels are to the bit what they were.
     /// </summary>
     private static RectF Ladder(RectF limit, ChartTransform transform, PixelRect plotArea)
     {
-        if (plotArea.Height <= 0f)
+        if (plotArea.Height <= 0f || plotArea.Width <= 0f)
         {
             return limit;
         }
@@ -598,6 +600,7 @@ public sealed class ChartSurfaceBuilder
         float perPixel = shown.Height / plotArea.Height;
         float bottom = shown.Y < limit.Y - perPixel ? shown.Y : limit.Y;
         float top = shown.Top > limit.Top + perPixel ? shown.Top : limit.Top;
+        float right = shown.Right > limit.Right + (shown.Width / plotArea.Width) ? shown.Right : limit.Right;
 
         // A plot dragged far from its bars is not followed all the way:
         // the count of lines between the limit and the plot has to stay
@@ -605,9 +608,10 @@ public sealed class ChartSurfaceBuilder
         (float low, float high) = LadderEnds(limit);
         bottom = Math.Max(bottom, low);
         top = Math.Min(top, high);
-        return bottom == limit.Y && top == limit.Top
+        right = Math.Min(right, limit.Right + (limit.Width * LadderReach));
+        return bottom == limit.Y && top == limit.Top && right == limit.Right
             ? limit
-            : new RectF(limit.X, bottom, limit.Width, top - bottom);
+            : new RectF(limit.X, bottom, right - limit.X, top - bottom);
     }
 
     /// <summary>

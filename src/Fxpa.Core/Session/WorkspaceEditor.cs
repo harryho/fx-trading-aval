@@ -405,6 +405,35 @@ public sealed class WorkspaceEditor
                 ReplaySpeed = session.Replay.Speed,
             };
 
+    /// <summary>
+    /// Whether the chart's prices follow the bars in view, or stand where
+    /// the trader zoomed or held them.
+    /// </summary>
+    public bool AutoFitPrices => _session?.PricesFollowTheBars ?? true;
+
+    /// <summary>
+    /// Fits held prices to the bars in view again, or holds the prices
+    /// the plot shows now; and announces the change.
+    /// </summary>
+    public void ToggleAutoFitPrices()
+    {
+        if (_session is null)
+        {
+            return;
+        }
+
+        if (_session.PricesFollowTheBars)
+        {
+            _session.HoldPrices();
+        }
+        else
+        {
+            _session.FitPrices();
+        }
+
+        RaiseChanged();
+    }
+
     public void ToggleLimitView()
     {
         LimitView = !LimitView;

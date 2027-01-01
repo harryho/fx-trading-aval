@@ -24,13 +24,13 @@ public sealed partial class AnalysisSession
     private bool _settleOwed;
 
     // The view a stopped replay left is the replay's and not the
-    // trader's, until he moves it.
+    // trader's, until it is moved.
     private bool _viewIsAsStopLeftIt;
 
-    // The prices the trader zoomed the plot to. They stand until he
-    // moves the view across, the plot grows too narrow for its bars, or
-    // other bars come under the view: a bar a replay plays, and a paint,
-    // leave them be.
+    // The prices the trader zoomed the plot to. They stand through the trader's
+    // moves across, a bar a replay plays and a paint, until a fit, the
+    // plot grows too narrow for its bars, other bars come under the
+    // view, or a replay's newest bar in view leaves them.
     private (float Low, float High)? _tradersPrices;
 
     /// <summary>
@@ -90,7 +90,7 @@ public sealed partial class AnalysisSession
     /// <summary>
     /// How many of the history's bars a new replay shows before it plays
     /// anything. A view the trader has scrolled back from the newest bar
-    /// is his choice of a start: the replay shows the bars up to the
+    /// is the trader's choice of a start: the replay shows the bars up to the
     /// plot's right edge and plays the ones that were ahead of it. A
     /// view that shows the newest bar has nothing ahead of it, and a
     /// view that stands where a stopped replay left it was not chosen:
@@ -175,6 +175,7 @@ public sealed partial class AnalysisSession
         _readableOwed = false;
         _settleOwed = true;
         _viewIsAsStopLeftIt = true;
+        _tradersPrices = null;
         _bars = IntervalBucketer.Bucket(Feedstock, Period);
         RecomputeIndicators();
         RaiseDataUpdated(DataUpdateKind.Tick);

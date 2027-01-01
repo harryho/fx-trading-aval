@@ -10,10 +10,10 @@ namespace fxpa.tests;
 
 /// <summary>
 /// The prices the chart shows while a line the trader drew runs out of
-/// its side, as he works it in the window: the line is drawn by clicks
+/// its side, as the trader works it in the window: the line is drawn by clicks
 /// on the whole history, a replay is played, paused and stepped, and
 /// the chart is given other heights and widths by its bars and by the
-/// window. What is read back is what he would see: prices and a grid
+/// window. What is read back is what the trader would see: prices and a grid
 /// from the plot's top to its bottom, the line as far as the plot's
 /// side, and a frame that is the one a paint of the whole chart gives.
 /// Set FXPA_WORKFLOW_SHOTS to a folder to have each step's frame saved

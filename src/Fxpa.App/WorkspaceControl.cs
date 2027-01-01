@@ -50,6 +50,8 @@ public sealed partial class WorkspaceControl : ContentControl
     private readonly MenuItem _crosshairItem = new() { Header = "_Crosshair", ToggleType = MenuItemToggleType.CheckBox };
     private readonly MenuItem _chartShiftItem = new() { Header = "Chart _shift", ToggleType = MenuItemToggleType.CheckBox };
     private readonly MenuItem _limitViewItem = new() { Header = "_Limit view", ToggleType = MenuItemToggleType.CheckBox };
+    private readonly MenuItem _autoFitItem = new() { Header = "_Auto-fit prices", ToggleType = MenuItemToggleType.CheckBox, IsChecked = true };
+    private bool _summaryHeld;
     private readonly MenuItem _newestBarItem = new() { Header = "Go to _newest bar" };
     private readonly MenuItem _deleteItem = new() { Header = "_Delete selected" };
     private readonly MenuItem _indicatorsItem = new() { Header = "_Indicators…" };
@@ -651,9 +653,11 @@ public sealed partial class WorkspaceControl : ContentControl
 
     private void WriteSummary(WorkspaceSnapshot snapshot)
     {
+        _summaryHeld = !_editor.AutoFitPrices;
         _summary.Text = snapshot.Symbol + " · " + Intervals.Label(snapshot.Period) + " · "
                         + snapshot.Bars.ToString("N0", CultureInfo.InvariantCulture)
-                        + (snapshot.Bars == 1 ? " bar" : " bars");
+                        + (snapshot.Bars == 1 ? " bar" : " bars")
+                        + (_summaryHeld ? " · scale fixed" : string.Empty);
     }
 
     /// <summary>

@@ -116,7 +116,7 @@ public class SessionViewTests
         Assert.Equal(pan, view.ViewPan, 2);
         Assert.True(view.EndsAtTheLimit);
 
-        // A free drag is the trader's own, and goes where he takes it.
+        // A free drag is the trader's own, and goes where the trader takes it.
         session.DragView(new Pt(-200f, 0f), free: true);
 
         Assert.Equal(pan - 200f, view.ViewPan, 2);
@@ -177,7 +177,7 @@ public class SessionViewTests
     }
 
     [Fact]
-    public void A_step_with_shift_held_zooms_the_prices_alone_and_they_stay_until_the_bars_in_view_change()
+    public void A_step_with_shift_held_zooms_the_prices_alone_and_they_stay_through_a_step_across_until_a_fit()
     {
         AnalysisSession session = Fitted();
         ChartViewState view = session.View;
@@ -193,9 +193,15 @@ public class SessionViewTests
         Assert.Equal(fitted.X, zoomed.X, 2);
         Assert.Equal(fitted.Width, zoomed.Width, 2);
 
-        // The next step that changes the bars in view fits them again.
+        // A step that moves the bars across keeps them, as a scale the
+        // trader fixed does; a fit gives them back to the bars in view.
         Assert.True(session.WheelView(-1f, Plain, over));
+        RectF panned = view.DrawingSpaceWindow();
+        Assert.NotEqual(zoomed.X, panned.X);
+        Assert.Equal(zoomed.Y, panned.Y, 5);
+        Assert.Equal(zoomed.Top, panned.Top, 5);
 
+        session.FitPrices();
         AssertPricesAreTheBarsInView(session);
     }
 

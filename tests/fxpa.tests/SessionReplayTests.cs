@@ -690,7 +690,7 @@ public class SessionReplayTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Prices_the_trader_zoomed_to_stay_through_a_replays_bars_and_go_back_to_the_bars_when_he_moves_the_view(bool scrolledBack)
+    public void Prices_the_trader_zoomed_to_stay_through_a_replays_bars_and_a_drag_and_go_back_to_the_bars_at_a_fit(bool scrolledBack)
     {
         AnalysisSession session = Fitted(out ChartHostBinding host);
         ChartViewState view = session.View;
@@ -733,8 +733,12 @@ public class SessionReplayTests
 
         Assert.True(view.DisplayLimit.Top > highest + 0.0005f, "no bar lifted the highest price played");
 
-        // He drags the view: the prices are the bars' again.
+        // The view is dragged across: the prices stand, as a scale the trader
+        // fixed does. A fit makes them the bars' again.
         session.DragView(new Pt(40f, 0f), free: false);
+        RectF dragged = view.DrawingSpaceWindow();
+        Assert.True(Math.Abs(dragged.Y - set.Y) <= 0.00002f && Math.Abs(dragged.Top - set.Top) <= 0.00002f, "a drag across let the prices go");
+        session.FitPrices();
         RectF back = view.DrawingSpaceWindow();
         Assert.True(back.Top <= view.DisplayLimit.Top + 0.00002f && back.Y >= view.DisplayLimit.Y - 0.00002f);
         AssertTheBarsInViewAreWhole(session);
@@ -819,7 +823,7 @@ public class SessionReplayTests
         Assert.True(
             window.Y >= limit.Y - 0.00002f && window.Top <= limit.Top + 0.00002f,
             $"the plot shows {window.Y:0.00000} to {window.Top:0.00000} and the bars have {limit.Y:0.00000} to {limit.Top:0.00000}");
-        Assert.False(Math.Abs(window.Y - set.Y) <= 0.00002f && Math.Abs(window.Top - set.Top) <= 0.00002f, "the prices are still the ones he zoomed to");
+        Assert.False(Math.Abs(window.Y - set.Y) <= 0.00002f && Math.Abs(window.Top - set.Top) <= 0.00002f, "the prices are still the ones the trader zoomed to");
         AssertTheBarsInViewAreWhole(session);
     }
 
@@ -897,8 +901,8 @@ public class SessionReplayTests
         Assert.True(view.DisplayLimit.Height > spanPlayed, "the history spans no more than the part played");
         AssertTheBarsInViewAreWhole(session);
 
-        // What the trader would see had he scrolled the history to
-        // this place himself, and what the next drag would give him.
+        // What the trader would see on scrolling the history to
+        // this place by hand, and what the next drag would give.
         AnalysisSession history = TheHistoryAt(view, shift, limited);
         Assert.Equal(history.View.ViewZoomY, view.ViewZoomY, 4);
         Assert.InRange(view.ViewPanY, history.View.ViewPanY - 0.5f, history.View.ViewPanY + 0.5f);

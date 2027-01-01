@@ -7,11 +7,11 @@ namespace Fxpa.Core.Session;
 /// The moves of the session's view. A host maps a drag, a wheel step, a
 /// menu zoom and a new plot size onto these and decides nothing itself:
 /// every move that changes the bars in view ends on the prices of the bars
-/// then in view, and none the display limit applies to leaves plot area
-/// empty right of the newest bar. A drag, a wheel step and a menu zoom
-/// are the trader's own, and make the view his. A fit is not marked
-/// so: it shows the newest bar, and a replay has nothing ahead of that
-/// to start from.
+/// then in view, unless the trader has zoomed the prices by hand, and
+/// none the display limit applies to leaves plot area empty right of the
+/// newest bar. A drag, a wheel step and a menu zoom are the trader's own,
+/// and make the view the trader's. A fit is not marked so: it shows the newest
+/// bar, and a replay has nothing ahead of that to start from.
 /// </summary>
 public sealed partial class AnalysisSession
 {
@@ -27,8 +27,67 @@ public sealed partial class AnalysisSession
             _viewIsAsStopLeftIt = false;
         }
 
+        if (_tradersPrices is { } held)
+        {
+            // Prices zoomed by hand go up and down with the drag, at the
+            // scale the trader set.
+            View.PanAcross(new Pt(dragVector.X, 0f), View.LimitedView && !free);
+            _tradersPrices = Moved(held, dragVector.Y, View.LimitedView && !free);
+            FollowPrices();
+            return;
+        }
+
         View.PanAcross(dragVector, View.LimitedView && !free);
         FitPrices();
+    }
+
+    /// <summary>
+    /// Whether the prices follow the bars in view. They do until the
+    /// trader zooms them by hand or holds them, and again after a fit.
+    /// </summary>
+    public bool PricesFollowTheBars => _tradersPrices is null;
+
+    /// <summary>Holds the prices the plot shows now, as a zoom by hand does.</summary>
+    public void HoldPrices()
+    {
+        RectF shown = View.DrawingSpaceWindow();
+        if (shown.Height > 0f)
+        {
+            _tradersPrices = (shown.Y, shown.Top);
+        }
+    }
+
+    /// <summary>
+    /// The prices held, carried by a drag's upright part in pixels. Held
+    /// to the chart's bars, the plot keeps some of their prices.
+    /// </summary>
+    private (float Low, float High) Moved((float Low, float High) held, float pixelsDown, bool limited)
+    {
+        if (pixelsDown == 0f || View.PlotArea.Height <= 0f)
+        {
+            return held;
+        }
+
+        float by = pixelsDown * (held.High - held.Low) / View.PlotArea.Height;
+        if (limited)
+        {
+            RectF limit = View.DisplayLimit;
+            by = Math.Clamp(by, Math.Min(0f, limit.Y - held.High), Math.Max(0f, limit.Top - held.Low));
+        }
+
+        return (held.Low + by, held.High + by);
+    }
+
+    private void KeepOrFitPrices()
+    {
+        if (_tradersPrices is null)
+        {
+            FitPrices();
+        }
+        else
+        {
+            FollowPrices();
+        }
     }
 
     /// <summary>
@@ -44,16 +103,15 @@ public sealed partial class AnalysisSession
                 return false;
             case WheelAction.ZoomVertical:
                 // The prices alone, by the trader's own hand: they stay as
-                // he set them until he next moves the view across, or the
-                // plot grows too narrow for its bars.
+                // set through every move across, until a fit, or
+                // the plot grows too narrow for its bars.
                 if (!ZoomPrices(decision.Anchor, decision.Scale))
                 {
                     return false;
                 }
 
                 _viewIsAsStopLeftIt = false;
-                RectF set = View.DrawingSpaceWindow();
-                _tradersPrices = (set.Y, set.Top);
+                HoldPrices();
                 return true;
             case WheelAction.Pan:
                 View.PanAcross(decision.PanVector, View.LimitedView);
@@ -65,12 +123,24 @@ public sealed partial class AnalysisSession
                 // The trader chose this zoom's centre, so the bar under
                 // the pointer stays there and the series' end need not.
                 View.ZoomAcross(decision.Anchor, decision.Scale, endKept: false);
-                ZoomPrices(decision.Anchor, decision.Scale);
+                if (_tradersPrices is not null)
+                {
+                    FollowPrices();
+                    if (ZoomPrices(decision.Anchor, decision.Scale))
+                    {
+                        HoldPrices();
+                    }
+                }
+                else
+                {
+                    ZoomPrices(decision.Anchor, decision.Scale);
+                }
+
                 break;
         }
 
         _viewIsAsStopLeftIt = false;
-        FitPrices();
+        KeepOrFitPrices();
         return true;
     }
 
@@ -122,6 +192,7 @@ public sealed partial class AnalysisSession
         View.LimitedView = limited;
         if (heldAgain)
         {
+            _tradersPrices = null;
             DragView(default, free: false);
         }
     }
@@ -134,7 +205,7 @@ public sealed partial class AnalysisSession
     {
         _viewIsAsStopLeftIt = false;
         View.ZoomAcross(centre, factor, endKept: true);
-        FitPrices();
+        KeepOrFitPrices();
     }
 
     /// <summary>
@@ -158,7 +229,7 @@ public sealed partial class AnalysisSession
         else if (_tradersPrices is not null && (limit.Y != displayLimit.Y || limit.Height != displayLimit.Height))
         {
             // The view counts its prices from the limit's, so a limit a
-            // new bar has moved would move the prices he set.
+            // new bar has moved would move the prices set by hand.
             FollowPrices();
             followed = true;
         }

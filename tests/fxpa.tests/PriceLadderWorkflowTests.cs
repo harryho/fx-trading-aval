@@ -18,7 +18,7 @@ namespace fxpa.tests;
 /// the chart in the window: after the wheel has zoomed the prices out
 /// past the bars', after a drag with the limit off has left the bars
 /// behind, and through a replay with a drawing that climbs over every
-/// price played. What is read back is what he would see: level lines
+/// price played. What is read back is what the trader would see: level lines
 /// and labels from the plot's top to its bottom, and a highest price
 /// that does not jump as a bar is played.
 /// Set FXPA_WORKFLOW_SHOTS to a folder to have each step's frame saved
@@ -172,11 +172,14 @@ public class PriceLadderWorkflowTests
             AssertThePricesStand(window, played, "a bar played");
             AssertTheLadderRunsThePlot(stage, "a bar played");
 
-            // A drag of the view gives the prices back to the bars.
+            // A drag across keeps the prices where they were put; Fit
+            // screen gives them back to the bars.
             stage.Drag(stage.InPlot(0.5, 0.5), stage.InPlot(0.5, 0.5) + new Vector(40, 0));
+            AssertThePricesStand(played, view.DrawingSpaceWindow(), "a drag across");
+            stage.ChooseFromMenu("Chart", "Fit screen");
             window = view.DrawingSpaceWindow();
             limit = view.DisplayLimit;
-            Assert.True(window.Top <= limit.Top + 0.00002f && window.Y >= limit.Y - 0.00002f, "a drag left the prices zoomed out");
+            Assert.True(window.Top <= limit.Top + 0.00002f && window.Y >= limit.Y - 0.00002f, "Fit screen left the prices zoomed out");
         }, width, height);
     }
 
@@ -238,7 +241,7 @@ public class PriceLadderWorkflowTests
             AssertThePricesStand(zoomed, view.DrawingSpaceWindow(), "the end dragged");
             stage.Shot("end-dragged");
 
-            // A bar played leaves the prices as he set them.
+            // A bar played leaves the prices as they were set.
             stage.Click(workspace.ReplayStepButton);
             AssertThePricesStand(zoomed, view.DrawingSpaceWindow(), "a bar played");
             Assert.True(view.EndsAtTheLimit, "the view let the newest bar go");
@@ -390,7 +393,7 @@ public class PriceLadderWorkflowTests
             Assert.True(
                 window.Y >= limit.Y - 0.00002f && window.Top <= limit.Top + 0.00002f,
                 $"the plot shows {window.Y:0.00000} to {window.Top:0.00000} and the bars have {limit.Y:0.00000} to {limit.Top:0.00000}");
-            Assert.False(Math.Abs(window.Y - zoomed.Y) <= 0.00002f && Math.Abs(window.Top - zoomed.Top) <= 0.00002f, "the prices are still the ones he zoomed to");
+            Assert.False(Math.Abs(window.Y - zoomed.Y) <= 0.00002f && Math.Abs(window.Top - zoomed.Top) <= 0.00002f, "the prices are still the ones the trader zoomed to");
             int first = Math.Max(0, (int)(window.X / view.Pitch));
             int end = Math.Min(session.Bars.Count, (int)(window.Right / view.Pitch));
             Assert.True(end > first, "no bar is in view");
@@ -427,12 +430,11 @@ public class PriceLadderWorkflowTests
             Assert.Equal(zoomed.X, view.DrawingSpaceWindow().X);
 
             // Past the slop it is a drag, by the whole way from the
-            // press: the bars move across and the prices are theirs again.
+            // press: the bars move across and the prices stay the trader's.
             stage.Drag(at, at + new Vector(40, 0));
             RectF dragged = view.DrawingSpaceWindow();
             Assert.Equal(40f, (zoomed.X - dragged.X) * view.ViewZoom, 0);
-            RectF limit = view.DisplayLimit;
-            Assert.True(dragged.Y >= limit.Y - 0.00002f && dragged.Top <= limit.Top + 0.00002f, "a drag left the prices zoomed out");
+            AssertThePricesStand(zoomed, dragged, "a drag across");
         }, 1280, 760);
     }
 

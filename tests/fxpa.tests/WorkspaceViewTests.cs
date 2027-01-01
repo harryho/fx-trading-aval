@@ -617,7 +617,7 @@ public class WorkspaceViewTests
     }
 
     [Fact]
-    public void A_vertical_zoom_by_the_wheel_stays_until_the_view_is_next_panned()
+    public void A_vertical_zoom_by_the_wheel_stays_through_a_pan_until_a_fit()
     {
         OnThePlatform(1024, 640, stage =>
         {
@@ -631,10 +631,13 @@ public class WorkspaceViewTests
             stage.Shown().Dispose();
             Assert.Equal(before * 1.12f * 1.12f, view.ViewZoomY, 3);
 
-            // The next pan does.
+            // A pan keeps the scale the trader fixed; Fit screen does not.
             stage.Wheel(-1);
             stage.Shown().Dispose();
-            stage.AssertPricesAreTheBarsInView("after the pan that followed the vertical zoom");
+            Assert.Equal(before * 1.12f * 1.12f, view.ViewZoomY, 3);
+            stage.Session.FitView();
+            stage.Shown().Dispose();
+            stage.AssertPricesAreTheBarsInView("after Fit screen");
         });
     }
 
