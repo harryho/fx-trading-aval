@@ -9,7 +9,7 @@
 
 Active development. The charting surface, the indicator catalogue, drawing
 objects, the session workspace and simulated order execution are implemented and
-covered by a 1191-test suite; the Windows sibling remains the shipped product
+covered by a 1465-test suite; the Windows sibling remains the shipped product
 while this rewrite catches up.
 
 ## What it does
@@ -17,6 +17,10 @@ while this rewrite catches up.
 - **Charting** — candlesticks over multiple panes, zoom, pan, a crosshair that
   reads price and time on the axes, and drawing objects: segments, trend lines,
   horizontal and vertical lines, Fibonacci retracements and text.
+- **Chart tabs** — charts open in tabs under the chart, one a symbol, from the
+  watchlist and *File ▸ New chart*; a click, Ctrl+Tab and Ctrl+Shift+Tab show
+  one, and Ctrl+F4, a tab's mark and *File ▸ Close chart* close one — but never
+  the last.
 - **Indicators** — the full TA-Lib catalogue (96 indicators) plus FXPA's own ATR,
   EMA, MACD, MFI and STO, each in its own pane with a colour key.
 - **Workspace** — a watchlist, an order ticket, open orders and closed orders
@@ -26,6 +30,12 @@ while this rewrite catches up.
 - **Simulated execution** — open, decrease and close at the replay's price, with
   stops and targets met tick by tick, and a result in money, pips and points.
   There is no live broker, no server and no telemetry.
+- **Files** — *File ▸ Open CSV* charts a file's bars for the symbol and period
+  the trader names, and *File ▸ Export CSV* writes back the bars the chart
+  shows.
+- **Coming back to it** — the workspace returns as it was left: each tab's chart
+  with its period, file, indicators, colours, pane heights and drawings, from a
+  settings file written as the choices change.
 - **Appearance** — eleven schemes on the *View ▸ Scheme* menu, remembered
   between sessions, with a custom colour picker and a per-indicator colour key
   that reads on every scheme.
