@@ -38,7 +38,6 @@ public static class ChartPictures
         return recorder.EndRecording();
     }
 
-    /// <summary>Plays the still part and the pointer's part over it, at the canvas' origin.</summary>
     public static void Play(SKCanvas canvas, SKPicture still, SKPicture pointer)
     {
         canvas.Save();

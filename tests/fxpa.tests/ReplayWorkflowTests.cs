@@ -518,6 +518,22 @@ public class ReplayWorkflowTests
             stage.Click(stage.Workspace.ReplayStopButton);
             Stopped("the tool row's Stop", stoodAt);
             stage.Shot("stopped");
+
+            // The prices are the ones the history shows these bars at:
+            // dragged away and back, the chart is as the stop left it.
+            float scale = stage.Session.View.ViewZoomY;
+            float offset = stage.Session.View.ViewPanY;
+            Point from = stage.InPlot(0.5, 0.5);
+            stage.Window.MouseDown(from, MouseButton.Left);
+            stage.Window.MouseMove(new Point(from.X + 60, from.Y));
+            stage.Settle();
+            Assert.Equal(stoodAt + 60f, stage.Session.View.ViewPan);
+            stage.Window.MouseMove(from);
+            stage.Window.MouseUp(from, MouseButton.Left);
+            stage.Settle();
+            Assert.Equal(stoodAt, stage.Session.View.ViewPan);
+            Assert.Equal(scale, stage.Session.View.ViewZoomY, 4);
+            Assert.InRange(stage.Session.View.ViewPanY, offset - 0.5f, offset + 0.5f);
         });
     }
 

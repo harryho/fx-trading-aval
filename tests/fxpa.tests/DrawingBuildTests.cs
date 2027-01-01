@@ -227,7 +227,7 @@ public class DrawingBuildTests
         session.Drawings.Arm(DrawingKind.Segment);
 
         // Nothing is placed yet, so there is nothing to preview.
-        Assert.True(session.Drawings.PointerMoved(Second));
+        Assert.False(session.Drawings.PointerMoved(First));
         Assert.Empty(session.Drawings.Placements());
 
         session.Drawings.PointerPressed(First, 1);
@@ -252,6 +252,55 @@ public class DrawingBuildTests
         // With no tool armed a pointer move changes nothing.
         session.Drawings.PointerPressed(Second, 1);
         Assert.False(session.Drawings.PointerMoved(First));
+    }
+
+    [Fact]
+    public void A_pointers_move_changes_what_is_painted_only_where_a_preview_comes_goes_or_follows_it()
+    {
+        AnalysisSession session = DrawingFixture.Session();
+        var margin = new Pt(20f, 200f);
+        var third = new Pt(Second.X + 40f, Second.Y);
+
+        // Two points to place and none placed: nothing is shown, so no
+        // move is a change, and the pointer takes nothing with it as
+        // it leaves.
+        session.Drawings.Arm(DrawingKind.Segment);
+        Assert.False(session.Drawings.PointerMoved(First));
+        Assert.False(session.Drawings.PointerMoved(Second));
+        Assert.False(session.Drawings.PointerLeft());
+
+        // With the first placed the preview follows the pointer, goes
+        // at the plot's edge and within a click's reach of the start,
+        // and comes back.
+        session.Drawings.PointerPressed(First, 1);
+        Assert.True(session.Drawings.PointerMoved(Second));
+        Assert.False(session.Drawings.PointerMoved(Second));
+        Assert.True(session.Drawings.PointerMoved(third));
+        Assert.True(session.Drawings.PointerMoved(margin));
+        Assert.False(session.Drawings.PointerMoved(new Pt(margin.X, margin.Y + 30f)));
+        Assert.True(session.Drawings.PointerMoved(third));
+        Assert.True(session.Drawings.PointerMoved(new Pt(First.X + 2f, First.Y)));
+        Assert.False(session.Drawings.PointerMoved(new Pt(First.X + 1f, First.Y + 2f)));
+        Assert.True(session.Drawings.PointerMoved(third));
+
+        // The pointer leaves with the preview's open end, once.
+        Assert.True(session.Drawings.PointerLeft());
+        Assert.Empty(session.Drawings.Placements());
+        Assert.False(session.Drawings.PointerLeft());
+        session.Drawings.Disarm();
+
+        // One point to place: the preview is under the pointer from the start.
+        session.Drawings.Arm(DrawingKind.VerticalLine);
+        Assert.True(session.Drawings.PointerMoved(Second));
+        Assert.True(session.Drawings.PointerMoved(third));
+        Assert.True(session.Drawings.PointerLeft());
+        session.Drawings.Disarm();
+
+        // A text has no preview: its field is the host's.
+        session.Drawings.Arm(DrawingKind.Text);
+        Assert.False(session.Drawings.PointerMoved(Second));
+        Assert.False(session.Drawings.PointerMoved(third));
+        Assert.False(session.Drawings.PointerLeft());
     }
 
     [Fact]

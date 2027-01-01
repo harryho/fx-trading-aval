@@ -28,7 +28,7 @@ internal sealed class ChartFrame : ICustomDrawOperation
 
     public Rect Bounds { get; }
 
-    // The whole of the chart takes the pointer, as the one image it used to be did.
+    // A custom draw takes the pointer only where this says it is hit.
     public bool HitTest(Point p) => Bounds.Contains(p);
 
     public bool Equals(ICustomDrawOperation? other) => ReferenceEquals(this, other);

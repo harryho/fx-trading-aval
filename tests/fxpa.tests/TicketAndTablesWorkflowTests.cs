@@ -158,6 +158,11 @@ public class TicketAndTablesWorkflowTests
             {
                 "Order", "Buy/Sell", "Lots", "Profit", "Pips", "Closed by", "Open Price", "Close Time", "Close Price",
             };
+
+            // A window resized under a resting pointer leaves the tab's
+            // hover shade to the timing of a frame: the pointer waits on
+            // the menu bar's bare end.
+            stage.Move(new Avalonia.Point(stage.Right(workspace.MenuBar) - 20, stage.Top(workspace.MenuBar) + workspace.MenuBar.Bounds.Height / 2));
             stage.Resize(809, 600);
             Assert.Equal(NarrowHeaders, stage.ShownHeaders(stage.Closed));
             stage.Resize(810, 600);

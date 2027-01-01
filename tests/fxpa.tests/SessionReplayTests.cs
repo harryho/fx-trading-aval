@@ -524,6 +524,129 @@ public class SessionReplayTests
         Assert.Equal(3300, session.Bars.Count);
     }
 
+    public enum StoodAt
+    {
+        ItsNewestBar,
+        ItsNewestBarWithTheChartShiftOff,
+        BarsTheTraderScrolledBackTo,
+        PastItsNewestBarWithTheLimitOff,
+    }
+
+    /// <summary>The history's own chart, with no replay, taken to the place and the scale another view has.</summary>
+    private static AnalysisSession TheHistoryAt(ChartViewState place, bool shift, bool limited)
+    {
+        AnalysisSession history = Fitted(out ChartHostBinding host);
+        history.SetChartShift(shift);
+        history.SetLimitedView(limited);
+        Painted(history, host);
+        while (history.View.ViewZoom < place.ViewZoom)
+        {
+            history.ZoomView(default, 2f);
+        }
+
+        history.DragView(new Pt(place.ViewPan - history.View.ViewPan, 0f), free: true);
+        Painted(history, host);
+        Assert.Equal(place.ViewZoom, history.View.ViewZoom);
+        Assert.Equal(place.ViewPan, history.View.ViewPan);
+        return history;
+    }
+
+    /// <summary>The bars a view shows, as the price fit counts them: every one whole between the plot's top and bottom.</summary>
+    private static void AssertTheBarsInViewAreWhole(AnalysisSession session)
+    {
+        ChartViewState view = session.View;
+        RectF window = view.DrawingSpaceWindow();
+        int first = Math.Max(0, (int)(window.X / view.Pitch));
+        int end = Math.Min(session.Bars.Count, (int)(window.Right / view.Pitch));
+        Assert.True(end > first, "no bar is in view");
+        for (int bar = first; bar < end; bar++)
+        {
+            float x = (bar + 0.5f) * view.Pitch;
+            Assert.True(view.PixelAt(new Pt(x, (float)session.Bars[bar].High)).Y >= view.PlotArea.Y - 0.5f, $"bar {bar} runs over the plot's top");
+            Assert.True(view.PixelAt(new Pt(x, (float)session.Bars[bar].Low)).Y <= view.PlotArea.Bottom + 0.5f, $"bar {bar} runs under the plot's bottom");
+        }
+    }
+
+    [Theory]
+    [InlineData(StoodAt.ItsNewestBar)]
+    [InlineData(StoodAt.ItsNewestBarWithTheChartShiftOff)]
+    [InlineData(StoodAt.BarsTheTraderScrolledBackTo)]
+    [InlineData(StoodAt.PastItsNewestBarWithTheLimitOff)]
+    public void A_replay_stopped_part_way_leaves_the_bars_in_view_at_the_prices_the_history_shows_them_at(StoodAt stoodAt)
+    {
+        bool shift = stoodAt != StoodAt.ItsNewestBarWithTheChartShiftOff;
+        bool limited = stoodAt != StoodAt.PastItsNewestBarWithTheLimitOff;
+        AnalysisSession session = Fitted(out ChartHostBinding host);
+        session.SetChartShift(shift);
+        session.SetLimitedView(limited);
+        Painted(session, host);
+        session.Replay.Play();
+        session.Replay.Pause();
+        Painted(session, host);
+        for (int bar = 0; bar < 34; bar++)
+        {
+            session.Replay.StepBar();
+            Painted(session, host);
+        }
+
+        if (stoodAt == StoodAt.BarsTheTraderScrolledBackTo)
+        {
+            session.DragView(new Pt(200f, 0f), free: false);
+            Painted(session, host);
+        }
+        else if (stoodAt == StoodAt.PastItsNewestBarWithTheLimitOff)
+        {
+            session.DragView(new Pt(-300f, 40f), free: false);
+            Painted(session, host);
+        }
+
+        // The played part's prices span less than the whole history's,
+        // and a view's scale is counted against the span of what is drawn.
+        ChartViewState view = session.View;
+        float spanPlayed = view.DisplayLimit.Height;
+        float pan = view.ViewPan;
+
+        session.Replay.Stop();
+        Painted(session, host);
+
+        Assert.Equal(3300, session.Bars.Count);
+        Assert.Equal(pan, view.ViewPan);
+        Assert.True(view.DisplayLimit.Height > spanPlayed, "the history spans no more than the part played");
+        AssertTheBarsInViewAreWhole(session);
+
+        // What the trader would see had he scrolled the history to
+        // this place himself, and what the next drag would give him.
+        AnalysisSession history = TheHistoryAt(view, shift, limited);
+        Assert.Equal(history.View.ViewZoomY, view.ViewZoomY, 4);
+        Assert.InRange(view.ViewPanY, history.View.ViewPanY - 0.5f, history.View.ViewPanY + 0.5f);
+        float scale = view.ViewZoomY;
+        float offset = view.ViewPanY;
+        session.DragView(default, free: false);
+        Assert.Equal(scale, view.ViewZoomY);
+        Assert.Equal(offset, view.ViewPanY);
+    }
+
+    [Fact]
+    public void A_view_dragged_free_of_its_bars_is_held_to_them_again_when_the_replay_stops()
+    {
+        AnalysisSession session = Fitted(out ChartHostBinding host);
+        session.Replay.Play();
+        Painted(session, host);
+
+        // With Control held a drag is not held to the bars: this one
+        // goes on past the oldest of them.
+        ChartViewState view = session.View;
+        session.DragView(new Pt(100000f, 0f), free: true);
+        Painted(session, host);
+        Assert.True(view.DrawingSpaceWindow().Right < 0f, "the drag did not leave the bars");
+
+        session.Replay.Stop();
+        Painted(session, host);
+
+        Assert.Equal(0f, view.DrawingSpaceWindow().X, 1);
+        AssertTheBarsInViewAreWhole(session);
+    }
+
     [Fact]
     public void The_period_buckets_the_bars_played_so_far_and_the_indicators_follow_them()
     {

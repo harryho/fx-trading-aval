@@ -323,8 +323,9 @@ public sealed class DrawingSet
     /// <summary>
     /// A pointer move over the chart. It carries the preview while a tool
     /// is armed and the drawings while a move is on; the answer is whether
-    /// the drawings changed. A move begins only once the pointer has left
-    /// the click's slop, and then by its whole displacement.
+    /// what is painted of the drawings changed, so an armed tool with no
+    /// preview to show answers no. A move begins only once the pointer has
+    /// left the click's slop, and then by its whole displacement.
     /// </summary>
     public bool PointerMoved(Pt pixel)
     {
@@ -335,10 +336,12 @@ public sealed class DrawingSet
 
         if (_building is not null)
         {
+            Pt? shown = OpenEnd();
+
             // Outside the plot a click places nothing, so there is nothing
             // to preview.
             _pointer = InsidePlot(pixel) ? _session.View.DrawingPointAt(pixel) : null;
-            return true;
+            return !Same(shown, OpenEnd());
         }
 
         if (_move is null)
@@ -380,8 +383,13 @@ public sealed class DrawingSet
         return true;
     }
 
-    /// <summary>The pointer left the chart: the preview has no open end.</summary>
-    public void PointerLeft() => _pointer = null;
+    /// <summary>The pointer left the chart: the preview has no open end. The answer is whether one was shown.</summary>
+    public bool PointerLeft()
+    {
+        bool shown = OpenEnd() is not null;
+        _pointer = null;
+        return shown;
+    }
 
     /// <summary>
     /// The left button is up. It ends a move. A press that never left the
@@ -553,16 +561,12 @@ public sealed class DrawingSet
             points.Add(ToDrawingPoint(anchor));
         }
 
-        // The pointer is the open end: the last point still to be placed.
-        // On the start itself a click would place nothing, so nothing is
-        // previewed there.
-        int needed = DrawingKinds.PointsNeeded(_building.Kind);
-        if (_pointer is not null && points.Count == needed - 1 && !OnTheStart(_session.View.PixelAt(_pointer.Value)))
+        if (OpenEnd() is { } end)
         {
-            points.Add(_pointer.Value);
+            points.Add(end);
         }
 
-        if (points.Count == needed)
+        if (points.Count == DrawingKinds.PointsNeeded(_building.Kind))
         {
             placements.Add(new DrawingPlacement(
                 _building.Kind, points, _building.Colour, _building.Text, false, Array.Empty<int>(), true));
@@ -613,6 +617,23 @@ public sealed class DrawingSet
     // would be kept.
     private string FirstColour()
         => FirstColourOn(AppearanceSchemes.AppearanceFor(_session.View.Scheme).Palette.BackgroundFill);
+
+    /// <summary>
+    /// The pointer where the preview ends at it: the last point still to
+    /// be placed. On the start itself a click would place nothing, so
+    /// nothing is previewed there, and a text has no preview.
+    /// </summary>
+    private Pt? OpenEnd()
+        => _building is { } building
+           && building.Kind != DrawingKind.Text
+           && _pointer is { } pointer
+           && building.AnchorList.Count == DrawingKinds.PointsNeeded(building.Kind) - 1
+           && !OnTheStart(_session.View.PixelAt(pointer))
+            ? pointer
+            : null;
+
+    private static bool Same(Pt? one, Pt? other)
+        => one is { } a ? other is { } b && a.X == b.X && a.Y == b.Y : other is null;
 
     private bool OnTheStart(Pt pixel)
         => _building is { AnchorList.Count: 1 } building

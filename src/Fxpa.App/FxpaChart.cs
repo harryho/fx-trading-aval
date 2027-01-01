@@ -388,10 +388,17 @@ public sealed class FxpaChart : Control
     {
         base.OnPointerExited(e);
         _pointerAt = null;
-        _host.Session?.Drawings.PointerLeft();
+        bool previewGone = _host.Session?.Drawings.PointerLeft() == true;
         _host.Session?.PointAt(null);
         SyncPointer();
-        Repaint();
+        if (previewGone)
+        {
+            Repaint();
+        }
+        else
+        {
+            RepaintPointer();
+        }
     }
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
@@ -628,7 +635,6 @@ public sealed class FxpaChart : Control
         return stale;
     }
 
-    /// <summary>Asks for a paint of the whole chart.</summary>
     private void Repaint()
     {
         _wholeAsked = true;

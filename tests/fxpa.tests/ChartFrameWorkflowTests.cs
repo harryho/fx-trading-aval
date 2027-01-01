@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using Avalonia;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Fxpa.App;
 using Fxpa.Core.Charting;
@@ -15,8 +16,11 @@ namespace fxpa.tests;
 /// indicators, the grid, the drawings and the order marks are painted
 /// when they change and kept while only the pointer moves; a frame
 /// that follows the pointer paints the crosshair, its tags, the times
-/// and the titles over what was kept, makes no picture of the whole
-/// chart on the way, and is to the pixel the frame a whole paint gives.
+/// and the titles over what was kept, takes little from the managed
+/// heap, and is to the pixel the frame a whole paint gives. Pixels
+/// are native memory the heap's count cannot see: that no picture
+/// made of them is on the chart's way to the window is read from
+/// the compiled code, in the guard's facts.
 /// </summary>
 public class ChartFrameWorkflowTests
 {
@@ -166,10 +170,108 @@ public class ChartFrameWorkflowTests
         }, 1280, 760);
     }
 
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, null)]
+    [InlineData(true, DrawingKind.Segment)]
+    [InlineData(false, DrawingKind.Text)]
+    public void A_pointer_that_leaves_the_chart_with_no_preview_shown_takes_the_crosshair_and_keeps_the_still_part(
+        bool crosshair, DrawingKind? armed)
+    {
+        OnTheChart("leaving", stage =>
+        {
+            FxpaChart chart = stage.Chart;
+            WorkspaceControl workspace = stage.Workspace;
+            if (crosshair)
+            {
+                stage.Click(workspace.CrosshairButton);
+            }
+
+            if (armed is { } tool)
+            {
+                stage.Click(workspace.ToolButton(tool));
+            }
+
+            stage.Move(stage.InPlot(0.4, 0.4));
+            stage.Move(stage.InPlot(0.45, 0.45));
+            Assert.Equal(crosshair, chart.Surface!.Crosshair is not null);
+            string pointed = Titles(stage);
+            int still = chart.StillPaints;
+
+            // To a button of the tool row, as a hand goes for the next click.
+            stage.Move(stage.Centre(workspace.ZoomInButton));
+
+            Assert.Equal(still, chart.StillPaints);
+            Assert.Null(chart.Surface!.Crosshair);
+            Assert.NotEqual(pointed, Titles(stage));
+            AssertTheFrameIsTheWholePaints(stage, "the pointer gone");
+
+            // And back on the chart the still part is the one kept.
+            still = chart.StillPaints;
+            stage.Move(stage.InPlot(0.6, 0.5));
+            Assert.Equal(still, chart.StillPaints);
+            AssertTheFrameIsTheWholePaints(stage, "the pointer back");
+        }, 1280, 760);
+    }
+
+    [Fact]
+    public void An_armed_tool_paints_the_still_part_again_only_while_a_preview_follows_the_pointer()
+    {
+        OnTheChart("armed", stage =>
+        {
+            FxpaChart chart = stage.Chart;
+            WorkspaceControl workspace = stage.Workspace;
+            DrawingSet drawings = chart.Session!.Drawings;
+
+            // Two points to place and none placed: there is nothing to
+            // show at the pointer, whichever pane it crosses.
+            stage.Click(workspace.ToolButton(DrawingKind.Segment));
+            stage.Move(stage.InPlot(0.2, 0.3));
+            int still = chart.StillPaints;
+            foreach (Point place in Places(stage))
+            {
+                stage.Move(place);
+                Assert.Empty(drawings.Placements());
+                Assert.Equal(still, chart.StillPaints);
+            }
+
+            AssertTheFrameIsTheWholePaints(stage, "armed and nothing placed");
+
+            // From the first point on, the preview follows every move.
+            stage.Click(stage.InPlot(0.3, 0.3));
+            still = chart.StillPaints;
+            stage.Move(stage.InPlot(0.5, 0.6));
+            Assert.True(chart.StillPaints > still, "the preview came and the still part was kept");
+            still = chart.StillPaints;
+            stage.Move(stage.InPlot(0.55, 0.5));
+            Assert.True(chart.StillPaints > still, "the preview moved and the still part was kept");
+            AssertTheFrameIsTheWholePaints(stage, "a preview at the pointer");
+            stage.Key(PhysicalKey.Escape);
+            Assert.Null(drawings.ArmedTool);
+
+            // One point to place: the line is under the pointer at once,
+            // goes at the plot's edge and stays gone beyond it.
+            stage.Click(workspace.ToolButton(DrawingKind.HorizontalLine));
+            stage.Move(stage.InPlot(0.4, 0.4));
+            still = chart.StillPaints;
+            stage.Move(stage.InPlot(0.42, 0.5));
+            Assert.True(chart.StillPaints > still, "the line moved and the still part was kept");
+            Rect price = stage.PanePlot(0);
+            still = chart.StillPaints;
+            stage.Move(new Point(Math.Round(price.X - 20), Math.Round(price.Y + price.Height * 0.5)));
+            Assert.True(chart.StillPaints > still, "the line went and the still part was kept");
+            Assert.Empty(drawings.Placements());
+            still = chart.StillPaints;
+            stage.Move(new Point(Math.Round(price.X - 20), Math.Round(price.Y + price.Height * 0.3)));
+            Assert.Equal(still, chart.StillPaints);
+            AssertTheFrameIsTheWholePaints(stage, "a preview gone at the plot's edge");
+        }, 1280, 760);
+    }
+
     public static TheoryData<string> Changes() => new()
     {
         "zoom", "wheel", "pan", "scheme", "indicator", "size", "a drawing being built", "a drawing placed",
-        "a replay's bar", "an order", "the crosshair's switch", "the pointer leaving",
+        "a replay's bar", "an order", "the crosshair's switch", "the pointer leaving with a preview shown",
     };
 
     [Theory]
@@ -231,8 +333,14 @@ public class ChartFrameWorkflowTests
                 case "the crosshair's switch":
                     chart.RunMenu(ChartContextMenu.CrossHairItem);
                     break;
-                case "the pointer leaving":
+                case "the pointer leaving with a preview shown":
+                    stage.Click(workspace.ToolButton(DrawingKind.Segment));
+                    stage.Click(stage.InPlot(0.3, 0.3));
+                    stage.Move(stage.InPlot(0.5, 0.6));
+                    Assert.Contains(chart.Session!.Drawings.Placements(), placement => placement.Building);
+                    still = chart.StillPaints;
                     stage.Move(stage.Centre(workspace.CrosshairButton));
+                    Assert.DoesNotContain(chart.Session!.Drawings.Placements(), placement => placement.Building);
                     break;
                 default:
                     again = false;
@@ -248,7 +356,7 @@ public class ChartFrameWorkflowTests
             still = chart.StillPaints;
             stage.Move(stage.InPlot(0.62, 0.52));
             stage.Move(stage.InPlot(0.64, 0.5));
-            if (change != "a drawing being built")
+            if (change is not ("a drawing being built" or "the pointer leaving with a preview shown"))
             {
                 Assert.Equal(still, chart.StillPaints);
             }
@@ -313,7 +421,7 @@ public class ChartFrameWorkflowTests
                 aMove < PointerFrameBudget,
                 $"a pointer's move under the titles took {aMove:N0} bytes at {width}x{height}; the budget is {PointerFrameBudget:N0}");
 
-            // A whole paint builds the chart's geometry again, and still makes no picture of the chart's size.
+            // A whole paint builds the chart's geometry again on the managed heap.
             PaintTheWhole(stage);
             const int paints = 12;
             still = chart.StillPaints;

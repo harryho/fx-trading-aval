@@ -1097,6 +1097,13 @@ public class TradingWorkflowTests
             Assert.Equal(0, stage.Left(bar) - stage.Right(stage.Open.CloseButton(0)!), 0);
             Assert.True(stage.IsOnTheWindow(bar));
             Assert.False(stage.ScrollsSideways(stage.Open));
+
+            // The word on the button is the one width in a row that a
+            // display's own letters set, so the row and its bar stop
+            // half an em short of the narrowest window.
+            ScrollViewer across = stage.Across(stage.Open);
+            double spare = across.Viewport.Width - across.Extent.Width;
+            Assert.True(spare >= 7.5, $"the open orders and their bar leave {spare} pixels of a window {width} wide");
             stage.Shot("five-open");
 
             // The closed orders have no button: their bar is against the last column.
