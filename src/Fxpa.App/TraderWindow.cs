@@ -123,10 +123,10 @@ public sealed class TraderWindow : Window
     }
 
     /// <summary>
-    /// Saves the choices where they changed since they were last saved;
-    /// the answer is whether they were written. A save that fails, or a
-    /// file left alone, is told in the status bar while it lasts, and
-    /// once in the log.
+    /// Saves the choices where they changed since they were last saved,
+    /// or where the last try failed; the answer is whether they were
+    /// written. A save that fails, or a file left alone, is told in the
+    /// status bar while it lasts, and once in the log.
     /// </summary>
     public bool SaveIfChanged()
     {
@@ -144,10 +144,10 @@ public sealed class TraderWindow : Window
 
         _settings = settings;
         string? failure = Store(settings);
-        if (failure is null)
-        {
-            _written = text;
-        }
+
+        // After a failed save the file's text is not known, so the next
+        // tick writes even choices put back as they were last written.
+        _written = failure is null ? text : null;
 
         Tell(failure);
         return failure is null && !_store.LeftANewerFile;

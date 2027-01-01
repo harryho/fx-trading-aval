@@ -346,11 +346,41 @@ public sealed partial class WorkspaceEditor
     /// None where they can.
     /// </summary>
     public string? FileRefusal(Symbol symbol)
+        => OrdersAtStake(symbol) ? $"{symbol}'s replay has orders, which its new bars would end. {StopFirst}" : null;
+
+    /// <summary>
+    /// Why the symbol's bundled history cannot be loaded now: its replay
+    /// is under way with orders, which the history would end. None where
+    /// it can.
+    /// </summary>
+    public string? HistoryRefusal(Symbol symbol)
+        => OrdersAtStake(symbol) ? $"{symbol}'s replay has orders, which its bundled history would end. {StopFirst}" : null;
+
+    /// <summary>
+    /// Why a tab cannot close now: its chart's bars are a file's and its
+    /// replay is under way with orders, and opened again the chart would
+    /// show the bundled history, which would end them. None where it can,
+    /// and none for the last chart, which no close takes.
+    /// </summary>
+    public string? CloseRefusal(int index)
+    {
+        if (!CanCloseTab || index < 0 || index >= _tabs.Count)
+        {
+            return null;
+        }
+
+        Symbol symbol = _tabs[index];
+        return _catalogue.For(symbol).FeedFile is not null && OrdersAtStake(symbol)
+            ? $"opened again, it would chart {symbol}'s bundled history, which would end its replay's orders. {StopFirst}"
+            : null;
+    }
+
+    private const string StopFirst = "Stop the replay first; its orders stay.";
+
+    private bool OrdersAtStake(Symbol symbol)
     {
         AnalysisSession session = _catalogue.For(symbol);
-        return session.Replay.IsActive && session.Orders.Orders.Count > 0
-            ? $"{symbol}'s replay has orders, which its new bars would end. Stop the replay first; its orders stay."
-            : null;
+        return session.Replay.IsActive && session.Orders.Orders.Count > 0;
     }
 
     /// <summary>The periods the chart shown can show: none shorter than its bars' own.</summary>
@@ -426,16 +456,17 @@ public sealed partial class WorkspaceEditor
     }
 
     /// <summary>
-    /// Closes a tab, unless it is the last. Closing the chart shown shows
-    /// the one to its right, or to its left where it was the last. The
-    /// chart closed keeps what it holds for the run - its indicators, its
-    /// drawings and its orders - and its replay is paused; opened again
-    /// it is as it was, on the symbol's history where its bars were a
-    /// file's. The answer is whether the tab closed.
+    /// Closes a tab, unless it is the last or the close is refused.
+    /// Closing the chart shown shows the one to its right, or to its left
+    /// where it was the last. The chart closed keeps what it holds for
+    /// the run - its indicators, its drawings and its orders - and its
+    /// replay is paused; opened again it is as it was, on the symbol's
+    /// history where its bars were a file's. The answer is whether the
+    /// tab closed.
     /// </summary>
     public bool CloseTab(int index)
     {
-        if (!CanCloseTab || index < 0 || index >= _tabs.Count)
+        if (!CanCloseTab || index < 0 || index >= _tabs.Count || CloseRefusal(index) is not null)
         {
             return false;
         }

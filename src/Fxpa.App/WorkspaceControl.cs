@@ -554,10 +554,18 @@ public sealed partial class WorkspaceControl : ContentControl
     }
 
     /// <summary>
-    /// Feeds the session the bundled history, or records why it has none.
+    /// Feeds the session the bundled history, or records why it has none,
+    /// or why it was not fed over its replay's orders.
     /// </summary>
     private void Load(AnalysisSession session)
     {
+        if (_editor.HistoryRefusal(session.Symbol) is { } why)
+        {
+            Log.Error($"Failed history load for {session.Symbol}: {why}");
+            session.RecordFailure(WorkspaceFailure.HistoryLoad, why);
+            return;
+        }
+
         if (OfflineDataProvider.TryLoad(_dataRoot, session.Symbol, OfflineDataProvider.LoadKey, out List<Bar> bars, out string detail))
         {
             session.LoadBars(bars);
@@ -696,9 +704,21 @@ public sealed partial class WorkspaceControl : ContentControl
         return leftOut;
     }
 
-    /// <summary>Closes a tab, and shows the chart that takes its place.</summary>
+    /// <summary>
+    /// Closes a tab, and shows the chart that takes its place. A close
+    /// refused is told in the status bar and the log.
+    /// </summary>
     private void CloseTab(int index)
     {
+        if (_editor.CloseRefusal(index) is { } why)
+        {
+            string detail = _editor.TabTitle(index) + " was not closed: " + why;
+            Log.Error("Failed chart close: " + detail);
+            _editor.Session?.RecordFailure(WorkspaceFailure.ChartClose, detail);
+            Refresh();
+            return;
+        }
+
         if (_editor.CloseTab(index))
         {
             ShowChart(_editor.Session);

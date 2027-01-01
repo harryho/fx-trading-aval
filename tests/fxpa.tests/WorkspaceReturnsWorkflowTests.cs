@@ -22,9 +22,10 @@ namespace fxpa.tests;
 /// tabs titled by their charts before any is shown, a tab shown that
 /// changes no chart's period, a file let go with its tab, a chart in no
 /// tab kept with the work on it, what cannot be put back said by its
-/// chart and the file copied first, a save that fails tried again, a
-/// file that cannot be read at one start remembered for the next, a file
-/// refused while a replay has orders, and the tab shown in view.
+/// chart and the file copied first, a save that fails tried again, even
+/// with the choice put back, a file that cannot be read at one start
+/// remembered for the next, a file and a file chart's close refused while
+/// a replay has orders, and the tab shown in view.
 /// Set FXPA_WORKFLOW_SHOTS to a folder to have each step's frame saved
 /// there as a picture.
 /// </summary>
@@ -306,6 +307,28 @@ public class WorkspaceReturnsWorkflowTests : IDisposable
     }
 
     [Fact]
+    public void A_save_that_fails_is_tried_again_with_the_choice_put_back_and_the_notice_goes_once_it_is_saved()
+    {
+        Directory.CreateDirectory(SettingsPath);
+        WindowStage.RunTrader("returns-save-back", _folder, stage =>
+        {
+            var window = (TraderWindow)stage.Window;
+            stage.ChooseFromMenu("View", "Scheme", "Light");
+            Assert.False(window.SaveIfChanged());
+            stage.ChooseFromMenu("View", "Scheme", "Dark natural");
+            Assert.False(window.SaveIfChanged());
+            Assert.StartsWith($"The settings could not be saved to {SettingsPath}: ", stage.Workspace.FailureText);
+
+            Directory.Delete(SettingsPath);
+            Assert.True(window.SaveIfChanged());
+            stage.Settle();
+            Assert.Equal(string.Empty, stage.Workspace.FailureText);
+            Assert.Contains("\"scheme\": \"DarkNatural\"", File.ReadAllText(SettingsPath));
+            Assert.False(window.SaveIfChanged());
+        });
+    }
+
+    [Fact]
     public void A_kept_file_that_cannot_be_read_at_one_start_is_said_remembered_and_charted_again_at_the_next()
     {
         string csv = Csv("USDCHF_H1.csv", 150);
@@ -358,6 +381,88 @@ public class WorkspaceReturnsWorkflowTests : IDisposable
             stage.Click(workspace.ReplayStopButton);
             OpenFileAs(stage, csv, Symbol.GBPUSD);
             Assert.Equal(csv, pound.FeedFile);
+            Assert.Single(pound.Orders.Orders);
+        });
+    }
+
+    [Fact]
+    public void A_file_charts_tab_whose_replay_has_orders_is_not_closed_and_once_the_replay_stops_it_closes_and_comes_back_on_the_history_with_them()
+    {
+        string csv = Csv("GBPUSD_H1.csv", 300);
+        WindowStage.RunTrader("returns-close-kept", _folder, stage =>
+        {
+            stage.ChooseFromMenu("File", "New chart", "EURUSD");
+            OpenFileAs(stage, csv, Symbol.GBPUSD);
+            stage.Click(stage.Workspace.ChartTabs.Tab(1));
+        });
+
+        WindowStage.RunTrader("returns-close-refused", _folder, stage =>
+        {
+            WorkspaceControl workspace = stage.Workspace;
+            ChartTabs tabs = workspace.ChartTabs;
+            Assert.Equal(Symbol.EURUSD, workspace.Editor.Session!.Symbol);
+
+            // The file a settings file kept is charted at the chart's first
+            // show, before any replay can be under way on it.
+            stage.Click(tabs.Tab(0));
+            AnalysisSession pound = workspace.Editor.Session!;
+            Assert.Equal(Symbol.GBPUSD, pound.Symbol);
+            Assert.Equal(csv, pound.FeedFile);
+            Assert.False(pound.Replay.IsActive);
+
+            stage.Click(workspace.ReplayStepButton);
+            stage.Click(workspace.BuyButton);
+            Assert.Single(pound.Orders.Orders);
+
+            const string refused = "Failed chart close: GBPUSD · H1 was not closed: opened again, it would chart GBPUSD's bundled history, which would end its replay's orders. Stop the replay first; its orders stay.";
+            stage.Key(PhysicalKey.F4, RawInputModifiers.Control);
+            Assert.Equal(refused, workspace.FailureText);
+            stage.Click(tabs.CloseButton(0));
+            stage.ChooseFromMenu("File", "Close chart");
+            Assert.Equal(new[] { Symbol.GBPUSD, Symbol.EURUSD }, workspace.Editor.Tabs);
+            Assert.Same(pound, workspace.Editor.Session);
+            Assert.Equal(csv, pound.FeedFile);
+            Assert.True(pound.Replay.IsActive);
+            Assert.Single(pound.Orders.Orders);
+            Assert.Equal(refused, workspace.FailureText);
+            stage.Shot("refused");
+
+            stage.Click(workspace.ReplayStopButton);
+            stage.Key(PhysicalKey.F4, RawInputModifiers.Control);
+            Assert.Equal(new[] { Symbol.EURUSD }, workspace.Editor.Tabs);
+
+            stage.DoubleClick(workspace.Watchlist.RowOf("GBPUSD")!);
+            Assert.Same(pound, workspace.Editor.Session);
+            Assert.Null(pound.FeedFile);
+            Assert.False(pound.HistoryOwed);
+            Assert.Equal(Interval.MIN60, pound.Period);
+            Assert.Equal(new DateTime(2010, 12, 31), pound.Bars[^1].Time.Date);
+            Assert.Single(pound.Orders.Orders);
+            stage.Shot("history");
+        });
+    }
+
+    [Fact]
+    public void With_one_chart_open_Ctrl_F4_on_a_file_chart_whose_replay_has_orders_says_nothing_and_changes_nothing()
+    {
+        string csv = Csv("GBPUSD_H1.csv", 300);
+        WindowStage.RunTrader("returns-close-last", _folder, stage =>
+        {
+            WorkspaceControl workspace = stage.Workspace;
+            OpenFileAs(stage, csv, Symbol.GBPUSD);
+            AnalysisSession pound = workspace.Editor.Session!;
+            Assert.Equal(new[] { Symbol.GBPUSD }, workspace.Editor.Tabs);
+            Assert.Equal(csv, pound.FeedFile);
+            stage.Click(workspace.ReplayStepButton);
+            stage.Click(workspace.BuyButton);
+            Assert.Single(pound.Orders.Orders);
+
+            stage.Key(PhysicalKey.F4, RawInputModifiers.Control);
+            Assert.Equal(string.Empty, workspace.FailureText);
+            Assert.Equal(new[] { Symbol.GBPUSD }, workspace.Editor.Tabs);
+            Assert.Same(pound, workspace.Editor.Session);
+            Assert.Equal(csv, pound.FeedFile);
+            Assert.True(pound.Replay.IsActive);
             Assert.Single(pound.Orders.Orders);
         });
     }

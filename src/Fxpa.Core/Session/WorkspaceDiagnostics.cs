@@ -19,6 +19,12 @@ public sealed record WorkspaceFailure(string Kind, string Detail)
     /// <summary>A file of bars the trader asked for that could not be written.</summary>
     public const string FileWrite = "failed file write";
 
+    /// <summary>A chart the trader asked to close that stayed open.</summary>
+    public const string ChartClose = "failed chart close";
+
+    /// <summary>A bundled history that was not loaded over a replay's orders.</summary>
+    public const string HistoryLoad = "failed history load";
+
     /// <summary>
     /// The failure as one sentence for the trader: what failed, then why.
     /// </summary>

@@ -218,4 +218,33 @@ public class DataPathAdapterTests
 
         Assert.Empty(builders);
     }
+
+    [Fact]
+    public void A_history_is_not_loaded_over_a_replay_with_orders_and_the_reason_is_told()
+    {
+        HeadlessPlatform.Ensure();
+
+        HeadlessPlatform.Run(() =>
+        {
+            AppConst.InitAppSettings();
+            WorkspaceControl workspace = Workspace(Path.Combine(RepoRoot(), "src", "Fxpa.App"));
+            AnalysisSession session = workspace.Open(Symbol.GBPUSD);
+            Assert.True(session.Replay.StepBar());
+            Assert.NotNull(session.PlaceOrder(Fxpa.Core.Trading.OrderSide.Buy, 0.10));
+            int shown = session.Bars.Count;
+
+            Assert.Same(session, workspace.Open(Symbol.GBPUSD));
+            Assert.True(session.Replay.IsActive);
+            Assert.Single(session.Orders.Orders);
+            Assert.Equal(shown, session.Bars.Count);
+            Assert.Equal(
+                "Failed history load: GBPUSD's replay has orders, which its bundled history would end. Stop the replay first; its orders stay.",
+                session.Snapshot().LastFailure!.Sentence);
+
+            session.Replay.Stop();
+            workspace.Open(Symbol.GBPUSD);
+            Assert.Equal(3300, session.Bars.Count);
+            Assert.Single(session.Orders.Orders);
+        });
+    }
 }

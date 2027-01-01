@@ -6,6 +6,7 @@ using Fxpa.Core;
 using Fxpa.Core.Data;
 using Fxpa.Core.Indicators;
 using Fxpa.Core.Session;
+using Fxpa.Core.Trading;
 using Xunit;
 
 namespace fxpa.tests;
@@ -201,5 +202,50 @@ public class CsvFeedTests
 
         euro.LoadBars(DrawingFixture.MinuteBars(30));
         Assert.False(euro.HistoryOwed);
+    }
+
+    [Fact]
+    public void A_file_charts_tab_whose_replay_has_orders_stays_open_until_the_replay_stops_and_no_bars_come_over_them()
+    {
+        AppConst.InitAppSettings();
+        var editor = new WorkspaceEditor(SessionCatalogue.Default());
+        AnalysisSession pound = editor.Bind(Symbol.GBPUSD);
+        pound.LoadBars(DrawingFixture.MinuteBars(120));
+        Assert.True(pound.Replay.StepBar());
+        Assert.NotNull(pound.PlaceOrder(OrderSide.Buy, 0.10));
+        AnalysisSession euro = editor.OpenFile(Symbol.EURUSD, Hourly(300), "EURUSD_H1.csv", Interval.MIN60);
+        Assert.True(euro.Replay.StepBar());
+        Assert.NotNull(euro.PlaceOrder(OrderSide.Sell, 0.10));
+        editor.OpenTab(Symbol.USDJPY);
+
+        const string stop = " Stop the replay first; its orders stay.";
+        Assert.Equal("opened again, it would chart EURUSD's bundled history, which would end its replay's orders." + stop, editor.CloseRefusal(1));
+        Assert.Equal("EURUSD's replay has orders, which its bundled history would end." + stop, editor.HistoryRefusal(Symbol.EURUSD));
+        Assert.Equal("EURUSD's replay has orders, which its new bars would end." + stop, editor.FileRefusal(Symbol.EURUSD));
+        Assert.Null(editor.CloseRefusal(-1));
+        Assert.Null(editor.CloseRefusal(3));
+        Assert.Null(editor.HistoryRefusal(Symbol.USDJPY));
+        Assert.False(editor.CloseTab(1));
+        Assert.Equal(new[] { Symbol.GBPUSD, Symbol.EURUSD, Symbol.USDJPY }, editor.Tabs);
+        Assert.Equal("EURUSD_H1.csv", euro.FeedFile);
+        Assert.False(euro.HistoryOwed);
+
+        // A history chart opens again as it was, so its replay's orders
+        // do not keep it open.
+        Assert.Null(editor.CloseRefusal(0));
+        Assert.True(editor.CloseTab(0));
+        Assert.False(pound.HistoryOwed);
+        Assert.Single(pound.Orders.Orders);
+
+        // Stopped, the replay keeps its orders, and the history loaded
+        // over the file's bars keeps them too.
+        euro.Replay.Stop();
+        Assert.Null(editor.CloseRefusal(0));
+        Assert.Null(editor.HistoryRefusal(Symbol.EURUSD));
+        Assert.Null(editor.FileRefusal(Symbol.EURUSD));
+        Assert.True(editor.CloseTab(0));
+        Assert.True(euro.HistoryOwed);
+        euro.LoadBars(DrawingFixture.MinuteBars(30));
+        Assert.Single(euro.Orders.Orders);
     }
 }

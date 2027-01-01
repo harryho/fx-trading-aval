@@ -113,6 +113,8 @@ public class WorkspaceDiagnosticsTests
     [InlineData("indicator computation")]
     [InlineData(WorkspaceFailure.FileOpen)]
     [InlineData(WorkspaceFailure.FileWrite)]
+    [InlineData(WorkspaceFailure.ChartClose)]
+    [InlineData(WorkspaceFailure.HistoryLoad)]
     public void A_failure_that_happened_is_told_no_longer_once_it_is_read(string kind)
     {
         AnalysisSession session = Session();
