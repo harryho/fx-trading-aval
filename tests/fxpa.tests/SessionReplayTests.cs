@@ -733,8 +733,8 @@ public class SessionReplayTests
 
         Assert.True(view.DisplayLimit.Top > highest + 0.0005f, "no bar lifted the highest price played");
 
-        // The view is dragged across: the prices stand, as a scale the trader
-        // fixed does. A fit makes them the bars' again.
+        // The trader drags the view across: the prices stand, as a
+        // scale fixed by hand does. A fit makes them the bars' again.
         session.DragView(new Pt(40f, 0f), free: false);
         RectF dragged = view.DrawingSpaceWindow();
         Assert.True(Math.Abs(dragged.Y - set.Y) <= 0.00002f && Math.Abs(dragged.Top - set.Top) <= 0.00002f, "a drag across let the prices go");

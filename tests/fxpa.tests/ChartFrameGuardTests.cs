@@ -128,7 +128,10 @@ public class ChartFrameGuardTests
     /// What of pixels the code names, starting from some methods and
     /// following every call into the app's and the painter's own code.
     /// A call through an interface or a delegate is read as far as its
-    /// signature.
+    /// signature. An object made on the way is read whole, so the work an
+    /// iterator or an async method does in its compiler-made class is
+    /// read; and a type of ours the way names has its static initialiser
+    /// read, where its fields are made.
     /// </summary>
     private static List<string> PixelsNamedFrom(IEnumerable<MethodBase> start, out HashSet<MethodBase> read)
     {
@@ -156,6 +159,21 @@ public class ChartFrameGuardTests
                 if (called.DeclaringType is { } home && ours.Contains(home.Assembly))
                 {
                     toRead.Enqueue(called);
+                    if (called is ConstructorInfo { IsStatic: false })
+                    {
+                        foreach (MethodBase member in Methods(home))
+                        {
+                            toRead.Enqueue(member);
+                        }
+                    }
+                }
+            }
+
+            foreach (MemberInfo member in named)
+            {
+                if (member.DeclaringType is { } home && ours.Contains(home.Assembly) && home.TypeInitializer is { } initialiser)
+                {
+                    toRead.Enqueue(initialiser);
                 }
             }
         }

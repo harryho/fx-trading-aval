@@ -16,8 +16,8 @@ namespace fxpa.tests;
 /// <summary>
 /// A scale the trader fixed by hand, in the window: Shift and the wheel
 /// fix it, a drag across keeps it, the status bar and the Chart menu
-/// say it is fixed, and Auto-fit prices lets it go. In a replay the bar
-/// the trader is watching form is never left off the plot. The grid's upright
+/// say it is fixed, and Auto-fit prices lets it go. In a replay the forming bar
+/// is never left off the plot. The grid's upright
 /// lines run on past the newest bar to the plot's right edge.
 /// Set FXPA_WORKFLOW_SHOTS to a folder to have each step's frame saved
 /// there as a picture.

@@ -407,7 +407,7 @@ internal static class SmokeInput
 
         Console.WriteLine(
             $"avalonia-smoke settings written-and-read-back={same} symbol={remembered.Symbol} "
-            + $"period={remembered.Period} crosshair={remembered.Crosshair}");
+            + $"period={remembered.Period} crosshair={remembered.Crosshair} charts={remembered.Charts.Count}");
         if (!same || !remembered.Crosshair)
         {
             Console.WriteLine("avalonia-smoke settings=NOT-READ-BACK-AS-WRITTEN: " + failure);

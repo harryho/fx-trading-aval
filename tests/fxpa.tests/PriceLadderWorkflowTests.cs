@@ -172,7 +172,7 @@ public class PriceLadderWorkflowTests
             AssertThePricesStand(window, played, "a bar played");
             AssertTheLadderRunsThePlot(stage, "a bar played");
 
-            // A drag across keeps the prices where they were put; Fit
+            // A drag across keeps the prices where the trader put them; Fit
             // screen gives them back to the bars.
             stage.Drag(stage.InPlot(0.5, 0.5), stage.InPlot(0.5, 0.5) + new Vector(40, 0));
             AssertThePricesStand(played, view.DrawingSpaceWindow(), "a drag across");

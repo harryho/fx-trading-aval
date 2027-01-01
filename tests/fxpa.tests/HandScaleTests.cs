@@ -147,7 +147,7 @@ public class HandScaleTests
         RectF window = view.DrawingSpaceWindow();
         RectF limit = view.DisplayLimit;
         Assert.True(window.Y >= limit.Y - 0.00002f && window.Top <= limit.Top + 0.00002f, $"{route}: the prices are not the bars' own");
-        Assert.False(Math.Abs(window.Y - zoomed.Y) <= 0.00002f && Math.Abs(window.Top - zoomed.Top) <= 0.00002f, $"{route}: the prices are still the ones the trader zoomed to");
+        Assert.False(Math.Abs(window.Y - zoomed.Y) <= 0.00002f && Math.Abs(window.Top - zoomed.Top) <= 0.00002f, $"{route}: the prices are still the ones zoomed to by hand");
     }
 
     [Fact]

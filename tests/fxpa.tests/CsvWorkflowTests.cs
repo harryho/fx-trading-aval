@@ -54,7 +54,7 @@ public class CsvWorkflowTests
             Assert.Equal(Symbol.EURUSD, dialog.SymbolBox.SelectedItem);
             Assert.Equal(Interval.MIN60, dialog.PeriodBox.SelectedItem);
             Assert.Contains(dialog.GetLogicalDescendants().OfType<TextBlock>(), text => text.Text?.StartsWith("400 bars, from 2010-12-01 00:00 to ", StringComparison.Ordinal) == true);
-            stage.Shot("asked");
+            stage.Shot("asked", dialog);
 
             Choose(dialog, dialog.SymbolBox, workspace.Editor.Symbols.ToList().IndexOf(Symbol.USDCHF));
             Assert.Equal(Symbol.USDCHF, dialog.SymbolBox.SelectedItem);

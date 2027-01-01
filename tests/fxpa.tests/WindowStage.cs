@@ -505,16 +505,36 @@ internal sealed class WindowStage
     public double Bottom(Control control)
         => control.TranslatePoint(new Point(0, control.Bounds.Height), Window)!.Value.Y;
 
+    /// <summary>Where a shot leaves the pointer: off the window.</summary>
+    public static readonly Point Parked = new(-40, -40);
+
     public void Settle()
     {
         Dispatcher.UIThread.RunJobs();
         Window.CaptureRenderedFrame()?.Dispose();
     }
 
-    public void Shot(string step)
+    /// <summary>
+    /// Takes the window's frame, and saves it where FXPA_WORKFLOW_SHOTS
+    /// names a folder. A pointer resting on anything but the chart is
+    /// first carried off the window: a frame taken while it rests on a
+    /// control would carry that control's hover shade, or its tooltip,
+    /// by the clock and not by the fact. On the chart it stays, where
+    /// the crosshair and the previews it draws are what the frame is for.
+    /// </summary>
+    public void Shot(string step) => Shot(step, Window);
+
+    /// <summary>Takes the frame of a window the stage's own opened over it, a dialog's.</summary>
+    public void Shot(string step, Window of)
     {
         Dispatcher.UIThread.RunJobs();
-        using WriteableBitmap? frame = Window.CaptureRenderedFrame();
+        if (Window.IsPointerOver && !Chart.IsPointerOver)
+        {
+            Window.MouseMove(Parked);
+        }
+
+        Dispatcher.UIThread.RunJobs();
+        using WriteableBitmap? frame = of.CaptureRenderedFrame();
         Assert.NotNull(frame);
 
         string? folder = Environment.GetEnvironmentVariable("FXPA_WORKFLOW_SHOTS");

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.VisualTree;
 using Fxpa.App;
@@ -149,6 +150,26 @@ public class ShellCarriesWorkflowTests
             workspace.DiagnosticsBox!.Close();
             stage.Settle();
             Assert.StartsWith("Failed data load: ", workspace.FailureText);
+        });
+    }
+
+    [Fact]
+    public void A_shot_carries_the_pointer_off_a_control_and_leaves_it_on_the_chart()
+    {
+        WindowStage.Run("shell-parked", stage =>
+        {
+            ToggleButton crosshair = stage.Workspace.CrosshairButton;
+            stage.Move(stage.Centre(crosshair));
+            Assert.True(crosshair.IsPointerOver);
+            stage.Shot("off-the-button");
+            Assert.False(crosshair.IsPointerOver, "the frame was taken with the pointer on a button");
+            Assert.False(stage.Window.IsPointerOver);
+
+            Point plot = stage.PanePlot(0).Center;
+            stage.Move(plot);
+            Assert.True(stage.Chart.IsPointerOver);
+            stage.Shot("on-the-chart");
+            Assert.True(stage.Chart.IsPointerOver, "the shot carried the pointer off the chart");
         });
     }
 
