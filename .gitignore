@@ -1,6 +1,7 @@
 # fx-trading-aval — .gitignore
 #
-# The .NET build artefacts and the OS noise are the only things ignored here.
+# The .NET build artefacts and the OS noise are the only things ignored here,
+# apart from the temporary backups a script leaves beside itself.
 
 # .NET build artefacts
 bin/
@@ -17,3 +18,6 @@ publish/
 # OS noise
 .DS_Store
 Thumbs.db
+
+# Script backups
+tools/*.orig
