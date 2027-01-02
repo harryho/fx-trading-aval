@@ -380,7 +380,7 @@ public class SessionReplayTests
     [InlineData(ViewMove.WheelZoomPrices)]
     [InlineData(ViewMove.WheelZoomBoth)]
     [InlineData(ViewMove.MenuZoom)]
-    public void A_view_the_trader_moves_after_a_stop_is_his_choice_of_a_start(ViewMove move)
+    public void A_view_the_trader_moves_after_a_stop_is_their_choice_of_a_start(ViewMove move)
     {
         AnalysisSession session = Fitted(out ChartHostBinding host);
         session.Replay.Play();
