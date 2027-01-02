@@ -9,7 +9,7 @@
 
 Active development. The charting surface, the indicator catalogue, drawing
 objects, the session workspace and simulated order execution are implemented and
-covered by a 1465-test suite; the Windows sibling remains the shipped product
+covered by a 1515-test suite; the Windows sibling remains the shipped product
 while this rewrite catches up.
 
 ## What it does
@@ -17,6 +17,9 @@ while this rewrite catches up.
 - **Charting** — candlesticks over multiple panes, zoom, pan, a crosshair that
   reads price and time on the axes, and drawing objects: segments, trend lines,
   horizontal and vertical lines, Fibonacci retracements and text.
+- **Data box** — with the crosshair on, a box in the corner of the pane reads
+  the bar under the pointer: its time, the price at the pointer, its four
+  prices and every indicator's values. *View ▸ Data box* turns it on.
 - **Chart tabs** — charts open in tabs under the chart, one a symbol, from the
   watchlist and *File ▸ New chart*; a click, Ctrl+Tab and Ctrl+Shift+Tab show
   one, and Ctrl+F4, a tab's mark and *File ▸ Close chart* close one — but never
@@ -71,6 +74,23 @@ result on the console.
 The chart reads bundled historical data (`.cdl`) from
 `src/Fxpa.App/fxd/GBPUSD/MIN1/local/`.
 
+### Scripts
+
+`tools/` carries the scripts that run and build the product:
+
+| Script | What it does |
+|---|---|
+| `tools/run-app.sh` | builds if needed and opens the trader's window — macOS on Avalonia's native backend, Linux and WSL through X11 |
+| `tools/run-app.ps1` | the same on Windows |
+| `tools/run-gates.sh` | the build, the suite, the core-purity and headless-smoke gates, the Avalonia smoke, and a clean build |
+| `tools/run-avalonia-smoke.sh` | the Avalonia smoke alone — the windowed backend where a display is present, the headless one otherwise |
+| `tools/env.sh` | the environment they share: the NuGet caches, the temp folder and the heavy-run slot |
+
+```bash
+bash tools/run-gates.sh   # build and test
+bash tools/run-app.sh     # run the app
+```
+
 ## Layout
 
 | Path | What it holds |
@@ -80,6 +100,7 @@ The chart reads bundled historical data (`.cdl`) from
 | `src/Fxpa.App` | the Avalonia shell: window, tool row, side column, watchlist |
 | `tests/fxpa.tests` | the xunit suite, including the golden-image checks |
 | `tests/golden` | golden fixtures and the images they pin |
+| `tools` | the scripts that run and build the product |
 | `shots` | the screenshots this README shows |
 
 ## License
