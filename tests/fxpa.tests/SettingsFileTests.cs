@@ -142,7 +142,7 @@ public class SettingsFileTests
     [Fact]
     public void A_file_a_newer_version_wrote_is_never_written_over()
     {
-        string folder = Path.Combine(Path.GetTempPath(), "fxpa-settings-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(TempFolder.Root, "fxpa-settings-" + Guid.NewGuid().ToString("N"));
         try
         {
             const string Newer = """{ "version": 3, "period": "DAY1", "layouts": [ { "name": "scalp" } ] }""";
@@ -356,7 +356,7 @@ public class SettingsFileTests
     [Fact]
     public void A_folder_with_no_file_is_a_first_run_and_a_save_is_loaded_again()
     {
-        string folder = Path.Combine(Path.GetTempPath(), "fxpa-settings-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(TempFolder.Root, "fxpa-settings-" + Guid.NewGuid().ToString("N"));
         try
         {
             var store = new SettingsStore(Path.Combine(folder, "deeper"));
@@ -390,7 +390,7 @@ public class SettingsFileTests
     [Fact]
     public void A_save_is_written_beside_the_file_first_so_one_that_fails_leaves_the_old_file_whole()
     {
-        string folder = Path.Combine(Path.GetTempPath(), "fxpa-settings-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(TempFolder.Root, "fxpa-settings-" + Guid.NewGuid().ToString("N"));
         try
         {
             var store = new SettingsStore(folder);
@@ -423,7 +423,7 @@ public class SettingsFileTests
     [Fact]
     public void A_save_that_cannot_be_written_says_so_and_throws_nothing()
     {
-        string file = Path.Combine(Path.GetTempPath(), "fxpa-settings-" + Guid.NewGuid().ToString("N"));
+        string file = Path.Combine(TempFolder.Root, "fxpa-settings-" + Guid.NewGuid().ToString("N"));
         File.WriteAllText(file, "in the way");
         try
         {

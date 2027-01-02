@@ -60,7 +60,7 @@ public sealed class RunLog : IDisposable
         }
     }
 
-    public static RunLog Open(string folder, Func<DateTime> clock)
+    public static RunLog Open(string folder, Func<DateTime> clock, Func<string, string, string[]>? listing = null)
     {
         string path;
         StreamWriter writer;
@@ -81,7 +81,7 @@ public sealed class RunLog : IDisposable
         var log = new RunLog(path, writer, clock, null);
         try
         {
-            Prune(folder, path);
+            Prune(folder, path, listing ?? Directory.GetFiles);
         }
         catch (Exception fault) when (fault is IOException or UnauthorizedAccessException)
         {
@@ -141,10 +141,10 @@ public sealed class RunLog : IDisposable
 
     // This run's own file is never one of those removed, whatever its name sorts as:
     // a clock put back names it before the files already there.
-    private static void Prune(string folder, string own)
+    private static void Prune(string folder, string own, Func<string, string, string[]> listing)
     {
         var others = new List<string>();
-        foreach (string file in Directory.GetFiles(folder, Prefix + "*" + Extension))
+        foreach (string file in listing(folder, Prefix + "*" + Extension))
         {
             if (!string.Equals(Path.GetFileName(file), Path.GetFileName(own), StringComparison.Ordinal))
             {

@@ -28,6 +28,43 @@ namespace Fxpa.App;
 /// </summary>
 internal static class SmokeInput
 {
+    private const string Prefix = "fxpa-smoke-";
+
+    // One folder a smoke: its picture stays to be looked at until a later smoke finds the process that made it gone.
+    public static readonly string Folder = Own();
+
+    private static string Own()
+    {
+        foreach (string folder in Directory.EnumerateDirectories(Path.GetTempPath(), Prefix + "*").ToList())
+        {
+            if (int.TryParse(Path.GetFileName(folder).AsSpan(Prefix.Length), out int id) && id != Environment.ProcessId && Gone(id))
+            {
+                try
+                {
+                    Directory.Delete(folder, recursive: true);
+                }
+                catch (Exception fault) when (fault is IOException or UnauthorizedAccessException)
+                {
+                }
+            }
+        }
+
+        return Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), Prefix + Environment.ProcessId)).FullName;
+    }
+
+    private static bool Gone(int id)
+    {
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById(id);
+            return process.HasExited;
+        }
+        catch (Exception fault) when (fault is ArgumentException or InvalidOperationException)
+        {
+            return true;
+        }
+    }
+
     private static readonly DrawingKind[] StrokeTools =
     {
         DrawingKind.Segment,
@@ -391,19 +428,11 @@ internal static class SmokeInput
 
         // The settings: what the workspace remembers is written to a
         // file and read back as it was, in a folder of the gate's own.
-        string folder = Path.Combine(Path.GetTempPath(), "fxpa-smoke-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(Folder, "settings");
         WorkspaceSettings remembered = workspace.Remembered(new WorkspaceSettings());
         string? failure = new SettingsStore(folder).Save(remembered);
         var again = new SettingsStore(folder);
         bool same = failure is null && again.Load().Equals(remembered) && again.Notes.Count == 0;
-        try
-        {
-            Directory.Delete(folder, recursive: true);
-        }
-        catch (IOException)
-        {
-            // A folder that stays is the temporary folder's to clear.
-        }
 
         Console.WriteLine(
             $"avalonia-smoke settings written-and-read-back={same} symbol={remembered.Symbol} "

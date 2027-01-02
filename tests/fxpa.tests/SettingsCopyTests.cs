@@ -17,7 +17,7 @@ namespace fxpa.tests;
 /// </summary>
 public class SettingsCopyTests : IDisposable
 {
-    private readonly string _folder = Directory.CreateTempSubdirectory("fxpa-copy-").FullName;
+    private readonly string _folder = TempFolder.Create("fxpa-copy-").FullName;
 
     public void Dispose()
     {

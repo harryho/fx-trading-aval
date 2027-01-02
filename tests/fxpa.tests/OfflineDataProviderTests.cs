@@ -19,7 +19,7 @@ namespace fxpa.tests;
 public class OfflineDataProviderTests
 {
     private static string TempRoot(string name)
-        => Path.Combine(Path.GetTempPath(), "fxpa-tests-" + name + "-" + Guid.NewGuid().ToString("N"));
+        => Path.Combine(TempFolder.Root, "fxpa-tests-" + name + "-" + Guid.NewGuid().ToString("N"));
 
     private static string WriteHistory(string root, Symbol symbol, Interval interval, string content)
     {

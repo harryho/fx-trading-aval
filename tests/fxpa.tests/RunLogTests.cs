@@ -5,7 +5,7 @@ namespace fxpa.tests;
 
 public class RunLogTests : IDisposable
 {
-    private readonly string _folder = Path.Combine(Path.GetTempPath(), "fxpa-logs-" + Guid.NewGuid().ToString("N"));
+    private readonly string _folder = Path.Combine(TempFolder.Root, "fxpa-logs-" + Guid.NewGuid().ToString("N"));
 
     private static readonly DateTime Started = new(2026, 12, 31, 20, 59, 7, 45);
 
@@ -96,7 +96,7 @@ public class RunLogTests : IDisposable
     [Fact]
     public void A_folder_that_cannot_be_written_leaves_a_log_that_says_why_and_stops_nothing()
     {
-        string file = Path.Combine(Path.GetTempPath(), "fxpa-logs-" + Guid.NewGuid().ToString("N"));
+        string file = Path.Combine(TempFolder.Root, "fxpa-logs-" + Guid.NewGuid().ToString("N"));
         File.WriteAllText(file, "in the way");
         try
         {
@@ -150,32 +150,15 @@ public class RunLogTests : IDisposable
     [Fact]
     public void A_folder_whose_older_logs_cannot_be_listed_still_gets_this_runs_log()
     {
-        // The fault is made with a folder that may be written and not
-        // read, which a Unix file mode gives and Windows does not.
-        if (OperatingSystem.IsWindows() || Environment.UserName == "root")
-        {
-            return;
-        }
+        using RunLog log = RunLog.Open(_folder, () => Started, (_, _) => throw new UnauthorizedAccessException("Access to the path is denied."));
+        log.Info("this run");
 
-        Directory.CreateDirectory(_folder);
-        File.SetUnixFileMode(_folder, UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        try
-        {
-            using RunLog log = RunLog.Open(_folder, () => Started);
-            log.Info("this run");
-
-            Assert.NotNull(log.FilePath);
-            Assert.Null(log.Failure);
-            Assert.True(log.Writes, "a prune that failed left the run without its log");
-            File.SetUnixFileMode(_folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            string[] lines = ReadWhileOpen(log.FilePath!);
-            Assert.StartsWith("2026-12-31 20:59:07.045: ERROR, The older logs in " + _folder + " could not be removed (", lines[0]);
-            Assert.Equal("2026-12-31 20:59:07.045: INFO, this run", lines[1]);
-        }
-        finally
-        {
-            File.SetUnixFileMode(_folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
+        Assert.NotNull(log.FilePath);
+        Assert.Null(log.Failure);
+        Assert.True(log.Writes, "a prune that failed left the run without its log");
+        string[] lines = ReadWhileOpen(log.FilePath!);
+        Assert.Equal("2026-12-31 20:59:07.045: ERROR, The older logs in " + _folder + " could not be removed (Access to the path is denied.)", lines[0]);
+        Assert.Equal("2026-12-31 20:59:07.045: INFO, this run", lines[1]);
     }
 
     [Fact]
@@ -240,7 +223,7 @@ public class RunLogTests : IDisposable
     [Fact]
     public void A_fault_in_a_run_whose_folder_cannot_be_written_is_told_with_the_reason()
     {
-        string file = Path.Combine(Path.GetTempPath(), "fxpa-logs-" + Guid.NewGuid().ToString("N"));
+        string file = Path.Combine(TempFolder.Root, "fxpa-logs-" + Guid.NewGuid().ToString("N"));
         File.WriteAllText(file, "in the way");
         try
         {

@@ -19,8 +19,12 @@ namespace fxpa.tests;
 /// and the rest kept; a chart put back as it was left; and a file an
 /// older version wrote kept beside it before it is first written over.
 /// </summary>
-public class ChartSettingsTests
+public class ChartSettingsTests : IDisposable
 {
+    private readonly FactFolders _made = new();
+
+    public void Dispose() => _made.Dispose();
+
     private static readonly DateTime At = new(2010, 12, 27, 14, 45, 0);
 
     internal static readonly ChartSettings Pound = new(Symbol.GBPUSD, Interval.MIN5)
@@ -421,7 +425,7 @@ public class ChartSettingsTests
         Assert.Null(Assert.Single(editor.Remembered(new WorkspaceSettings()).KeptCharts).File);
     }
 
-    private static string Folder() => Directory.CreateTempSubdirectory("fxpa-settings-").FullName;
+    private string Folder() => _made.Create("fxpa-settings-");
 
     [Fact]
     public void A_file_an_older_version_wrote_is_copied_beside_it_before_it_is_first_written_over()

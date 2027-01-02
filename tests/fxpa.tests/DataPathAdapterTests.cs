@@ -125,7 +125,7 @@ public class DataPathAdapterTests
             // that holds bars is emptied by a failed reopen, so the chart
             // can never show stale data after a load failure.
             AppConst.InitAppSettings();
-            string emptyRoot = Path.Combine(Path.GetTempPath(), "fxpa-tests-empty-" + Guid.NewGuid().ToString("N"));
+            string emptyRoot = Path.Combine(TempFolder.Root, "fxpa-tests-empty-" + Guid.NewGuid().ToString("N"));
             WorkspaceControl workspace = Workspace(emptyRoot);
             try
             {

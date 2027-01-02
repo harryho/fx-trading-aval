@@ -18,7 +18,7 @@ namespace fxpa.tests;
 /// </summary>
 public class SettingsWorkflowTests : IDisposable
 {
-    private readonly string _folder = Path.Combine(Path.GetTempPath(), "fxpa-settings-" + Guid.NewGuid().ToString("N"));
+    private readonly string _folder = Path.Combine(TempFolder.Root, "fxpa-settings-" + Guid.NewGuid().ToString("N"));
 
     public void Dispose()
     {

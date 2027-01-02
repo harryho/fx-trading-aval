@@ -19,7 +19,7 @@ namespace fxpa.tests;
 public class FileFormatTests
 {
     private static string TempFile(string name)
-        => Path.Combine(Path.GetTempPath(), "fxpa-tests-" + name + "-" + Guid.NewGuid().ToString("N"));
+        => Path.Combine(TempFolder.Root, "fxpa-tests-" + name + "-" + Guid.NewGuid().ToString("N"));
 
     private static Bar Bar(DateTime time, double open, double high, double low, double close, double volume = 0d)
         => new(time, open, high, low, close, volume);

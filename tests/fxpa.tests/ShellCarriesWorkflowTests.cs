@@ -24,8 +24,12 @@ namespace fxpa.tests;
 /// Set FXPA_WORKFLOW_SHOTS to a folder to have each step's frame saved
 /// there as a picture.
 /// </summary>
-public class ShellCarriesWorkflowTests
+public class ShellCarriesWorkflowTests : IDisposable
 {
+    private readonly FactFolders _made = new();
+
+    public void Dispose() => _made.Dispose();
+
     [Fact]
     public void A_shut_properties_section_stays_shut_on_a_click_and_a_double_click_on_an_indicator_opens_it()
     {
@@ -93,7 +97,7 @@ public class ShellCarriesWorkflowTests
     [Fact]
     public void Help_shows_the_log_folder_and_where_it_cannot_the_diagnostics_say_where_the_log_is()
     {
-        string folder = Directory.CreateTempSubdirectory("fxpa-logs-").FullName;
+        string folder = _made.Create("fxpa-logs-");
         using RunLog log = RunLog.Open(folder, () => new DateTime(2027, 1, 1, 9, 0, 0));
         WindowStage.Run("shell-log-folder", stage =>
         {
@@ -128,7 +132,7 @@ public class ShellCarriesWorkflowTests
     [Fact]
     public void A_failure_that_happened_is_told_no_longer_once_read_and_a_history_that_failed_stays_told()
     {
-        string folder = Directory.CreateTempSubdirectory("fxpa-csv-").FullName;
+        string folder = _made.Create("fxpa-csv-");
         string bad = Path.Combine(folder, "bad.csv");
         File.WriteAllLines(bad, new[] { "not,a,bar" });
         WindowStage.Run("shell-failure-read", stage =>

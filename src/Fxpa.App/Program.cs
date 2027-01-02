@@ -185,7 +185,7 @@ internal static class Program
             new PixelSize((int)TraderWindow.RestoredWidth, (int)TraderWindow.RestoredHeight), new Vector(96, 96));
         target.Render(window);
 
-        string pngPath = Path.Combine(Path.GetTempPath(), "fxpa-avalonia-smoke.png");
+        string pngPath = Path.Combine(SmokeInput.Folder, "fxpa-avalonia-smoke.png");
         using (var stream = File.Create(pngPath))
         {
             target.Save(stream, new PngBitmapEncoderOptions());

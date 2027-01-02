@@ -19,7 +19,7 @@ namespace fxpa.tests;
 /// </summary>
 public class StartupWorkflowTests : IDisposable
 {
-    private readonly string _home = Path.Combine(Path.GetTempPath(), "fxpa-home-" + Guid.NewGuid().ToString("N"));
+    private readonly string _home = Path.Combine(TempFolder.Root, "fxpa-home-" + Guid.NewGuid().ToString("N"));
 
     public void Dispose()
     {

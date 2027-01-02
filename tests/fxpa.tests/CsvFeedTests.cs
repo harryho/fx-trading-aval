@@ -17,8 +17,12 @@ namespace fxpa.tests;
 /// the file, and a chart fed from a file that shows no shorter period
 /// and goes back to the symbol's history once the file is let go.
 /// </summary>
-public class CsvFeedTests
+public class CsvFeedTests : IDisposable
 {
+    private readonly FactFolders _made = new();
+
+    public void Dispose() => _made.Dispose();
+
     internal static List<Bar> Hourly(int count, double from = 1.3000)
     {
         var bars = new List<Bar>();
@@ -38,9 +42,9 @@ public class CsvFeedTests
         return bars;
     }
 
-    internal static string Written(string name, IReadOnlyList<Bar> bars)
+    internal static string Written(FactFolders made, string name, IReadOnlyList<Bar> bars)
     {
-        string folder = Directory.CreateTempSubdirectory("fxpa-csv-").FullName;
+        string folder = made.Create("fxpa-csv-");
         string path = Path.Combine(folder, name);
         Assert.True(CsvFormat.Save(path, bars));
         return path;
@@ -49,7 +53,7 @@ public class CsvFeedTests
     [Fact]
     public void A_file_written_as_the_source_writes_bars_is_read_whole()
     {
-        string path = Written("EURUSD_H1.csv", Hourly(300));
+        string path = Written(_made, "EURUSD_H1.csv", Hourly(300));
         Assert.True(CsvFeed.TryRead(path, out List<Bar> bars, out string detail));
         Assert.Equal(300, bars.Count);
         Assert.Equal(string.Empty, detail);
@@ -58,7 +62,7 @@ public class CsvFeedTests
     [Fact]
     public void A_file_missing_unreadable_empty_or_out_of_order_is_refused_whole_and_says_why()
     {
-        string folder = Directory.CreateTempSubdirectory("fxpa-csv-").FullName;
+        string folder = _made.Create("fxpa-csv-");
         string missing = Path.Combine(folder, "gone.csv");
         Assert.False(CsvFeed.TryRead(missing, out List<Bar> none, out string why));
         Assert.Empty(none);
@@ -77,7 +81,7 @@ public class CsvFeedTests
 
         List<Bar> hourly = Hourly(10);
         hourly.Reverse();
-        string backwards = Written("backwards.csv", hourly);
+        string backwards = Written(_made, "backwards.csv", hourly);
         Assert.False(CsvFeed.TryRead(backwards, out none, out why));
         Assert.Empty(none);
         Assert.Equal("backwards.csv's bars do not run from the oldest to the newest", why);
@@ -91,7 +95,7 @@ public class CsvFeedTests
     [InlineData("-1.3", 2)]
     public void A_file_with_a_price_that_is_not_a_number_above_nought_is_refused_whole_and_names_the_row(string price, int column)
     {
-        string path = Path.Combine(Directory.CreateTempSubdirectory("fxpa-csv-").FullName, "prices.csv");
+        string path = Path.Combine(_made.Create("fxpa-csv-"), "prices.csv");
         string[] bad = "01.12.2010,02:00,1.3,1.31,1.29,1.305,10".Split(',');
         bad[column] = price;
         File.WriteAllLines(path, new[] { "01.12.2010,00:00,1.3,1.31,1.29,1.305,10", "01.12.2010,01:00,1.3,1.31,1.29,1.305,10", string.Join(',', bad) });

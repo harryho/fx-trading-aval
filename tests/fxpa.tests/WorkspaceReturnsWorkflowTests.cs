@@ -31,7 +31,7 @@ namespace fxpa.tests;
 /// </summary>
 public class WorkspaceReturnsWorkflowTests : IDisposable
 {
-    private readonly string _folder = Directory.CreateTempSubdirectory("fxpa-returns-").FullName;
+    private readonly string _folder = TempFolder.Create("fxpa-returns-").FullName;
 
     public void Dispose()
     {

@@ -24,8 +24,12 @@ namespace fxpa.tests;
 /// Set FXPA_WORKFLOW_SHOTS to a folder to have each step's frame saved
 /// there as a picture.
 /// </summary>
-public class CsvWorkflowTests
+public class CsvWorkflowTests : IDisposable
 {
+    private readonly FactFolders _made = new();
+
+    public void Dispose() => _made.Dispose();
+
     /// <summary>A click on a control of a dialog, delivered to the dialog's own window.</summary>
     private static void Click(Window dialog, Control control)
         => IndicatorPickerDriver.Click(dialog, IndicatorPickerDriver.Centre(control, dialog));
@@ -40,7 +44,7 @@ public class CsvWorkflowTests
     [Fact]
     public void Open_CSV_asks_what_the_bars_are_and_charts_them_in_the_symbols_tab_at_their_period()
     {
-        string path = CsvFeedTests.Written("EURUSD_H1.csv", CsvFeedTests.Hourly(400));
+        string path = CsvFeedTests.Written(_made, "EURUSD_H1.csv", CsvFeedTests.Hourly(400));
         WindowStage.Run("csv-open", stage =>
         {
             WorkspaceControl workspace = stage.Workspace;
@@ -87,10 +91,10 @@ public class CsvWorkflowTests
     [Fact]
     public void Cancel_leaves_every_chart_as_it_was_and_a_file_that_cannot_be_charted_is_told()
     {
-        string folder = Directory.CreateTempSubdirectory("fxpa-csv-").FullName;
+        string folder = _made.Create("fxpa-csv-");
         string bad = Path.Combine(folder, "bad.csv");
         File.WriteAllLines(bad, new[] { "not,a,bar" });
-        string good = CsvFeedTests.Written("GBPUSD_H1.csv", CsvFeedTests.Hourly(50));
+        string good = CsvFeedTests.Written(_made, "GBPUSD_H1.csv", CsvFeedTests.Hourly(50));
         WindowStage.Run("csv-refused", stage =>
         {
             WorkspaceControl workspace = stage.Workspace;
@@ -123,7 +127,7 @@ public class CsvWorkflowTests
     [Fact]
     public void Export_CSV_writes_the_bars_the_chart_shows_at_its_period_and_they_read_back_whole()
     {
-        string folder = Directory.CreateTempSubdirectory("fxpa-csv-").FullName;
+        string folder = _made.Create("fxpa-csv-");
         WindowStage.Run("csv-export", stage =>
         {
             WorkspaceControl workspace = stage.Workspace;
@@ -164,7 +168,7 @@ public class CsvWorkflowTests
     [Fact]
     public void A_file_chart_closed_and_opened_again_charts_the_symbols_own_history()
     {
-        string path = CsvFeedTests.Written("GBPUSD_H1.csv", CsvFeedTests.Hourly(60));
+        string path = CsvFeedTests.Written(_made, "GBPUSD_H1.csv", CsvFeedTests.Hourly(60));
         WindowStage.Run("csv-let-go", stage =>
         {
             WorkspaceControl workspace = stage.Workspace;

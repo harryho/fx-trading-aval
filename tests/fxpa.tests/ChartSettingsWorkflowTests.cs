@@ -26,10 +26,13 @@ namespace fxpa.tests;
 /// </summary>
 public class ChartSettingsWorkflowTests : IDisposable
 {
-    private readonly string _folder = Directory.CreateTempSubdirectory("fxpa-settings-").FullName;
+    private readonly string _folder = TempFolder.Create("fxpa-settings-").FullName;
+
+    private readonly FactFolders _made = new();
 
     public void Dispose()
     {
+        _made.Dispose();
         if (Directory.Exists(_folder))
         {
             Directory.Delete(_folder, recursive: true);
@@ -128,7 +131,7 @@ public class ChartSettingsWorkflowTests : IDisposable
     [Fact]
     public void A_chart_kept_with_a_file_is_charted_from_it_again_and_one_whose_file_is_gone_from_its_history()
     {
-        string kept = CsvFeedTests.Written("USDCHF_H1.csv", CsvFeedTests.Hourly(60));
+        string kept = CsvFeedTests.Written(_made, "USDCHF_H1.csv", CsvFeedTests.Hourly(60));
         string gone = Path.Combine(_folder, "gone.csv");
         var left = new WorkspaceSettings
         {
