@@ -15,6 +15,12 @@ public sealed record TitleRun(string Text, string? Colour = null)
     /// its settings held back. None where the run has nothing to give up.
     /// </summary>
     public string? Brief { get; init; }
+
+    /// <summary>
+    /// The widest text the run is written as at any bar, whose room it is
+    /// given where it must not change width from bar to bar.
+    /// </summary>
+    public string? Widest { get; init; }
 }
 
 /// <summary>
@@ -77,6 +83,9 @@ public static class PaneTitles
     public static float RoomLeft(PixelRect plot) => plot.X + Inset;
 
     public static float RoomRight(PixelRect plot, PixelRect? closeBox) => (closeBox?.X ?? plot.Right) - Inset;
+
+    /// <summary>Where the plate behind a title's line ends, under a line of text so high.</summary>
+    public static float Bottom(PixelRect plot, float lineHeight) => plot.Y + Inset + 1f + lineHeight;
 
     /// <summary>
     /// A title's runs as they are drawn in its room, so that none ends

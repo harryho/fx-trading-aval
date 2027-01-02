@@ -15,6 +15,7 @@ public class SettingsFileTests
         Period = Interval.MIN60,
         Scheme = AppearanceScheme.Light,
         Crosshair = true,
+        DataBox = false,
         ChartShift = false,
         LimitView = false,
         OrderRows = 6,
@@ -25,6 +26,10 @@ public class SettingsFileTests
     };
 
     [Fact]
+    public void Settings_that_differ_only_in_the_data_box_are_not_the_same()
+        => Assert.NotEqual(new WorkspaceSettings(), new WorkspaceSettings { DataBox = false });
+
+    [Fact]
     public void A_first_run_is_maximised_on_the_pound_by_the_minute_with_the_shift_and_the_limit_on()
     {
         var first = new WorkspaceSettings();
@@ -33,6 +38,7 @@ public class SettingsFileTests
         Assert.Equal(Interval.MIN1, first.Period);
         Assert.Equal(AppearanceScheme.DarkNatural, first.Scheme);
         Assert.False(first.Crosshair);
+        Assert.True(first.DataBox);
         Assert.True(first.ChartShift);
         Assert.True(first.LimitView);
         Assert.Equal(3, first.OrderRows);
@@ -73,6 +79,7 @@ public class SettingsFileTests
               "period": "MIN60",
               "scheme": "Light",
               "crosshair": true,
+              "dataBox": false,
               "chartShift": false,
               "limitView": false,
               "orderRows": 6,
@@ -229,6 +236,7 @@ public class SettingsFileTests
     [InlineData("\"crosshair\": \"yes\"", "crosshair", "off")]
     [InlineData("\"chartShift\": 0", "chartShift", "on")]
     [InlineData("\"limitView\": null", "limitView", "on")]
+    [InlineData("\"dataBox\": \"off\"", "dataBox", "on")]
     [InlineData("\"orderRows\": 2", "orderRows", "3")]
     [InlineData("\"orderRows\": 201", "orderRows", "3")]
     [InlineData("\"orderRows\": 4.5", "orderRows", "3")]

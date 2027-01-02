@@ -64,6 +64,45 @@ public static class ReadoutText
         return value.ToString(size >= 10d ? "0.00" : size >= 1d ? "0.0000" : "0.00000", CultureInfo.InvariantCulture);
     }
 
+    // The largest value of each sign at each size is written the longest of its kind, and the longest of those is the
+    // widest. Of two as long, the one without a sign has a figure more, which is wider, so the signless kinds come first.
+    public static string Widest(IReadOnlyList<double> values)
+    {
+        Span<double> largest = stackalloc double[6];
+        largest.Fill(double.NaN);
+        foreach (double value in values)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value))
+            {
+                continue;
+            }
+
+            double size = Math.Abs(value);
+            int kind = (value < 0d ? 3 : 0) + (size >= 10d ? 2 : size >= 1d ? 1 : 0);
+            if (!(largest[kind] >= size))
+            {
+                largest[kind] = size;
+            }
+        }
+
+        string widest = Missing;
+        for (int kind = 0; kind < largest.Length; kind++)
+        {
+            if (double.IsNaN(largest[kind]))
+            {
+                continue;
+            }
+
+            string text = Value(kind >= 3 ? -largest[kind] : largest[kind]);
+            if (text.Length > widest.Length)
+            {
+                widest = text;
+            }
+        }
+
+        return widest;
+    }
+
     /// <summary>
     /// A setting of an indicator as a trader says it: the library's
     /// "optInTimePeriod" reads "Period" and its "optInNbDevUp" reads

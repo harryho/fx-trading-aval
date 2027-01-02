@@ -24,6 +24,8 @@ public sealed record WorkspaceSettings
 
     public bool Crosshair { get; init; }
 
+    public bool DataBox { get; init; } = true;
+
     public bool ChartShift { get; init; } = true;
 
     public bool LimitView { get; init; } = true;
@@ -66,6 +68,7 @@ public sealed record WorkspaceSettings
            && Period == other.Period
            && Scheme == other.Scheme
            && Crosshair == other.Crosshair
+           && DataBox == other.DataBox
            && ChartShift == other.ChartShift
            && LimitView == other.LimitView
            && OrderRows == other.OrderRows

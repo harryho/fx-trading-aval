@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using Fxpa.Core.Charting;
 using Fxpa.Core.Data;
+using Fxpa.Core.Indicators;
 
 namespace Fxpa.Core.Session;
 
@@ -53,6 +54,14 @@ public sealed partial class AnalysisSession
     }
 
     /// <summary>
+    /// Whether the data box reads the pointed bar while the crosshair is
+    /// on. The workspace's choice, as the chart shift is.
+    /// </summary>
+    public bool DataBox { get; private set; } = true;
+
+    public void SetDataBox(bool on) => DataBox = on;
+
+    /// <summary>
     /// The panes' titles, the price pane's first. A bar count that has
     /// shrunk under the pointed bar reads the newest bar instead.
     /// </summary>
@@ -65,13 +74,11 @@ public sealed partial class AnalysisSession
             var runs = new List<TitleRun>();
             foreach (SessionIndicator indicator in pane.Indicators)
             {
-                runs.Add(new TitleRun(indicator.Title) { Brief = indicator.BriefTitle });
+                runs.Add(Named(indicator));
                 bool named = indicator.Outputs.Count > 1;
                 foreach (IndicatorOutput output in indicator.Outputs)
                 {
-                    string value = bar is { } at && at < output.Values.Length
-                        ? ReadoutText.Value(output.Values[at])
-                        : ReadoutText.Missing;
+                    string value = Value(output, bar);
                     runs.Add(named
                         ? new TitleRun(ReadoutText.Words(output.Name) + " " + value, output.Colour) { Brief = value }
                         : new TitleRun(value, output.Colour));
@@ -84,20 +91,68 @@ public sealed partial class AnalysisSession
         return titles;
     }
 
+    /// <summary>
+    /// What the data box reads for the pointed bar: its four prices, and
+    /// each indicator's bare name and values; and the titles, which keep
+    /// their names alone while the box reads. None while the box is
+    /// switched off or no bar is pointed.
+    /// </summary>
+    public DataBoxContent? DataBoxContent()
+    {
+        if (!DataBox || PointedBar is not { } bar || bar >= _bars.Count)
+        {
+            return null;
+        }
+
+        var indicators = new List<DataBoxIndicator>();
+        var titles = new List<PaneTitle> { PriceTitle(null) };
+        foreach (SessionPane pane in _panes)
+        {
+            var names = new List<TitleRun>(pane.Indicators.Count);
+            foreach (SessionIndicator indicator in pane.Indicators)
+            {
+                names.Add(Named(indicator));
+                var values = new List<TitleRun>(indicator.Outputs.Count);
+                foreach (IndicatorOutput output in indicator.Outputs)
+                {
+                    values.Add(new TitleRun(Value(output, bar), output.Colour) { Widest = output.Widest });
+                }
+
+                indicators.Add(new DataBoxIndicator(IndicatorPicker.BareNameOf(indicator.Indicator), values));
+            }
+
+            titles.Add(new PaneTitle(pane.Key, names, Closable: true));
+        }
+
+        return new DataBoxContent(bar, PriceRuns(_bars[bar]), indicators, titles);
+    }
+
+    private static TitleRun Named(SessionIndicator indicator) => new(indicator.Title) { Brief = indicator.BriefTitle };
+
+    private static string Value(IndicatorOutput output, int? bar)
+        => bar is { } at && at < output.Values.Length ? ReadoutText.Value(output.Values[at]) : ReadoutText.Missing;
+
     private PaneTitle PriceTitle(int? bar)
     {
         var runs = new List<TitleRun> { new(Symbol + " · " + Intervals.Label(Period)) };
         if (bar is { } at)
         {
-            Bar read = _bars[at];
-            string format = AppConst.MessageFormatFor(Symbol);
-            runs.Add(new TitleRun(AxisLayout.FormatShortDateTime(read.Time)));
-            runs.Add(new TitleRun("O " + read.Open.ToString(format, CultureInfo.InvariantCulture)));
-            runs.Add(new TitleRun("H " + read.High.ToString(format, CultureInfo.InvariantCulture)));
-            runs.Add(new TitleRun("L " + read.Low.ToString(format, CultureInfo.InvariantCulture)));
-            runs.Add(new TitleRun("C " + read.Close.ToString(format, CultureInfo.InvariantCulture)));
+            runs.Add(new TitleRun(AxisLayout.FormatShortDateTime(_bars[at].Time)));
+            runs.AddRange(PriceRuns(_bars[at]));
         }
 
         return new PaneTitle(null, runs);
+    }
+
+    private IReadOnlyList<TitleRun> PriceRuns(Bar read)
+    {
+        string format = AppConst.MessageFormatFor(Symbol);
+        return new[]
+        {
+            new TitleRun("O " + read.Open.ToString(format, CultureInfo.InvariantCulture)),
+            new TitleRun("H " + read.High.ToString(format, CultureInfo.InvariantCulture)),
+            new TitleRun("L " + read.Low.ToString(format, CultureInfo.InvariantCulture)),
+            new TitleRun("C " + read.Close.ToString(format, CultureInfo.InvariantCulture)),
+        };
     }
 }

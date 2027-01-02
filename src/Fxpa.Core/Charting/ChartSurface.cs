@@ -87,6 +87,8 @@ public sealed record ChartSurface(IReadOnlyList<PaneSurface> Panes, RectF Drawin
     /// <summary>The crosshair as it was drawn over the panes, or none while it is switched off.</summary>
     public CrosshairSurface? Crosshair { get; init; }
 
+    public DataBoxSurface? DataBox { get; init; }
+
     public int PixelHeight { get; init; }
 }
 

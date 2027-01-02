@@ -53,6 +53,7 @@ public static class SettingsFile
             json.WriteString("period", settings.Period.ToString());
             json.WriteString("scheme", settings.Scheme.ToString());
             json.WriteBoolean("crosshair", settings.Crosshair);
+            json.WriteBoolean("dataBox", settings.DataBox);
             json.WriteBoolean("chartShift", settings.ChartShift);
             json.WriteBoolean("limitView", settings.LimitView);
             json.WriteNumber("orderRows", settings.OrderRows);
@@ -145,6 +146,7 @@ public static class SettingsFile
                 Period = Named(root, "period", first.Period, found),
                 Scheme = Named(root, "scheme", first.Scheme, found, scheme => scheme != AppearanceScheme.Custom),
                 Crosshair = Switch(root, "crosshair", first.Crosshair, found),
+                DataBox = Switch(root, "dataBox", first.DataBox, found),
                 ChartShift = Switch(root, "chartShift", first.ChartShift, found),
                 LimitView = Switch(root, "limitView", first.LimitView, found),
                 OrderRows = Whole(root, "orderRows", first.OrderRows, OrderRowsSplit.LeastRows, MostOrderRows, found),
@@ -436,8 +438,8 @@ public static class SettingsFile
 
     private static readonly string[] TopNames =
     {
-        "version", "window", "symbol", "period", "scheme", "crosshair", "chartShift", "limitView", "orderRows",
-        "sideWidth", "shut", "replaySpeed", "lots", "activeChart", "charts", "keptCharts",
+        "version", "window", "symbol", "period", "scheme", "crosshair", "dataBox", "chartShift", "limitView",
+        "orderRows", "sideWidth", "shut", "replaySpeed", "lots", "activeChart", "charts", "keptCharts",
     };
 
     private static readonly string[] WindowNames = { "maximised", "width", "height", "x", "y" };

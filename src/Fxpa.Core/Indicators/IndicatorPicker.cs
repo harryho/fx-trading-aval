@@ -75,10 +75,23 @@ public static class IndicatorPicker
     {
         if (EnhancedIndicators.Names.Contains(name, StringComparer.Ordinal))
         {
-            return "FXPA " + name;
+            return OwnMark + name;
         }
 
         return name == "MovingAverage" ? "MA" : name.ToUpperInvariant();
+    }
+
+    /// <summary>What an enhanced indicator's short name starts with.</summary>
+    public const string OwnMark = "FXPA ";
+
+    /// <summary>
+    /// The short name without the app's own mark - "MACD" for the
+    /// enhanced MACD - where the name is read beside its pane's title.
+    /// </summary>
+    public static string BareNameOf(Indicator indicator)
+    {
+        string name = ShortNameOf(indicator);
+        return name.StartsWith(OwnMark, StringComparison.Ordinal) ? name.Substring(OwnMark.Length) : name;
     }
 
     /// <summary>The short name of an indicator the picker made.</summary>

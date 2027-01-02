@@ -531,6 +531,7 @@ public sealed partial class WorkspaceEditor
         _session = _catalogue.For(symbol);
         _session.Drawings.Changed += OnDrawingsChanged;
         _session.Replay.Changed += OnReplayChanged;
+        _session.SetDataBox(DataBox);
         _session.SetChartShift(ChartShift);
         _session.SetLimitedView(LimitView);
         if (left is not null)
@@ -562,6 +563,12 @@ public sealed partial class WorkspaceEditor
     public bool LimitView { get; private set; } = true;
 
     /// <summary>
+    /// Whether the crosshair reads the pointed bar in a box in the
+    /// corner of the pane. The workspace's choice, as the chart shift is.
+    /// </summary>
+    public bool DataBox { get; private set; } = true;
+
+    /// <summary>
     /// Gives the workspace the choices a settings file holds, on the
     /// session it shows, and announces the change. The symbol is not
     /// taken here: the session is opened before.
@@ -570,6 +577,7 @@ public sealed partial class WorkspaceEditor
     {
         ChartShift = settings.ChartShift;
         LimitView = settings.LimitView;
+        DataBox = settings.DataBox;
         if (_session is { } session)
         {
             if (settings.Charts.Count == 0 && session.Period != settings.Period)
@@ -579,6 +587,7 @@ public sealed partial class WorkspaceEditor
 
             session.SetChartShift(ChartShift);
             session.SetLimitedView(LimitView);
+            session.SetDataBox(DataBox);
             session.View.SetAppearanceScheme(settings.Scheme);
             session.View.CrosshairVisible = settings.Crosshair;
             session.Replay.SetSpeed(settings.ReplaySpeed);
@@ -596,7 +605,7 @@ public sealed partial class WorkspaceEditor
     {
         if (_session is not { } session)
         {
-            return settings with { ChartShift = ChartShift, LimitView = LimitView };
+            return settings with { ChartShift = ChartShift, LimitView = LimitView, DataBox = DataBox };
         }
 
         ChartSettings[] charts = RememberedCharts();
@@ -608,6 +617,7 @@ public sealed partial class WorkspaceEditor
             Period = charts[active].Period,
             Scheme = session.View.Scheme,
             Crosshair = session.View.CrosshairVisible,
+            DataBox = DataBox,
             ChartShift = ChartShift,
             LimitView = LimitView,
             ReplaySpeed = session.Replay.Speed,
@@ -660,6 +670,13 @@ public sealed partial class WorkspaceEditor
         }
 
         _session.GoToTheNewestBar();
+        RaiseChanged();
+    }
+
+    public void ToggleDataBox()
+    {
+        DataBox = !DataBox;
+        _session?.SetDataBox(DataBox);
         RaiseChanged();
     }
 

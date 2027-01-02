@@ -219,18 +219,28 @@ public static class HeadlessChartRenderer
         using var titleFont = new SKFont(SKTypeface.Default, PaneTitles.FontSize);
         using var labelPaint = new SKPaint { Color = Colour(palette.AxisLabelColour), IsAntialias = true };
 
-        ChartSurface surface = ChartSurfaceBuilder.Retitled(still, options.Titles, text => titleFont.MeasureText(text));
-
         // Before the times: the time's tag says which of them it stands on.
         CrosshairSurface? crosshair = options.CrosshairAt is { } pointer
             ? CrosshairLayout.Build(
-                new CrosshairRequest(surface, bars, options.BarWidth + options.ItemMargin, pointer)
+                new CrosshairRequest(still, bars, options.BarWidth + options.ItemMargin, pointer)
                 {
                     PriceFormat = options.PriceFormat,
                     AxisFontSize = options.FontSize,
                     Measure = MeasureText,
                 })
             : null;
+
+        // A box read for another bar than the crosshair's waits for the next pass.
+        DataBoxSurface? box = crosshair is not null && options.DataBox is { } content && content.Bar == crosshair.Bar
+            ? DataBoxLayout.Build(
+                new DataBoxRequest(still, crosshair, content)
+                {
+                    LineHeight = titleFont.Metrics.Descent - titleFont.Metrics.Ascent,
+                    Measure = text => titleFont.MeasureText(text),
+                })
+            : null;
+        ChartSurface surface = ChartSurfaceBuilder.Retitled(
+            still, box is null ? options.Titles : options.DataBox!.Titles, text => titleFont.MeasureText(text));
 
         for (int i = 0; i < surface.Panes.Count; i++)
         {
@@ -246,6 +256,16 @@ public static class HeadlessChartRenderer
         {
             DrawCrosshair(canvas, crosshair, palette, options.FontSize);
             surface = surface with { Crosshair = crosshair };
+        }
+
+        if (box is not null)
+        {
+            if (box.Corner != DataBoxCorner.None)
+            {
+                DrawDataBox(canvas, box, palette, titleFont);
+            }
+
+            surface = surface with { DataBox = box };
         }
 
         return surface;
@@ -589,7 +609,8 @@ public static class HeadlessChartRenderer
         {
             // The two plates are part clear, so one laid over the other would show.
             float plateRight = Math.Min(left + width, pane.CloseBox?.X ?? pane.PlotArea.Right);
-            canvas.DrawRect(new SKRect(pane.PlotArea.X + 1f, pane.PlotArea.Y + 1f, plateRight, top + height + 2f), platePaint);
+            canvas.DrawRect(
+                new SKRect(pane.PlotArea.X + 1f, pane.PlotArea.Y + 1f, plateRight, PaneTitles.Bottom(pane.PlotArea, height)), platePaint);
         }
 
         using var textPaint = new SKPaint
@@ -609,18 +630,7 @@ public static class HeadlessChartRenderer
             // A line's value is keyed to it by a dash of the line's own
             // colour; the words stay in the title's, which every scheme
             // keeps readable on its background.
-            if (run.Colour is { } keyed)
-            {
-                using var keyPaint = new SKPaint
-                {
-                    Color = Colour(keyed),
-                    IsAntialias = false,
-                    Style = SKPaintStyle.Fill,
-                };
-                float middle = top + height / 2f;
-                canvas.DrawRect(new SKRect(run.Left, middle - 1.5f, run.Left + PaneTitles.KeyWidth, middle + 1.5f), keyPaint);
-            }
-
+            DrawKey(canvas, run, top + height / 2f);
             canvas.DrawText(run.Text, run.TextX, top - font.Metrics.Ascent, SKTextAlign.Left, font, textPaint);
         }
 
@@ -641,6 +651,69 @@ public static class HeadlessChartRenderer
             float cy = box.Y + box.Height / 2f;
             canvas.DrawLine(cx - Arm, cy - Arm, cx + Arm, cy + Arm, markPaint);
             canvas.DrawLine(cx - Arm, cy + Arm, cx + Arm, cy - Arm, markPaint);
+        }
+
+        canvas.Restore();
+    }
+
+    private static void DrawKey(SKCanvas canvas, PlacedRun run, float middle)
+    {
+        if (run.Colour is not { } keyed)
+        {
+            return;
+        }
+
+        using var keyPaint = new SKPaint
+        {
+            Color = Colour(keyed),
+            IsAntialias = false,
+            Style = SKPaintStyle.Fill,
+        };
+        canvas.DrawRect(new SKRect(run.Left, middle - 1.5f, run.Left + PaneTitles.KeyWidth, middle + 1.5f), keyPaint);
+    }
+
+    private static void DrawDataBox(SKCanvas canvas, DataBoxSurface box, SchemePalette palette, SKFont font)
+    {
+        var plate = new SKRect(box.Plate.X, box.Plate.Y, box.Plate.Right, box.Plate.Bottom);
+        using var platePaint = new SKPaint
+        {
+            Color = Colour(palette.BackgroundFill).WithAlpha(DataBoxLayout.PlateAlpha),
+            IsAntialias = true,
+            Style = SKPaintStyle.Fill,
+        };
+        using var edgePaint = new SKPaint
+        {
+            Color = Colour(palette.GridColour),
+            IsAntialias = true,
+            Style = SKPaintStyle.Stroke,
+            StrokeWidth = 1f,
+        };
+        using var textPaint = new SKPaint { Color = Colour(palette.TitleColour), IsAntialias = true };
+        using var rimPaint = new SKPaint
+        {
+            Color = Colour(palette.BackgroundFill),
+            IsAntialias = true,
+            Style = SKPaintStyle.Stroke,
+            StrokeWidth = DataBoxLayout.Rim,
+            StrokeJoin = SKStrokeJoin.Round,
+        };
+        canvas.DrawRoundRect(plate, DataBoxLayout.Radius, DataBoxLayout.Radius, platePaint);
+        SKRect edge = plate;
+        edge.Inflate(-0.5f, -0.5f);
+        canvas.DrawRoundRect(edge, DataBoxLayout.Radius, DataBoxLayout.Radius, edgePaint);
+
+        float height = font.Metrics.Descent - font.Metrics.Ascent;
+        canvas.Save();
+        canvas.ClipRect(plate, SKClipOperation.Intersect, false);
+        for (int row = 0; row < box.Rows.Count; row++)
+        {
+            float top = box.Plate.Y + DataBoxLayout.Padding + (row * box.RowHeight);
+            foreach (PlacedRun run in box.Rows[row])
+            {
+                DrawKey(canvas, run, top + height / 2f);
+                canvas.DrawText(run.Text, run.TextX, top - font.Metrics.Ascent, SKTextAlign.Left, font, rimPaint);
+                canvas.DrawText(run.Text, run.TextX, top - font.Metrics.Ascent, SKTextAlign.Left, font, textPaint);
+            }
         }
 
         canvas.Restore();

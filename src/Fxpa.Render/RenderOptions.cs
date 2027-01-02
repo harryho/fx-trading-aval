@@ -44,6 +44,9 @@ public record RenderOptions(
 
     public IReadOnlyList<PaneTitle> Titles { get; init; } = Array.Empty<PaneTitle>();
 
+    /// <summary>What the data box reads at the crosshair; none draws no box.</summary>
+    public DataBoxContent? DataBox { get; init; }
+
     /// <summary>
     /// The height of the bar drawn across the top of each indicator's
     /// pane; none draws no bar.

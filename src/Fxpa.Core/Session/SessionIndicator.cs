@@ -10,6 +10,8 @@ namespace Fxpa.Core.Session;
 /// </summary>
 public sealed class IndicatorOutput
 {
+    private double[] _values = [];
+
     public IndicatorOutput(string name, string identity, double[] values, string colour)
     {
         Name = name;
@@ -23,7 +25,18 @@ public sealed class IndicatorOutput
     /// <summary>The identity the overlay is drawn under.</summary>
     public string Identity { get; }
 
-    public double[] Values { get; set; }
+    public double[] Values
+    {
+        get => _values;
+        set
+        {
+            _values = value;
+            Widest = ReadoutText.Widest(value);
+        }
+    }
+
+    /// <summary>The widest any of the values is written, as a title writes it.</summary>
+    public string Widest { get; private set; } = ReadoutText.Missing;
 
     public string Colour { get; set; }
 }
