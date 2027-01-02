@@ -52,7 +52,8 @@ public class TempFolderTests
     [Fact]
     public void A_run_removes_what_a_finished_run_left_and_keeps_its_own()
     {
-        string finished = Path.Combine(TempFolder.Machine, "fxpa-run-" + int.MaxValue);
+        // No process has so high an id, and no other run names the same one.
+        string finished = Path.Combine(TempFolder.Machine, "fxpa-run-" + (int.MaxValue - Environment.ProcessId));
         Directory.CreateDirectory(Path.Combine(finished, "fxpa-settings-late"));
         File.WriteAllText(Path.Combine(finished, "fxpa-settings-late", "settings.json"), "{}");
 
@@ -60,6 +61,30 @@ public class TempFolderTests
 
         Assert.False(Directory.Exists(finished));
         Assert.True(Directory.Exists(TempFolder.Root));
+    }
+
+    [Fact]
+    public void A_folder_that_will_not_go_at_the_first_try_is_tried_again_and_goes_whole()
+    {
+        DirectoryInfo made = TempFolder.Create("fxpa-late-");
+        string late = Path.Combine(made.FullName, "late.txt");
+        File.WriteAllText(late, "x");
+        int tries = 0;
+
+        bool gone = TempFolder.Remove(made.FullName, folder =>
+        {
+            if (++tries == 1)
+            {
+                File.Delete(late);
+                throw new IOException("Directory not empty");
+            }
+
+            Directory.Delete(folder, recursive: true);
+        });
+
+        Assert.True(gone);
+        Assert.False(Directory.Exists(made.FullName));
+        Assert.Equal(2, tries);
     }
 
     [Fact]

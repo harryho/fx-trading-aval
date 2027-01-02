@@ -34,14 +34,9 @@ public sealed partial class AnalysisSession
     {
         int? pointed = null;
         PixelRect plot = View.PlotArea;
-        if (pixel is { } at && at.X >= plot.X && at.X < plot.Right && _bars.Count > 0)
+        if (pixel is { } at && at.X >= plot.X && at.X < plot.Right)
         {
-            float across = View.DrawingPointAt(new Pt(at.X, plot.Y)).X;
-            int bar = (int)MathF.Floor(across / View.Pitch);
-            if (bar >= 0 && bar < _bars.Count)
-            {
-                pointed = bar;
-            }
+            pointed = CrosshairLayout.BarUnder(at.X, plot.X + View.ViewPan, View.ViewZoom, View.Pitch, _bars.Count);
         }
 
         if (pointed == PointedBar)

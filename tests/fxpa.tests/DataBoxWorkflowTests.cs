@@ -403,6 +403,46 @@ public class DataBoxWorkflowTests : IDisposable
         });
     }
 
+    [Fact]
+    public void After_each_notch_of_a_zoom_by_the_wheel_every_column_of_the_plot_over_a_bar_has_the_box_the_tag_and_the_titles_on_that_bar()
+    {
+        OnThePlatform("wheel-columns", stage =>
+        {
+            AddTheIndicators(stage);
+            stage.Click(stage.Workspace.CrosshairButton);
+            var missed = new List<string>();
+            int swept = 0;
+            for (int notch = 1; notch <= 2; notch++)
+            {
+                Point over = stage.InPlot(0.5, 0.5);
+                stage.Move(over);
+                stage.Window.MouseWheel(over, new Vector(0, 1), RawInputModifiers.Control);
+                stage.Settle();
+                Rect plot = stage.Plot;
+                for (int x = (int)Math.Ceiling(plot.X); x < (int)Math.Floor(plot.Right); x++)
+                {
+                    stage.Move(new Point(x, over.Y));
+                    ChartSurface surface = stage.Chart.Surface!;
+                    if (surface.Crosshair?.Bar is not int bar)
+                    {
+                        continue;
+                    }
+
+                    swept++;
+                    string time = AxisLayout.FormatShortDateTime(stage.Session.Bars[bar].Time);
+                    DataBoxSurface? box = surface.DataBox;
+                    if (stage.Session.PointedBar != bar || surface.Crosshair.TimeTag?.Text != time || box is null || !box.Rows[0][0].Text.StartsWith(time + " · ", StringComparison.Ordinal))
+                    {
+                        missed.Add($"notch {notch}, x {x}: the tag reads {surface.Crosshair.TimeTag?.Text}, the titles bar {stage.Session.PointedBar?.ToString(CultureInfo.InvariantCulture) ?? "none"}, the box {box?.Rows[0][0].Text ?? "none"}");
+                    }
+                }
+            }
+
+            Assert.True(swept > 1500, $"only {swept} columns over a bar were swept");
+            Assert.True(missed.Count == 0, $"{missed.Count} of {swept} columns: " + string.Join("; ", missed.Take(4)));
+        });
+    }
+
     // F10 takes the keys to File; View is the next, and its items are Scheme, Crosshair and Data box.
     private static void ByTheMenuKeys(WindowStage stage, int item)
     {

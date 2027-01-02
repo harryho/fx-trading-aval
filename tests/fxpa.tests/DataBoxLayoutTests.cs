@@ -628,7 +628,7 @@ public class DataBoxLayoutTests
         using var canvas = new SKCanvas(painted);
         canvas.Clear(SKColor.Parse(behind));
         PixelRect box = HeadlessChartRenderer.RenderPointer(canvas, still, binding.Bars, options).DataBox!.Plate;
-        string through = ColourCode.Over(palette.BackgroundFill, DataBoxLayout.PlateAlpha, behind);
+        string through = Over(palette.BackgroundFill, DataBoxLayout.PlateAlpha, behind);
         Assert.NotEqual(palette.BackgroundFill, through);
         Assert.True(
             Near(painted, through, box) > box.Width * box.Height / 3,
@@ -642,10 +642,57 @@ public class DataBoxLayoutTests
     }
 
     [Fact]
+    public void At_every_notch_of_a_zoom_by_the_wheel_the_crosshair_and_the_titles_take_one_bar_at_every_column()
+    {
+        AnalysisSession session = Session();
+        Paint(session, out ChartSurface surface).Dispose();
+        var apart = new List<string>();
+        int swept = 0;
+        for (int notch = 0; notch < 40; notch++)
+        {
+            Pt middle = In(surface.Panes[0].PlotArea, 0.5f, 0.5f);
+            session.WheelView(notch < 30 ? 1f : -1f, new GestureModifiers(Control: true, Shift: false), middle);
+            Paint(session, out surface).Dispose();
+            IReadOnlyList<Bar> bars = session.Bind(Height).Bars;
+            PixelRect plot = surface.Panes[0].PlotArea;
+            for (float x = plot.X; x < plot.Right; x += 0.25f)
+            {
+                var pixel = new Pt(x, middle.Y);
+                session.PointAt(pixel);
+                int? crosshair = CrosshairLayout.Build(new CrosshairRequest(surface, bars, session.View.Pitch, pixel))?.Bar;
+                swept++;
+                if (crosshair != session.PointedBar)
+                {
+                    apart.Add($"notch {notch + 1}, x {x}: the crosshair on {crosshair?.ToString(CultureInfo.InvariantCulture) ?? "none"}, the titles on {session.PointedBar?.ToString(CultureInfo.InvariantCulture) ?? "none"}");
+                }
+            }
+        }
+
+        Assert.True(swept > 50000, $"only {swept} columns were swept");
+        Assert.True(apart.Count == 0, $"{apart.Count} of {swept} columns: " + string.Join("; ", apart.Take(4)));
+    }
+
+    /// <summary>What a colour laid at an opacity out of 255 over another shows, each channel weighed apart.</summary>
+    private static string Over(string colour, byte alpha, string backdrop)
+    {
+        string top = colour.TrimStart('#');
+        string under = backdrop.TrimStart('#');
+        string mixed = "#";
+        for (int at = 0; at < 6; at += 2)
+        {
+            int a = Convert.ToByte(top.Substring(at, 2), 16);
+            int b = Convert.ToByte(under.Substring(at, 2), 16);
+            mixed += ((byte)Math.Round(((a * alpha) + (b * (255 - alpha))) / 255d)).ToString("X2");
+        }
+
+        return mixed;
+    }
+
+    [Fact]
     public void A_colour_laid_over_another_is_weighed_by_its_opacity()
     {
-        Assert.Equal("#000000", ColourCode.Over("#000000", 255, "#FFFFFF"));
-        Assert.Equal("#FFFFFF", ColourCode.Over("#000000", 0, "#FFFFFF"));
-        Assert.Equal("#80007F", ColourCode.Over("#FF0000", 128, "#0000FF"));
+        Assert.Equal("#000000", Over("#000000", 255, "#FFFFFF"));
+        Assert.Equal("#FFFFFF", Over("#000000", 0, "#FFFFFF"));
+        Assert.Equal("#80007F", Over("#FF0000", 128, "#0000FF"));
     }
 }

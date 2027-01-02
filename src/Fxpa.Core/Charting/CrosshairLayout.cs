@@ -75,7 +75,7 @@ public static class CrosshairLayout
         }
 
         PaneSurface price = surface.Panes[0];
-        int? bar = BarAt(ColumnAt(price, pixel.X), request.Pitch, request.Bars.Count);
+        int? bar = BarUnder(pixel.X, price.Transform.OriginX, price.Transform.ZoomX, request.Pitch, request.Bars.Count);
 
         var lines = new List<PixelLine>();
         foreach (PaneSurface pane in surface.Panes)
@@ -136,9 +136,14 @@ public static class CrosshairLayout
         return bar >= 0 && bar < bars ? bar : null;
     }
 
-    /// <summary>The drawing-space column the price pane's scale has at a pixel column.</summary>
-    public static float ColumnAt(PaneSurface price, float pixelX)
-        => price.Transform.ActualSpaceToDrawingSpace(new Pt(pixelX, price.PlotArea.Y), true).X;
+    /// <summary>
+    /// The bar under a pixel column, or none outside the bars: the price
+    /// pane's mapping, pixel = origin + zoom × column, undone. The
+    /// crosshair and the session's pointed bar both ask here, so that
+    /// the tag, the titles and the box read one bar at every column.
+    /// </summary>
+    public static int? BarUnder(float pixelX, float origin, float zoom, float pitch, int bars)
+        => BarAt((pixelX - origin) / zoom, pitch, bars);
 
     /// <summary>The value a pane's own scale has at a pixel row.</summary>
     public static float ValueAt(PaneSurface pane, float pixelY)

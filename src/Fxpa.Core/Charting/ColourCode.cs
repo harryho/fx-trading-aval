@@ -102,25 +102,6 @@ public static class ColourCode
         return "#" + red.ToString("X2") + green.ToString("X2") + blue.ToString("X2");
     }
 
-    /// <summary>
-    /// What a colour laid at an opacity out of 255 over another shows,
-    /// each channel weighed as the painter weighs it.
-    /// </summary>
-    public static string Over(string colour, byte alpha, string backdrop)
-    {
-        string top = colour.TrimStart('#');
-        string under = backdrop.TrimStart('#');
-        string mixed = "#";
-        for (int at = 0; at < 6; at += 2)
-        {
-            int a = Convert.ToByte(top.Substring(at, 2), 16);
-            int b = Convert.ToByte(under.Substring(at, 2), 16);
-            mixed += ((byte)Math.Round(((a * alpha) + (b * (255 - alpha))) / 255d)).ToString("X2");
-        }
-
-        return mixed;
-    }
-
     private static double Luminance(byte red, byte green, byte blue)
         => (0.2126d * Linear(red)) + (0.7152d * Linear(green)) + (0.0722d * Linear(blue));
 

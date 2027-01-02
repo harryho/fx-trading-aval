@@ -61,20 +61,23 @@ public static class TempFolder
     public static DirectoryInfo Create(string prefix)
         => Directory.CreateDirectory(Path.Combine(Root, prefix + Guid.NewGuid().ToString("N")));
 
-    public static bool Remove(string folder)
+    public static bool Remove(string folder) => Remove(folder, path => Directory.Delete(path, recursive: true));
+
+    // A folder can refuse to go while something still writes in it as the
+    // run ends, after what it held is gone; it is tried again, briefly, so
+    // no empty folder is left behind.
+    public static bool Remove(string folder, Action<string> delete)
     {
-        try
+        for (int tries = 0; tries < 20 && Directory.Exists(folder); tries++)
         {
-            if (Directory.Exists(folder))
+            try
             {
-                Directory.Delete(folder, recursive: true);
+                delete(folder);
             }
-        }
-        catch (IOException)
-        {
-        }
-        catch (UnauthorizedAccessException)
-        {
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(50);
+            }
         }
 
         return !Directory.Exists(folder);

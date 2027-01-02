@@ -25,6 +25,12 @@ public class ChartTransform
         }
     }
 
+    /// <summary>The pixel column drawing-space column nought falls on.</summary>
+    public float OriginX => _drawingSpaceTransform.Elements[4];
+
+    /// <summary>The pixels one drawing-space column takes across.</summary>
+    public float ZoomX => _drawingSpaceTransform.Elements[0];
+
     public void ScaleDrawingSpaceTransform(float x, float y)
         => _drawingSpaceTransform.Scale(x, y);
 
