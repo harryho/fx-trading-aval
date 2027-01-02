@@ -10,15 +10,21 @@ using Xunit;
 namespace fxpa.tests;
 
 /// <summary>
-/// The crosshair as the trader uses it in the window: switched on from
-/// the tool row, it follows the pointer through every pane and tags
-/// the price and the time on the axes. The bar under it is read in the
-/// panes' titles, and nothing is drawn over the bars beside the pointer.
+/// The crosshair as the trader uses it in the window with the data box
+/// switched off: switched on from the tool row, it follows the pointer
+/// through every pane and tags the price and the time on the axes. The
+/// bar under it is read in the panes' titles, and nothing is drawn over
+/// the bars beside the pointer.
 /// </summary>
 public class CrosshairWorkflowTests
 {
     private static void OnThePlatform(string shots, Action<WindowStage> work, int width = 1280, int height = 760)
-        => WindowStage.Run("crosshair-" + shots, work, width, height);
+        => WindowStage.Run("crosshair-" + shots, stage =>
+        {
+            stage.ChooseFromMenu("View", "Data box");
+            Assert.False(stage.Workspace.Editor.DataBox);
+            work(stage);
+        }, width, height);
 
     private static CrosshairSurface? Drawn(WindowStage stage)
     {

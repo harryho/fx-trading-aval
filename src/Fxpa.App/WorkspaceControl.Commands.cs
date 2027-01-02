@@ -126,6 +126,11 @@ public sealed partial class WorkspaceControl
         var view = new MenuItem { Header = "_View" };
         view.Items.Add(scheme);
         view.Items.Add(_crosshairItem);
+        _dataBoxItem.Click += (_, _) => _editor.ToggleDataBox();
+        ToolTip.SetTip(
+            _dataBoxItem,
+            "While the crosshair is on, reads the bar under it in a box in the corner of the pane: its time, the price at the pointer, its four prices and every indicator's values.");
+        view.Items.Add(_dataBoxItem);
         view.Items.Add(new Separator());
         view.Items.Add(diagnostics);
 
@@ -646,6 +651,7 @@ public sealed partial class WorkspaceControl
         bool crosshair = view?.CrosshairVisible == true;
         Press(_crosshair, crosshair);
         _crosshairItem.IsChecked = crosshair;
+        _dataBoxItem.IsChecked = _editor.DataBox;
         _chartShiftItem.IsChecked = _editor.ChartShift;
         _limitViewItem.IsChecked = _editor.LimitView;
         _autoFitItem.IsChecked = _editor.AutoFitPrices;

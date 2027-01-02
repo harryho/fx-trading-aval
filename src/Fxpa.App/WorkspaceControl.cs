@@ -49,6 +49,7 @@ public sealed partial class WorkspaceControl : ContentControl
     private readonly Dictionary<Interval, MenuItem> _periodItems = new();
     private readonly MenuItem _cursorItem = new() { Header = "_Cursor", ToggleType = MenuItemToggleType.CheckBox };
     private readonly MenuItem _crosshairItem = new() { Header = "_Crosshair", ToggleType = MenuItemToggleType.CheckBox };
+    private readonly MenuItem _dataBoxItem = new() { Header = "Data _box", ToggleType = MenuItemToggleType.CheckBox };
     private readonly MenuItem _chartShiftItem = new() { Header = "Chart _shift", ToggleType = MenuItemToggleType.CheckBox };
     private readonly MenuItem _limitViewItem = new() { Header = "_Limit view", ToggleType = MenuItemToggleType.CheckBox };
     private readonly MenuItem _autoFitItem = new() { Header = "_Auto-fit prices", ToggleType = MenuItemToggleType.CheckBox, IsChecked = true };

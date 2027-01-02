@@ -72,8 +72,10 @@ public class ChartFrameWorkflowTests
         return new Pt((float)(onTheWindow.X - origin.X), (float)(onTheWindow.Y - origin.Y));
     }
 
-    private static string Titles(WindowStage stage)
-        => string.Join(" | ", stage.Chart.Surface!.Panes.Select(pane => string.Concat(pane.TitleDrawn.Select(run => run.Text))));
+    /// <summary>What the chart reads of the pointed bar: the titles, and the data box while it shows.</summary>
+    private static string Readout(WindowStage stage)
+        => string.Join(" | ", stage.Chart.Surface!.Panes.Select(pane => string.Concat(pane.TitleDrawn.Select(run => run.Text))))
+           + (stage.Chart.Surface.DataBox is { } box ? " | " + string.Join(" ", box.Rows.SelectMany(row => row).Select(run => run.Text)) : string.Empty);
 
     /// <summary>The places a pointer is taken through: every pane, the time axis and a bar between two panes.</summary>
     private static Point[] Places(WindowStage stage)
@@ -121,7 +123,7 @@ public class ChartFrameWorkflowTests
             stage.Click(stage.Workspace.CrosshairButton);
             Point[] places = Places(stage);
             stage.Move(places[0]);
-            string first = Titles(stage);
+            string first = Readout(stage);
             int still = chart.StillPaints;
             Assert.True(still > 0);
 
@@ -131,7 +133,7 @@ public class ChartFrameWorkflowTests
                 stage.Move(places[i]);
                 Assert.Equal(still, chart.StillPaints);
                 Assert.Equal(OnTheChart(stage, places[i]), chart.Surface!.Crosshair!.Pixel);
-                read.Add(Titles(stage));
+                read.Add(Readout(stage));
                 if (i == 1 || i == 2 || i == 5)
                 {
                     stage.Shot($"at-place-{i}");
@@ -140,8 +142,8 @@ public class ChartFrameWorkflowTests
                 }
             }
 
-            // The titles read the bar under the pointer, so they changed as it went.
-            Assert.True(read.Count >= 4, "the titles did not follow the pointer");
+            // The box reads the bar under the pointer, so it changed as it went.
+            Assert.True(read.Count >= 4, "the readout did not follow the pointer");
             Assert.Contains(first, read);
         }, width, height);
     }
@@ -153,12 +155,12 @@ public class ChartFrameWorkflowTests
         {
             FxpaChart chart = stage.Chart;
             stage.Move(stage.InPlot(0.2, 0.5));
-            string before = Titles(stage);
+            string before = Readout(stage);
             int still = chart.StillPaints;
 
             stage.Move(stage.InPlot(0.7, 0.3));
             Assert.Null(chart.Surface!.Crosshair);
-            Assert.NotEqual(before, Titles(stage));
+            Assert.NotEqual(before, Readout(stage));
             Assert.Equal(still, chart.StillPaints);
             AssertTheFrameIsTheWholePaints(stage, "titles on another bar");
 
@@ -195,7 +197,7 @@ public class ChartFrameWorkflowTests
             stage.Move(stage.InPlot(0.4, 0.4));
             stage.Move(stage.InPlot(0.45, 0.45));
             Assert.Equal(crosshair, chart.Surface!.Crosshair is not null);
-            string pointed = Titles(stage);
+            string pointed = Readout(stage);
             int still = chart.StillPaints;
 
             // To a button of the tool row, as a hand goes for the next click.
@@ -203,7 +205,7 @@ public class ChartFrameWorkflowTests
 
             Assert.Equal(still, chart.StillPaints);
             Assert.Null(chart.Surface!.Crosshair);
-            Assert.NotEqual(pointed, Titles(stage));
+            Assert.NotEqual(pointed, Readout(stage));
             AssertTheFrameIsTheWholePaints(stage, "the pointer gone");
 
             // And back on the chart the still part is the one kept.

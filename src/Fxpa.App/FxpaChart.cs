@@ -317,6 +317,16 @@ public sealed class FxpaChart : Control
         SyncPointer();
     }
 
+    // A pointer found over the chart again without a move, as when a menu opened over it closes, reads the bar under it at once.
+    protected override void OnPointerEntered(PointerEventArgs e)
+    {
+        base.OnPointerEntered(e);
+        if (_pointerAt is null && _pressedAt is null)
+        {
+            OnPointerMoved(e);
+        }
+    }
+
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
@@ -594,10 +604,11 @@ public sealed class FxpaChart : Control
 
         // The crosshair is where the pointer is: off the chart there is none.
         Pt? crosshairAt = view.CrosshairVisible && _pointerAt is { } pointed ? ToPt(pointed) : null;
+        DataBoxContent? box = crosshairAt is null ? null : session.DataBoxContent();
         RenderOptions options;
         if (keep && _still is { } kept && kept.Drawn == drawn)
         {
-            options = kept.Options with { CrosshairAt = crosshairAt, Titles = session.PaneTitles() };
+            options = kept.Options with { CrosshairAt = crosshairAt, Titles = session.PaneTitles(), DataBox = box };
         }
         else
         {
@@ -625,6 +636,7 @@ public sealed class FxpaChart : Control
                 Drawings = session.Drawings.Placements(),
                 OrderMarks = session.OrderMarks(),
                 Titles = session.PaneTitles(),
+                DataBox = box,
                 SplitterHeight = PaneSplitters.Height,
             };
 
